@@ -91,6 +91,8 @@ var _game_skip_button: Button
 var _game_undo_button: Button
 var _game_ghost: MeshInstance3D
 var _game_ghost_material: StandardMaterial3D
+var _game_reason_label: Label3D
+var _game_preview_reason := ""
 var _pick_surfaces: Array = []
 var _pallet_render_info: Dictionary = {}
 var _game_history: Array = []
@@ -202,6 +204,17 @@ func _build_scene() -> void:
 	_game_ghost.material_override = _game_ghost_material
 	_game_ghost.visible = false
 	add_child(_game_ghost)
+
+	_game_reason_label = Label3D.new()
+	_game_reason_label.font_size = 44
+	_game_reason_label.outline_size = 10
+	_game_reason_label.pixel_size = 0.0028
+	_game_reason_label.modulate = Color(1.0, 0.70, 0.60)
+	_game_reason_label.outline_modulate = Color(0.05, 0.06, 0.07, 0.95)
+	_game_reason_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	_game_reason_label.no_depth_test = true
+	_game_reason_label.visible = false
+	add_child(_game_reason_label)
 
 func _build_ui() -> void:
 	var canvas := CanvasLayer.new()
@@ -976,7 +989,10 @@ func _update_game_hover(mouse_pos: Vector2) -> void:
 		return
 	var hit := _find_snap_surface(mouse_pos)
 	if hit.is_empty():
+		var had_reason := _game_preview_reason != ""
 		_hide_game_ghost()
+		if had_reason and _game_active and not _game_waiting:
+			_update_game_report()
 		return
 	_select_game_pallet(str(hit.get("pallet_id", "")))
 	_game_x_spin.value = float(int(hit.get("x", 0)))
@@ -1430,6 +1446,64 @@ func _evaluate_game_candidate(candidate: Dictionary) -> Dictionary:
 		return {"valid": false, "reason": "SupportBelowThreshold"}
 	return {"valid": true, "reason": ""}
 
+func _game_reason_text(reason: String) -> String:
+	match reason:
+		"Overlap":
+			return "пересечение с коробкой"
+		"SupportBelowThreshold":
+			return "недостаточно опоры"
+		"HorizontalBoundsExceeded":
+			return "выход за границы палеты"
+		"HeightExceeded":
+			return "выше допустимой высоты"
+		"BelowPalletBase":
+			return "ниже основания палеты"
+		"StackOnTaggedItem":
+			return "на еду ставить нельзя"
+		"StackOnSameTag":
+			return "воду на воду ставить нельзя"
+		"OrientationNotUpright":
+			return "хрупкий товар — только upright"
+		"OrientationNotAllowed":
+			return "ориентация не разрешена"
+		"UnknownPallet":
+			return "палета не найдена"
+		"UnknownItem":
+			return "товар не найден"
+		_:
+			return "позиция недопустима"
+
+func _game_reason_short(reason: String) -> String:
+	var text := ""
+	match reason:
+		"Overlap":
+			text = "пересечение"
+		"SupportBelowThreshold":
+			text = "мало опоры"
+		"HorizontalBoundsExceeded":
+			text = "за границей палеты"
+		"HeightExceeded":
+			text = "слишком высоко"
+		"BelowPalletBase":
+			text = "ниже основания"
+		"StackOnTaggedItem":
+			text = "на еду нельзя"
+		"StackOnSameTag":
+			text = "вода на воду"
+		"OrientationNotUpright":
+			text = "только upright"
+		"OrientationNotAllowed":
+			text = "ориентация запрещена"
+		"UnknownPallet":
+			text = "нет палеты"
+		"UnknownItem":
+			text = "нет товара"
+		_:
+			text = "нельзя поставить"
+	if text == "":
+		return ""
+	return text.substr(0, 1).to_upper() + text.substr(1)
+
 func _update_game_preview() -> void:
 	if not _game_active or _game_waiting or _game_current_index >= _game_items.size():
 		_hide_game_ghost()
@@ -1463,8 +1537,13 @@ func _update_game_preview() -> void:
 		"orientation": orientation_name,
 		"origin": {"x": x, "y": y, "z": z},
 	})
+	var reason := ""
+	if validity.get("valid", false) != true:
+		reason = str(validity.get("reason", ""))
+	var reason_changed := _game_preview_reason != reason
+	_game_preview_reason = reason
 	if _game_ghost_material != null:
-		if validity.get("valid", false) == true:
+		if reason == "":
 			_game_ghost_material.albedo_color = Color(0.25, 0.90, 0.50, 0.45)
 		else:
 			_game_ghost_material.albedo_color = Color(0.95, 0.28, 0.24, 0.45)
@@ -1479,10 +1558,27 @@ func _update_game_preview() -> void:
 		(float(z) + float(oriented.z) / 2.0) * MM,
 		(float(y) + float(oriented.y) / 2.0 - pallet_depth / 2.0) * MM)
 	_game_ghost.visible = true
+	if _game_reason_label != null:
+		if reason == "":
+			_game_reason_label.visible = false
+			_game_reason_label.text = ""
+		else:
+			_game_reason_label.text = _game_reason_short(reason)
+			_game_reason_label.position = _game_ghost.position + Vector3(
+				0.0,
+				float(oriented.z) * MM / 2.0 + 0.12,
+				0.0)
+			_game_reason_label.visible = true
+	if reason_changed and _game_active and not _game_waiting:
+		_update_game_report()
 
 func _hide_game_ghost() -> void:
 	if _game_ghost != null:
 		_game_ghost.visible = false
+	if _game_reason_label != null:
+		_game_reason_label.visible = false
+		_game_reason_label.text = ""
+	_game_preview_reason = ""
 
 func _push_game_history() -> void:
 	_game_history.append({
@@ -1802,6 +1898,8 @@ func _update_game_report() -> void:
 		lines.append("Рекорд: %s" % _escape_bb(_game_record_text))
 	if _game_waiting:
 		lines.append("[i]Проверка...[/i]")
+	if _game_preview_reason != "" and not _game_waiting:
+		lines.append("[color=#ff9e80]Нельзя: %s[/color]" % _escape_bb(_game_reason_text(_game_preview_reason)))
 	if _game_message != "":
 		lines.append("[color=#ff9e80]%s[/color]" % _escape_bb(_game_message))
 	_status_label.text = "\n".join(lines)
