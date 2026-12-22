@@ -87,6 +87,14 @@ var _game_y_spin: SpinBox
 var _game_z_spin: SpinBox
 var _game_place_button: Button
 var _game_skip_button: Button
+var _game_undo_button: Button
+var _game_ghost: MeshInstance3D
+var _pick_surfaces: Array = []
+var _pallet_render_info: Dictionary = {}
+var _game_history: Array = []
+var _dragged_distance := 0.0
+var _click_candidate := false
+var _game_timer_started := false
 var _pending_action := "auto"
 var _game_active := false
 var _game_waiting := false
@@ -166,6 +174,17 @@ func _build_scene() -> void:
 	floor_mesh.material_override = floor_mat
 	floor_mesh.position = Vector3(0, -0.001, 0)
 	add_child(floor_mesh)
+
+	_game_ghost = MeshInstance3D.new()
+	_game_ghost.mesh = BoxMesh.new()
+	var ghost_mat := StandardMaterial3D.new()
+	ghost_mat.albedo_color = Color(0.30, 0.90, 0.85, 0.42)
+	ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ghost_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_game_ghost.material_override = ghost_mat
+	_game_ghost.visible = false
+	add_child(_game_ghost)
 
 func _build_ui() -> void:
 	var canvas := CanvasLayer.new()
@@ -298,7 +317,7 @@ func _build_ui() -> void:
 	_game_settings_row.add_child(_game_skip_limit_spin)
 
 	_game_skip_label = Label.new()
-	_game_skip_label.text = "Пропущено: 0 мм³"
+	_game_skip_label.text = "Пропущено: 0% из 20%"
 	_game_settings_row.add_child(_game_skip_label)
 
 	_game_move_row = HFlowContainer.new()
@@ -325,6 +344,7 @@ func _build_ui() -> void:
 
 	_game_x_spin = _new_axis_spin()
 	_game_move_row.add_child(_game_x_spin)
+	_game_x_spin.tooltip_text = "Координата X, шаг 10 мм (можно кликнуть по сцене)"
 
 	var y_label := Label.new()
 	y_label.text = "Y:"
@@ -342,6 +362,7 @@ func _build_ui() -> void:
 
 	_game_place_button = Button.new()
 	_game_place_button.text = "Поставить"
+	_game_place_button.tooltip_text = "Поставить товар (или кликнуть по палете/коробке в сцене)"
 	_game_place_button.pressed.connect(_on_game_place_pressed)
 	_game_move_row.add_child(_game_place_button)
 
@@ -349,6 +370,19 @@ func _build_ui() -> void:
 	_game_skip_button.text = "Пропустить"
 	_game_skip_button.pressed.connect(_on_game_skip_pressed)
 	_game_move_row.add_child(_game_skip_button)
+
+	_game_undo_button = Button.new()
+	_game_undo_button.text = "↶ Назад"
+	_game_undo_button.tooltip_text = "Отменить последний ход"
+	_game_undo_button.disabled = true
+	_game_undo_button.pressed.connect(_on_game_undo_pressed)
+	_game_move_row.add_child(_game_undo_button)
+
+	_game_pallet_select.item_selected.connect(_on_game_pallet_selected)
+	_game_orientation_select.item_selected.connect(_on_game_orientation_selected)
+	_game_x_spin.value_changed.connect(_on_game_axis_changed)
+	_game_y_spin.value_changed.connect(_on_game_axis_changed)
+	_game_z_spin.value_changed.connect(_on_game_axis_changed)
 
 	var buttons := HFlowContainer.new()
 	vbox.add_child(buttons)
@@ -431,6 +465,10 @@ func _run_solve() -> void:
 	_clear_layout()
 	_game_active = false
 	_game_finished = false
+	_game_waiting = false
+	_game_timer_started = false
+	_click_candidate = false
+	_game_history = []
 	_game_message = ""
 	_game_move_row.visible = false
 	_selector_row.visible = true
@@ -498,6 +536,7 @@ func _start_game() -> void:
 	_game_record_text = _record_text_for(_active_preset_label)
 	_game_placements = []
 	_game_unplaced = []
+	_game_history = []
 	_game_current_index = 0
 	_game_skipped_volume = 0
 	_game_elapsed_sec = 0.0
@@ -505,6 +544,8 @@ func _start_game() -> void:
 	_game_last_timer_tenth = -1
 	_game_waiting = false
 	_game_pending_candidate = {}
+	_game_timer_started = false
+	_game_history = []
 	_game_skip_limit_volume = _compute_skip_limit_volume()
 	_game_active = true
 	_game_finished = false
@@ -526,17 +567,25 @@ func _start_game() -> void:
 	_populate_game_pallets()
 	_file_message.text = ""
 	_prepare_current_game_item()
+	_send_game_evaluation(_game_layout_json([]), "game_start")
+	if not _game_waiting:
+		_game_timer_started = true
 
 func _exit_game() -> void:
 	_game_active = false
 	_game_waiting = false
+	_game_timer_started = false
 	_game_message = ""
 	_game_result_text = ""
+	_game_history = []
+	_click_candidate = false
+	_dragging = false
 	_game_move_row.visible = false
 	_game_start_button.text = "▶ Играть вручную"
 	_selector_row.visible = true
 	_picking_row.visible = true
 	_cancel_button.disabled = false
+	_hide_game_ghost()
 	_run_solve()
 
 func _parse_game_request(request_text: String) -> bool:
@@ -715,13 +764,25 @@ func _prepare_current_game_item() -> void:
 	_game_z_spin.value = 0.0
 	_set_game_move_enabled(true)
 	_update_game_report()
+	_update_game_preview()
 
 func _set_game_move_enabled(enabled: bool) -> void:
 	var usable := enabled and _game_active and not _game_waiting
 	_game_pallet_select.disabled = not usable
 	_game_orientation_select.disabled = not usable
+	_game_x_spin.editable = usable
+	_game_y_spin.editable = usable
+	_game_z_spin.editable = usable
 	_game_place_button.disabled = not usable
+	_game_undo_button.disabled = not usable or _game_history.is_empty()
+	if not usable:
+		_hide_game_ghost()
 	_update_game_skip_controls()
+
+func _game_skip_progress_text() -> String:
+	var total := maxi(1, _game_total_volume)
+	var percent := int(round(100.0 * float(_game_skipped_volume) / float(total)))
+	return "%d%% из %d%%" % [percent, int(_game_skip_limit_spin.value)]
 
 func _update_game_skip_controls() -> void:
 	var usable := _game_active and not _game_waiting and _game_current_index < _game_items.size()
@@ -730,6 +791,8 @@ func _update_game_skip_controls() -> void:
 		var item: Dictionary = _game_items[_game_current_index]
 		volume = int(item.get("volume", 0))
 	_game_skip_button.disabled = not usable or (_game_skipped_volume + volume > _game_skip_limit_volume)
+	_game_skip_label.text = "Пропущено: %s" % _game_skip_progress_text()
+	_game_skip_label.tooltip_text = "%d / %d мм³" % [_game_skipped_volume, _game_skip_limit_volume]
 
 func _compute_skip_limit_volume() -> int:
 	var percent := float(_game_skip_limit_spin.value)
@@ -738,11 +801,9 @@ func _compute_skip_limit_volume() -> int:
 func _on_game_skip_limit_changed(_value: float) -> void:
 	if _game_total_volume > 0:
 		_game_skip_limit_volume = _compute_skip_limit_volume()
+	_update_game_skip_controls()
 	if _game_active:
-		_update_game_skip_controls()
 		_update_game_report()
-	else:
-		_game_skip_label.text = "Пропущено: 0 / %d мм³" % _game_skip_limit_volume
 
 func _on_game_place_pressed() -> void:
 	if not _game_active or _game_waiting or _game_current_index >= _game_items.size():
@@ -776,18 +837,324 @@ func _on_game_skip_pressed() -> void:
 	var item: Dictionary = _game_items[_game_current_index]
 	var volume := int(item.get("volume", 0))
 	if _game_skipped_volume + volume > _game_skip_limit_volume:
-		_game_message = "Нельзя пропустить: превышен лимит пропускаемого объёма."
+		_game_message = "Нельзя пропустить: лимит пропускаемого объёма исчерпан."
 		_update_game_report()
 		return
+	_push_game_history()
+	_game_message = ""
 	_game_unplaced.append(str(item["id"]))
 	_game_skipped_volume += volume
-	_game_message = "Товар %s пропущен." % str(item["id"])
 	_game_current_index += 1
 	_update_game_skip_controls()
 	if _game_current_index >= _game_items.size():
 		_finish_game()
 	else:
 		_prepare_current_game_item()
+
+func _on_game_pallet_selected(_index: int) -> void:
+	_update_game_preview()
+	_update_game_report()
+
+func _on_game_orientation_selected(_index: int) -> void:
+	_update_game_preview()
+
+func _on_game_axis_changed(_value: float) -> void:
+	_update_game_preview()
+
+func _select_game_pallet(pallet_id: String) -> void:
+	for i in _game_pallet_select.item_count:
+		if str(_game_pallet_select.get_item_metadata(i)) == pallet_id:
+			if _game_pallet_select.selected != i:
+				_game_pallet_select.selected = i
+			return
+
+func _current_item_oriented_size() -> Vector3i:
+	if _game_current_index < 0 or _game_current_index >= _game_items.size():
+		return Vector3i.ZERO
+	var orientation_idx := _game_orientation_select.selected
+	if orientation_idx < 0:
+		return Vector3i.ZERO
+	var item: Dictionary = _game_items[_game_current_index]
+	var orientation_name := str(_game_orientation_select.get_item_metadata(orientation_idx))
+	return _apply_orientation(orientation_name, {
+		"width": int(item.get("width", 0)),
+		"depth": int(item.get("depth", 0)),
+		"height": int(item.get("height", 0)),
+	})
+
+func _update_game_hover(mouse_pos: Vector2) -> void:
+	if not _game_active or _game_waiting:
+		return
+	if _panel != null and _panel.get_global_rect().has_point(mouse_pos):
+		return
+	var hit := _find_snap_surface(mouse_pos)
+	if hit.is_empty():
+		_hide_game_ghost()
+		return
+	_select_game_pallet(str(hit.get("pallet_id", "")))
+	_game_x_spin.value = float(int(hit.get("x", 0)))
+	_game_y_spin.value = float(int(hit.get("y", 0)))
+	_game_z_spin.value = float(int(hit.get("z", 0)))
+	_update_game_preview()
+
+func _on_scene_clicked(mouse_pos: Vector2) -> void:
+	if not _game_active or _game_waiting:
+		return
+	_update_game_hover(mouse_pos)
+	if _game_ghost.visible:
+		_on_game_place_pressed()
+
+func _ray_aabb_t(ray_origin: Vector3, ray_dir: Vector3, min_v: Vector3, max_v: Vector3) -> float:
+	var t_min := 0.0
+	var t_max := INF
+	if absf(ray_dir.x) < 0.00000001:
+		if ray_origin.x < min_v.x or ray_origin.x > max_v.x:
+			return -1.0
+	else:
+		var tx1 := (min_v.x - ray_origin.x) / ray_dir.x
+		var tx2 := (max_v.x - ray_origin.x) / ray_dir.x
+		if tx1 > tx2:
+			var swap_x := tx1
+			tx1 = tx2
+			tx2 = swap_x
+		t_min = maxf(t_min, tx1)
+		t_max = minf(t_max, tx2)
+		if t_min > t_max:
+			return -1.0
+	if absf(ray_dir.y) < 0.00000001:
+		if ray_origin.y < min_v.y or ray_origin.y > max_v.y:
+			return -1.0
+	else:
+		var ty1 := (min_v.y - ray_origin.y) / ray_dir.y
+		var ty2 := (max_v.y - ray_origin.y) / ray_dir.y
+		if ty1 > ty2:
+			var swap_y := ty1
+			ty1 = ty2
+			ty2 = swap_y
+		t_min = maxf(t_min, ty1)
+		t_max = minf(t_max, ty2)
+		if t_min > t_max:
+			return -1.0
+	if absf(ray_dir.z) < 0.00000001:
+		if ray_origin.z < min_v.z or ray_origin.z > max_v.z:
+			return -1.0
+	else:
+		var tz1 := (min_v.z - ray_origin.z) / ray_dir.z
+		var tz2 := (max_v.z - ray_origin.z) / ray_dir.z
+		if tz1 > tz2:
+			var swap_z := tz1
+			tz1 = tz2
+			tz2 = swap_z
+		t_min = maxf(t_min, tz1)
+		t_max = minf(t_max, tz2)
+		if t_min > t_max:
+			return -1.0
+	if t_max < 0.0:
+		return -1.0
+	return t_min
+
+func _find_snap_surface(mouse_pos: Vector2) -> Dictionary:
+	if _pick_surfaces.is_empty():
+		return {}
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return {}
+	var ray_origin := camera.project_ray_origin(mouse_pos)
+	var ray_dir := camera.project_ray_normal(mouse_pos)
+	if ray_dir.y >= -0.0001:
+		return {}
+
+	var box_t := INF
+	var box_surface: Dictionary = {}
+	for raw in _pick_surfaces:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var raw_surface: Dictionary = raw
+		if not bool(raw_surface.get("is_box", false)):
+			continue
+		var min_v := Vector3(
+			float(raw_surface.get("min_x", 0.0)),
+			float(raw_surface.get("min_y", 0.0)),
+			float(raw_surface.get("min_z", 0.0)))
+		var max_v := Vector3(
+			float(raw_surface.get("max_x", 0.0)),
+			float(raw_surface.get("max_y", 0.0)),
+			float(raw_surface.get("max_z", 0.0)))
+		var t_box := _ray_aabb_t(ray_origin, ray_dir, min_v, max_v)
+		if t_box >= 0.0 and t_box < box_t:
+			box_t = t_box
+			box_surface = raw_surface
+
+	var best_t := -1.0
+	var best_surface: Dictionary = {}
+	var hit_point := Vector3.ZERO
+	if not box_surface.is_empty():
+		best_surface = box_surface
+		hit_point = ray_origin + ray_dir * box_t
+	else:
+		for raw in _pick_surfaces:
+			if typeof(raw) != TYPE_DICTIONARY:
+				continue
+			var surface: Dictionary = raw
+			if bool(surface.get("is_box", false)):
+				continue
+			var world_y := float(surface.get("world_y", 0.0))
+			var t := (world_y - ray_origin.y) / ray_dir.y
+			if t <= 0.0:
+				continue
+			var point: Vector3 = ray_origin + ray_dir * t
+			var min_x := float(surface.get("min_x", 0.0))
+			var max_x := float(surface.get("max_x", 0.0))
+			var min_z := float(surface.get("min_z", 0.0))
+			var max_z := float(surface.get("max_z", 0.0))
+			if point.x < min_x - 0.0001 or point.x > max_x + 0.0001:
+				continue
+			if point.z < min_z - 0.0001 or point.z > max_z + 0.0001:
+				continue
+			if best_t < 0.0 or t < best_t:
+				best_t = t
+				best_surface = surface
+				hit_point = point
+	if best_surface.is_empty():
+		return {}
+
+	var node_x := float(best_surface.get("node_x", 0.0))
+	var pallet_width := float(best_surface.get("width", 0.0))
+	var pallet_depth := float(best_surface.get("depth", 0.0))
+	var engine_x := (hit_point.x - node_x) * 1000.0 + pallet_width / 2.0
+	var engine_y := hit_point.z * 1000.0 + pallet_depth / 2.0
+	var oriented := _current_item_oriented_size()
+	var pallet_max_x := maxf(0.0, pallet_width - float(oriented.x))
+	var pallet_max_y := maxf(0.0, pallet_depth - float(oriented.y))
+	var min_x_mm := 0.0
+	var max_x_mm := pallet_max_x
+	var min_y_mm := 0.0
+	var max_y_mm := pallet_max_y
+	if bool(best_surface.get("is_box", false)):
+		var bx0 := (float(best_surface.get("min_x", 0.0)) - node_x) * 1000.0 + pallet_width / 2.0
+		var bx1 := (float(best_surface.get("max_x", 0.0)) - node_x) * 1000.0 + pallet_width / 2.0
+		var by0 := float(best_surface.get("min_z", 0.0)) * 1000.0 + pallet_depth / 2.0
+		var by1 := float(best_surface.get("max_z", 0.0)) * 1000.0 + pallet_depth / 2.0
+		min_x_mm = clampf(bx0, 0.0, pallet_max_x)
+		max_x_mm = clampf(bx1 - float(oriented.x), min_x_mm, pallet_max_x)
+		min_y_mm = clampf(by0, 0.0, pallet_max_y)
+		max_y_mm = clampf(by1 - float(oriented.y), min_y_mm, pallet_max_y)
+
+	var low_x := int(ceil(min_x_mm / 10.0)) * 10
+	var high_x := int(floor(max_x_mm / 10.0)) * 10
+	if low_x > high_x:
+		low_x = int(round(min_x_mm / 10.0)) * 10
+		high_x = low_x
+	var low_y := int(ceil(min_y_mm / 10.0)) * 10
+	var high_y := int(floor(max_y_mm / 10.0)) * 10
+	if low_y > high_y:
+		low_y = int(round(min_y_mm / 10.0)) * 10
+		high_y = low_y
+	var snapped_x: int = clampi(int(round(engine_x / 10.0)) * 10, low_x, high_x)
+	var snapped_y: int = clampi(int(round(engine_y / 10.0)) * 10, low_y, high_y)
+	var snapped_z: int = int(round(float(best_surface.get("top_mm", 0.0)) / 10.0)) * 10
+	return {
+		"pallet_id": str(best_surface.get("pallet_id", "")),
+		"x": snapped_x,
+		"y": snapped_y,
+		"z": snapped_z,
+	}
+
+func _update_game_preview() -> void:
+	if not _game_active or _game_waiting or _game_current_index >= _game_items.size():
+		_hide_game_ghost()
+		return
+	var pallet_idx := _game_pallet_select.selected
+	var orientation_idx := _game_orientation_select.selected
+	if pallet_idx < 0 or orientation_idx < 0:
+		_hide_game_ghost()
+		return
+	var pallet_id := str(_game_pallet_select.get_item_metadata(pallet_idx))
+	var info_raw = _pallet_render_info.get(pallet_id, null)
+	if typeof(info_raw) != TYPE_DICTIONARY:
+		_hide_game_ghost()
+		return
+	var info: Dictionary = info_raw
+	var oriented := _current_item_oriented_size()
+	if oriented.x <= 0 or oriented.y <= 0 or oriented.z <= 0:
+		_hide_game_ghost()
+		return
+	var node_x := float(info.get("node_x", 0.0))
+	var pallet_width := float(info.get("width", 0.0))
+	var pallet_depth := float(info.get("depth", 0.0))
+	var x := int(round(_game_x_spin.value))
+	var y := int(round(_game_y_spin.value))
+	var z := int(round(_game_z_spin.value))
+	var ghost_box := _game_ghost.mesh as BoxMesh
+	if ghost_box != null:
+		ghost_box.size = Vector3(
+			maxf(0.001, float(oriented.x) * MM - 0.004),
+			maxf(0.001, float(oriented.z) * MM - 0.004),
+			maxf(0.001, float(oriented.y) * MM - 0.004))
+	_game_ghost.position = Vector3(
+		node_x + (float(x) + float(oriented.x) / 2.0 - pallet_width / 2.0) * MM,
+		(float(z) + float(oriented.z) / 2.0) * MM,
+		(float(y) + float(oriented.y) / 2.0 - pallet_depth / 2.0) * MM)
+	_game_ghost.visible = true
+
+func _hide_game_ghost() -> void:
+	if _game_ghost != null:
+		_game_ghost.visible = false
+
+func _push_game_history() -> void:
+	_game_history.append({
+		"placements": _game_placements.duplicate(true),
+		"unplaced": _game_unplaced.duplicate(),
+		"current_index": _game_current_index,
+		"skipped_volume": _game_skipped_volume,
+	})
+
+func _on_game_undo_pressed() -> void:
+	if not _game_active or _game_waiting or _game_history.is_empty():
+		return
+	var snapshot_raw = _game_history.pop_back()
+	if typeof(snapshot_raw) != TYPE_DICTIONARY:
+		return
+	var snapshot: Dictionary = snapshot_raw
+	var placements_raw = snapshot.get("placements", [])
+	var unplaced_raw = snapshot.get("unplaced", [])
+	if typeof(placements_raw) == TYPE_ARRAY:
+		_game_placements = placements_raw
+	if typeof(unplaced_raw) == TYPE_ARRAY:
+		_game_unplaced = unplaced_raw
+	_game_current_index = int(snapshot.get("current_index", 0))
+	_game_skipped_volume = int(snapshot.get("skipped_volume", 0))
+	_game_message = "Последний ход отменён."
+	_game_pending_candidate = {}
+	var layout_json := _game_layout_json(_game_placements)
+	_send_game_evaluation(layout_json, "game_undo")
+
+func _handle_game_start_response(response: Dictionary) -> void:
+	_game_waiting = false
+	_game_timer_started = true
+	if response.get("ok", false) != true:
+		var err = response.get("error", {})
+		var msg := str(err.get("message", "Unknown host error")) if typeof(err) == TYPE_DICTIONARY else "Unknown host error"
+		_game_message = "Ошибка запуска игры: %s" % msg
+		_set_game_move_enabled(true)
+		_update_game_report()
+		return
+	_last_result = response
+	_render_response(response)
+	_prepare_current_game_item()
+
+func _handle_game_undo_response(response: Dictionary) -> void:
+	_game_waiting = false
+	if response.get("ok", false) != true:
+		var err = response.get("error", {})
+		var msg := str(err.get("message", "Unknown host error")) if typeof(err) == TYPE_DICTIONARY else "Unknown host error"
+		_game_message = "Ошибка отмены хода: %s" % msg
+		_set_game_move_enabled(true)
+		_update_game_report()
+		return
+	_last_result = response
+	_render_response(response)
+	_prepare_current_game_item()
 
 func _game_layout_json(placements: Array) -> String:
 	var placed_ids := {}
@@ -842,23 +1209,14 @@ func _handle_game_move_response(response: Dictionary) -> void:
 		if typeof(violations_raw) == TYPE_ARRAY:
 			violations = violations_raw
 	if not violations.is_empty():
-		var parts: Array[String] = []
-		for v in violations:
-			if typeof(v) == TYPE_DICTIONARY:
-				var violation: Dictionary = v
-				var code := str(violation.get("code", ""))
-				var message := str(violation.get("message", ""))
-				if message != "":
-					parts.append("%s: %s" % [code, message])
-				else:
-					parts.append(code)
-		_game_message = "Ход отклонён: " + "; ".join(parts)
+		_game_message = "Ход отклонён: " + _format_game_violations(violations)
 		_game_pending_candidate = {}
 		_set_game_move_enabled(true)
 		_update_game_report()
 		return
 
 	var candidate: Dictionary = _game_pending_candidate
+	_push_game_history()
 	_game_placements.append(candidate)
 	_game_pending_candidate = {}
 	_game_message = ""
@@ -871,14 +1229,35 @@ func _handle_game_move_response(response: Dictionary) -> void:
 	else:
 		_prepare_current_game_item()
 
+func _format_game_violations(violations: Array) -> String:
+	var parts: Array[String] = []
+	for v in violations:
+		if parts.size() >= 2:
+			break
+		if typeof(v) == TYPE_DICTIONARY:
+			var violation: Dictionary = v
+			var code := str(violation.get("code", ""))
+			var message := str(violation.get("message", ""))
+			if message.length() > 90:
+				message = message.substr(0, 87) + "..."
+			if message != "":
+				parts.append("%s: %s" % [code, message] if code != "" else message)
+			elif code != "":
+				parts.append(code)
+	if violations.size() > parts.size():
+		parts.append("и ещё %d" % (violations.size() - parts.size()))
+	return "; ".join(parts) if not parts.is_empty() else "нарушены правила укладки."
+
 func _finish_game() -> void:
 	if not _game_active:
 		return
 	_game_active = false
 	_game_waiting = true
+	_game_timer_started = false
 	_game_final_elapsed_ms = int(round(_game_elapsed_sec * 1000.0))
 	_game_message = ""
 	_game_move_row.visible = false
+	_click_candidate = false
 	_set_game_move_enabled(false)
 	_status_label.text = "Подсчёт результата..."
 	var layout_json := _game_layout_json(_game_placements)
@@ -903,13 +1282,17 @@ func _handle_game_finish_response(response: Dictionary) -> void:
 	var score := _compute_game_score(eval, _game_final_elapsed_ms)
 	var is_new_record := _save_game_record(_active_preset_label, score, eval, _game_final_elapsed_ms)
 	_game_record_text = _record_text_for(_active_preset_label)
-	_game_result_text = _build_game_finish_report(eval, response, score, is_new_record)
+	_game_result_text = _build_game_finish_report(eval, score, is_new_record)
 	_game_finished = true
 	_game_active = false
 	_restore_auto_controls_after_game()
 	_status_label.text = _game_result_text
 
 func _restore_auto_controls_after_game() -> void:
+	_hide_game_ghost()
+	_game_timer_started = false
+	_click_candidate = false
+	_dragging = false
 	_game_move_row.visible = false
 	_selector_row.visible = true
 	_picking_row.visible = true
@@ -922,44 +1305,38 @@ func _restore_auto_controls_after_game() -> void:
 	_save_button.disabled = _client.last_response_text == ""
 
 func _update_game_report() -> void:
-	_game_skip_label.text = "Пропущено: %d / %d мм³" % [_game_skipped_volume, _game_skip_limit_volume]
 	if not _game_active:
 		return
 	var lines: Array[String] = []
-	lines.append("[b]Ручная укладка[/b]")
+	lines.append("[b]Ручная укладка[/b] · товар %d / %d" % [
+		mini(_game_current_index + 1, _game_items.size()),
+		_game_items.size(),
+	])
 	if _game_current_index < _game_items.size():
 		var item: Dictionary = _game_items[_game_current_index]
-		lines.append("[b]Товар:[/b] %d / %d — %s (%s), %d×%d×%d мм" % [
-			_game_current_index + 1,
-			_game_items.size(),
-			_escape_bb(str(item["id"])),
-			_escape_bb(str(item["typeId"])),
-			int(item["width"]),
-			int(item["depth"]),
-			int(item["height"]),
-		])
+		var pallet_id := ""
 		var pallet_idx := _game_pallet_select.selected
 		if pallet_idx >= 0 and pallet_idx < _game_pallets.size():
 			var pallet: Dictionary = _game_pallets[pallet_idx]
-			lines.append("[b]Палета:[/b] %s (%d×%d×%d мм)" % [
-				_escape_bb(str(pallet["id"])),
-				int(pallet["width"]),
-				int(pallet["depth"]),
-				int(pallet["maxHeight"]),
-			])
-	lines.append("[b]Время:[/b] %.1f с" % _game_elapsed_sec)
-	lines.append("[b]Размещено:[/b] %d / %d" % [_game_placements.size(), _game_items.size()])
-	lines.append("[b]Пропущено объёма:[/b] %d / %d мм³ (лимит %d%%)" % [
-		_game_skipped_volume,
-		_game_skip_limit_volume,
-		int(_game_skip_limit_spin.value),
+			pallet_id = " · " + _escape_bb(str(pallet["id"]))
+		lines.append("%s · %d×%d×%d мм%s" % [
+			_escape_bb(str(item["id"])),
+			int(item["width"]),
+			int(item["depth"]),
+			int(item["height"]),
+			pallet_id,
+		])
+	lines.append("Время: %.1f с · размещено: %d · пропуск: %s" % [
+		_game_elapsed_sec,
+		_game_placements.size(),
+		_game_skip_progress_text(),
 	])
-	if _game_record_text != "":
-		lines.append("[b]Рекорд:[/b] %s" % _escape_bb(_game_record_text))
+	if _game_record_text != "" and _game_record_text != "нет":
+		lines.append("Рекорд: %s" % _escape_bb(_game_record_text))
 	if _game_waiting:
-		lines.append("[i]Проверка хода...[/i]")
+		lines.append("[i]Проверка...[/i]")
 	if _game_message != "":
-		lines.append("[b]Сообщение:[/b] %s" % _escape_bb(_game_message))
+		lines.append("[color=#ff9e80]%s[/color]" % _escape_bb(_game_message))
 	_status_label.text = "\n".join(lines)
 
 func _compute_game_score(eval: Dictionary, elapsed_ms: int) -> int:
@@ -980,26 +1357,25 @@ func _compute_game_score(eval: Dictionary, elapsed_ms: int) -> int:
 
 func _build_game_finish_report(
 	eval: Dictionary,
-	response: Dictionary,
 	score: int,
 	is_new_record: bool) -> String:
 	var lines: Array[String] = []
-	lines.append("[b]Игра завершена[/b]")
-	lines.append("[b]Очки:[/b] %d" % score)
+	lines.append("[b]Игра завершена[/b] · очки: %d" % score)
 	var status := str(eval.get("status", ""))
-	var victory := "да — Solved" if status == "Solved" else "нет — %s" % status
-	lines.append("[b]Победа:[/b] %s" % victory)
-	lines.append("[b]Время:[/b] %.2f с" % (float(_game_final_elapsed_ms) / 1000.0))
-	lines.append("[b]Размещено:[/b] %d / %d" % [
+	var victory := "да (Solved)" if status == "Solved" else "нет (%s)" % _escape_bb(status)
+	lines.append("Победа: %s" % victory)
+	var gates_text := "пройдены" if eval.get("withinToleranceGates", false) == true else "не пройдены"
+	lines.append("Время: %.2f с · размещено: %d / %d · ворота: %s" % [
+		float(_game_final_elapsed_ms) / 1000.0,
 		int(eval.get("placedCount", 0)),
 		int(eval.get("totalItemCount", 0)),
+		gates_text,
 	])
-	var gates_text := "пройдены" if eval.get("withinToleranceGates", false) == true else "не пройдены"
-	lines.append("[b]Ворота:[/b] %s" % gates_text)
 	var record_suffix := " — новый рекорд!" if is_new_record else ""
-	lines.append("[b]Рекорд:[/b] %s%s" % [_escape_bb(_record_text_for(_active_preset_label)), record_suffix])
-	lines.append("")
-	lines.append(_build_report(response))
+	lines.append("Рекорд: %s%s" % [
+		_escape_bb(_record_text_for(_active_preset_label)),
+		record_suffix,
+	])
 	return "\n".join(lines)
 
 func _load_game_records() -> void:
@@ -1030,7 +1406,7 @@ func _record_text_for(label: String) -> String:
 	if typeof(raw) != TYPE_DICTIONARY:
 		return "нет"
 	var record: Dictionary = raw
-	return "лучший %d очков (%s, %d/%d, %.1f с)" % [
+	return "%d очков (%s, %d/%d, %.1f с)" % [
 		int(record.get("score", 0)),
 		_escape_bb(str(record.get("status", ""))),
 		int(record.get("placedCount", 0)),
@@ -1140,10 +1516,18 @@ func _on_cancel_pressed() -> void:
 	_save_button.disabled = true
 
 func _on_solve_succeeded(response: Dictionary) -> void:
-	if _pending_action == "game_move":
+	var action := _pending_action
+	_pending_action = "auto"
+	if action == "game_start":
+		_handle_game_start_response(response)
+		return
+	if action == "game_undo":
+		_handle_game_undo_response(response)
+		return
+	if action == "game_move":
 		_handle_game_move_response(response)
 		return
-	if _pending_action == "game_finish":
+	if action == "game_finish":
 		_handle_game_finish_response(response)
 		return
 	_solve_button.disabled = false
@@ -1156,13 +1540,29 @@ func _on_solve_succeeded(response: Dictionary) -> void:
 	_maybe_autotest(true)
 
 func _on_solve_failed(message: String) -> void:
-	if _pending_action == "game_move":
+	var action := _pending_action
+	_pending_action = "auto"
+	if action == "game_start":
 		_game_waiting = false
-		_game_message = "Ошибка хоста: %s" % message
+		_game_timer_started = true
+		_game_message = "Ошибка запуска игры: %s" % message
 		_set_game_move_enabled(true)
 		_update_game_report()
 		return
-	if _pending_action == "game_finish":
+	if action == "game_undo":
+		_game_waiting = false
+		_game_message = "Ошибка отмены хода: %s" % message
+		_set_game_move_enabled(true)
+		_update_game_report()
+		return
+	if action == "game_move":
+		_game_waiting = false
+		_game_message = "Ошибка хоста: %s" % message
+		_game_pending_candidate = {}
+		_set_game_move_enabled(true)
+		_update_game_report()
+		return
+	if action == "game_finish":
 		_game_waiting = false
 		_game_message = "Ошибка подсчёта: %s" % message
 		_game_result_text = "[b]Ошибка[/b]\n" + _escape_bb(message)
@@ -1199,10 +1599,13 @@ func _maybe_autotest(success_hint: bool) -> void:
 
 func _clear_layout() -> void:
 	_stop_auto_play()
+	_hide_game_ghost()
 	for child in _root_3d.get_children():
 		child.queue_free()
 	_item_nodes.clear()
 	_picking_chunks = []
+	_pick_surfaces = []
+	_pallet_render_info = {}
 	_current_chunk_index = 0
 	_current_step_index = 0
 
@@ -1457,8 +1860,26 @@ func _render_response(response: Dictionary) -> void:
 
 		var pallet_node := Node3D.new()
 		pallet_node.name = "Pallet_" + _sanitize_name(pallet_id)
-		pallet_node.position = Vector3((cursor_x_mm + pw / 2.0) * MM, 0, 0)
+		var node_x := (cursor_x_mm + pw / 2.0) * MM
+		pallet_node.position = Vector3(node_x, 0, 0)
 		_root_3d.add_child(pallet_node)
+		_pallet_render_info[pallet_id] = {
+			"node_x": node_x,
+			"width": pw,
+			"depth": pd,
+		}
+		_pick_surfaces.append({
+			"pallet_id": pallet_id,
+			"min_x": node_x - pw / 2.0 * MM,
+			"max_x": node_x + pw / 2.0 * MM,
+			"min_z": -pd / 2.0 * MM,
+			"max_z": pd / 2.0 * MM,
+			"world_y": 0.0,
+			"top_mm": 0,
+			"node_x": node_x,
+			"width": pw,
+			"depth": pd,
+		})
 
 		_add_pallet_base(pallet_node, pw, pd)
 		_add_pallet_frame(pallet_node, pw, pd, ph)
@@ -1473,11 +1894,40 @@ func _render_response(response: Dictionary) -> void:
 				next_color += 1
 			var color: Color = type_color_map[type_id]
 			_add_box(pallet_node, pl, pw, pd, color)
+			var placement_dict: Dictionary = pl
+			var origin_raw = placement_dict.get("origin", {})
+			var size_raw = placement_dict.get("size", {})
+			if typeof(origin_raw) == TYPE_DICTIONARY and typeof(size_raw) == TYPE_DICTIONARY:
+				var origin: Dictionary = origin_raw
+				var size: Dictionary = size_raw
+				var ox := float(origin.get("x", 0))
+				var oy := float(origin.get("y", 0))
+				var oz := float(origin.get("z", 0))
+				var sx := float(size.get("width", 0))
+				var sy := float(size.get("depth", 0))
+				var sz := float(size.get("height", 0))
+				_pick_surfaces.append({
+					"pallet_id": pallet_id,
+					"is_box": true,
+					"min_x": node_x + (ox - pw / 2.0) * MM,
+					"max_x": node_x + (ox + sx - pw / 2.0) * MM,
+					"min_y": oz * MM,
+					"max_y": (oz + sz) * MM,
+					"min_z": (oy - pd / 2.0) * MM,
+					"max_z": (oy + sy - pd / 2.0) * MM,
+					"world_y": (oz + sz) * MM,
+					"top_mm": oz + sz,
+					"node_x": node_x,
+					"width": pw,
+					"depth": pd,
+				})
 
 		cursor_x_mm += pw + PALLET_GAP_MM
 
 	_setup_picking_controls(response)
 	_status_label.text = _build_report(response)
+	if _game_active:
+		_update_game_preview()
 
 func _add_pallet_base(parent: Node3D, pw: float, pd: float) -> void:
 	var mesh_instance := MeshInstance3D.new()
@@ -1716,19 +2166,37 @@ func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
 		if mb.button_index == MOUSE_BUTTON_LEFT:
-			_dragging = mb.pressed
+			if _game_active:
+				if mb.pressed:
+					_dragging = true
+					_dragged_distance = 0.0
+					_click_candidate = true
+				else:
+					var place_click := _click_candidate and _game_active and not _game_waiting and _dragged_distance < 8.0
+					_dragging = false
+					_click_candidate = false
+					_dragged_distance = 0.0
+					if place_click:
+						_on_scene_clicked(mb.position)
+			else:
+				_dragging = mb.pressed
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 			_orbit_distance = max(1.5, _orbit_distance - 0.3)
 			_update_camera()
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_DOWN and mb.pressed:
 			_orbit_distance = min(12.0, _orbit_distance + 0.3)
 			_update_camera()
-	elif event is InputEventMouseMotion and _dragging:
+	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
-		_orbit_yaw -= mm.relative.x * 0.005
-		_orbit_pitch = clamp(_orbit_pitch + mm.relative.y * 0.005, -0.2, 1.2)
-		_auto_rotate = false
-		_update_camera()
+		if _dragging:
+			if _game_active:
+				_dragged_distance += mm.relative.length()
+			_orbit_yaw -= mm.relative.x * 0.005
+			_orbit_pitch = clamp(_orbit_pitch + mm.relative.y * 0.005, -0.2, 1.2)
+			_auto_rotate = false
+			_update_camera()
+		elif _game_active and not _game_waiting:
+			_update_game_hover(mm.position)
 
 func _process(delta: float) -> void:
 	if _auto_rotate and not _dragging:
@@ -1740,7 +2208,7 @@ func _process(delta: float) -> void:
 			_auto_timer = 0.0
 			if not _advance_step():
 				_stop_auto_play()
-	if _game_active:
+	if _game_active and _game_timer_started:
 		_game_elapsed_sec += delta
 		var tenth := int(_game_elapsed_sec * 10.0)
 		if tenth != _game_last_timer_tenth:
