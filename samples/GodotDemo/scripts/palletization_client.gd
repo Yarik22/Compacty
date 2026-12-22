@@ -23,7 +23,7 @@ func cancel() -> void:
 	_pid = -1
 	solve_failed.emit("Cancelled by user.")
 
-func solve(request_text: String, host_path: String, timeout_sec := 30.0) -> bool:
+func solve(request_text: String, host_path: String, timeout_sec := 30.0, optimizer_spec := "") -> bool:
 	if _active:
 		solve_failed.emit("Solver is already running.")
 		return false
@@ -60,7 +60,12 @@ func solve(request_text: String, host_path: String, timeout_sec := 30.0) -> bool
 	if FileAccess.file_exists(_response_path):
 		DirAccess.remove_absolute(_response_path)
 
-	_pid = OS.create_process(host_path, PackedStringArray([_request_path, _response_path]))
+	var host_args := PackedStringArray([_request_path, _response_path])
+	var optimizer := optimizer_spec.strip_edges()
+	if optimizer != "":
+		host_args.append("--optimizer")
+		host_args.append(optimizer)
+	_pid = OS.create_process(host_path, host_args)
 	if _pid <= 0:
 		_cleanup_files()
 		_active = false

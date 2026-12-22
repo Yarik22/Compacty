@@ -7,9 +7,22 @@
 1. Godot-проект читает JSON-запрос из `res://data/sample_request.json`.
 2. GDScript-клиент (`scripts/palletization_client.gd`) запускает `Compacty.Palletization.Host` как отдельный процесс.
 3. Хост считает раскладку через `Compacty.Palletization` и пишет JSON-ответ.
-4. `scripts/main.gd` рисует палеты/коробки в 3D и показывает отчёт (статус, метрики, чанки, пометки, неразмещённые).
+4. `scripts/main.gd` рисует палеты/коробки в 3D и показывает отчёт (стратегия, статус, метрики, чанки, пометки, неразмещённые).
 
 Ядро палетизации при этом не зависит от Godot.
+
+## Выбор стратегии
+
+В панели демо есть выпадающий список **«Стратегия»**:
+
+- `Beam Search (4)` — по умолчанию;
+- `Beam Search (8)`;
+- `Greedy + EP`;
+- `Layer-Based`.
+
+Смена значения сразу пересчитывает раскладку: клиент передаёт хосту `--optimizer beam:4|beam:8|greedy|layer`,
+а строка **«Стратегия: …»** в отчёте берётся из поля `optimizer` ответа хоста. На `sample_request.json`
+Beam/Greedy дают `Solved` и 18/18, Layer-Based — `PartiallyPlaced` и 13/18 с другой раскладкой.
 
 ## Запуск
 
@@ -40,5 +53,6 @@ dotnet build Compacty.slnx -c Debug
 ## Ручной запуск хоста
 
 ```powershell
-dotnet run --project src/Compacty.Palletization.Host -- samples/GodotDemo/data/sample_request.json artifacts/response.json --pretty
+dotnet run --project src/Compacty.Palletization.Host -- samples/GodotDemo/data/sample_request.json artifacts/response.json --pretty --optimizer beam:4
+# доступны: beam[:N], greedy, layer
 ```

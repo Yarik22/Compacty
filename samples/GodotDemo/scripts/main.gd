@@ -12,6 +12,12 @@ const TYPE_COLORS := [
 	Color(0.72, 0.55, 0.86),
 	Color(0.95, 0.84, 0.35),
 ]
+const OPTIMIZER_OPTIONS := [
+	{"label": "Beam Search (4)", "spec": "beam:4"},
+	{"label": "Beam Search (8)", "spec": "beam:8"},
+	{"label": "Greedy + EP", "spec": "greedy"},
+	{"label": "Layer-Based", "spec": "layer"},
+]
 
 @onready var _client = CLIENT_SCRIPT.new()
 
@@ -25,6 +31,7 @@ var _dragging := false
 
 var _root_3d: Node3D
 var _status_label: RichTextLabel
+var _optimizer_select: OptionButton
 var _solve_button: Button
 var _cancel_button: Button
 
@@ -105,6 +112,20 @@ func _build_ui() -> void:
 	_status_label.text = "Запуск..."
 	vbox.add_child(_status_label)
 
+	var selector_row := HBoxContainer.new()
+	vbox.add_child(selector_row)
+
+	var selector_label := Label.new()
+	selector_label.text = "Стратегия:"
+	selector_row.add_child(selector_label)
+
+	_optimizer_select = OptionButton.new()
+	for option in OPTIMIZER_OPTIONS:
+		_optimizer_select.add_item(str(option["label"]))
+	_optimizer_select.selected = 0
+	_optimizer_select.item_selected.connect(_on_optimizer_selected)
+	selector_row.add_child(_optimizer_select)
+
 	var buttons := HBoxContainer.new()
 	vbox.add_child(buttons)
 
@@ -124,6 +145,7 @@ func _run_solve() -> void:
 	_clear_layout()
 	_status_label.text = "Расчёт..."
 	_solve_button.disabled = true
+	_optimizer_select.disabled = true
 
 	var request_text := FileAccess.get_file_as_string("res://data/sample_request.json")
 	if request_text.strip_edges() == "":
@@ -135,22 +157,36 @@ func _run_solve() -> void:
 		_on_solve_failed("Не найден хост Compacty. Соберите его: dotnet build Compacty.slnx -c Release\nИли задайте COMPACTY_HOST.")
 		return
 
-	var ok: bool = _client.solve(request_text, host_path, 30.0)
+	var ok: bool = _client.solve(request_text, host_path, 30.0, _selected_optimizer_spec())
 	if not ok:
 		_solve_button.disabled = false
+		_optimizer_select.disabled = false
+
+func _on_optimizer_selected(_index: int) -> void:
+	if not _client.is_running():
+		_run_solve()
+
+func _selected_optimizer_spec() -> String:
+	var index := _optimizer_select.selected
+	if index < 0 or index >= OPTIMIZER_OPTIONS.size():
+		return str(OPTIMIZER_OPTIONS[0]["spec"])
+	return str(OPTIMIZER_OPTIONS[index]["spec"])
 
 func _on_cancel_pressed() -> void:
 	_client.cancel()
 	_solve_button.disabled = false
+	_optimizer_select.disabled = false
 
 func _on_solve_succeeded(response: Dictionary) -> void:
 	_solve_button.disabled = false
+	_optimizer_select.disabled = false
 	_last_result = response
 	_render_response(response)
 	_maybe_autotest(true)
 
 func _on_solve_failed(message: String) -> void:
 	_solve_button.disabled = false
+	_optimizer_select.disabled = false
 	_last_error = message
 	_status_label.text = "[b]Ошибка[/b]\n" + _escape_bb(message)
 	_maybe_autotest(false)
@@ -306,6 +342,10 @@ func _build_report(response: Dictionary) -> String:
 	var status := str(response.get("status", ""))
 	lines.append("[b]Статус:[/b] %s" % _escape_bb(status))
 
+	var optimizer_info = response.get("optimizer", null)
+	if typeof(optimizer_info) == TYPE_DICTIONARY:
+		lines.append("[b]Стратегия:[/b] %s" % _escape_bb(_optimizer_text(optimizer_info)))
+
 	var eval = response.get("evaluation", null)
 	if typeof(eval) == TYPE_DICTIONARY:
 		lines.append("[b]Размещено:[/b] %s / %s" % [str(eval.get("placedCount", 0)), str(eval.get("totalItemCount", 0))])
@@ -374,6 +414,19 @@ func _build_report(response: Dictionary) -> String:
 		])
 
 	return "\n".join(lines)
+
+func _optimizer_text(optimizer_info: Dictionary) -> String:
+	var optimizer_id := str(optimizer_info.get("id", ""))
+	if optimizer_id == "beam-search":
+		var width = optimizer_info.get("beamWidth", null)
+		if width != null:
+			return "Beam Search (ширина %s)" % str(width)
+		return "Beam Search"
+	if optimizer_id == "greedy-extreme-points":
+		return "Greedy + EP"
+	if optimizer_id == "layer-based":
+		return "Layer-Based"
+	return optimizer_id
 
 func _ratio_text(value) -> String:
 	if value == null:
