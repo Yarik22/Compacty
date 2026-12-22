@@ -1785,7 +1785,7 @@ func _current_item_oriented_size() -> Vector3i:
 	var size: Vector3i = entry.get("size", Vector3i.ZERO)
 	return size
 
-func _update_game_hover(mouse_pos: Vector2, allow_level_fallback: bool = false) -> void:
+func _update_game_hover(mouse_pos: Vector2, allow_level_fallback: bool = true) -> void:
 	if not _game_active or _game_waiting or _restart_confirm_open:
 		return
 	if _is_mouse_over_ui(mouse_pos):
@@ -1865,7 +1865,7 @@ func _game_find_any_level_valid(
 			}
 	return best
 
-func _find_snap_surface(mouse_pos: Vector2, allow_level_fallback: bool = false) -> Dictionary:
+func _find_snap_surface(mouse_pos: Vector2, allow_level_fallback: bool = true) -> Dictionary:
 	if _pick_surfaces.is_empty():
 		return {}
 	var camera := get_viewport().get_camera_3d()
