@@ -28,6 +28,8 @@ const PRESET_OPTIONS := [
 ]
 const AUTO_SPEED_LABELS := ["1×", "2×", "4×"]
 const AUTO_SPEED_INTERVALS := [1.0, 0.5, 0.25]
+const ORIENTATION_ORDER := ["WDH", "DWH", "WHD", "HWD", "DHW", "HDW"]
+const RECORD_PATH := "user://compacty_game_records.json"
 
 @onready var _client = CLIENT_SCRIPT.new()
 
@@ -71,6 +73,43 @@ var _custom_preset_index := -1
 var _custom_request_text := ""
 var _suppress_preset_signal := false
 
+var _selector_row: HFlowContainer
+var _picking_row: HFlowContainer
+var _game_settings_row: HFlowContainer
+var _game_move_row: HFlowContainer
+var _game_start_button: Button
+var _game_skip_limit_spin: SpinBox
+var _game_skip_label: Label
+var _game_pallet_select: OptionButton
+var _game_orientation_select: OptionButton
+var _game_x_spin: SpinBox
+var _game_y_spin: SpinBox
+var _game_z_spin: SpinBox
+var _game_place_button: Button
+var _game_skip_button: Button
+var _pending_action := "auto"
+var _game_active := false
+var _game_waiting := false
+var _game_finished := false
+var _game_message := ""
+var _game_request_text := ""
+var _game_items: Array = []
+var _game_types: Dictionary = {}
+var _game_pallets: Array = []
+var _game_placements: Array = []
+var _game_unplaced: Array = []
+var _game_current_index := 0
+var _game_skipped_volume := 0
+var _game_total_volume := 0
+var _game_skip_limit_volume := 0
+var _game_elapsed_sec := 0.0
+var _game_final_elapsed_ms := 0
+var _game_last_timer_tenth := -1
+var _game_pending_candidate: Dictionary = {}
+var _game_records: Dictionary = {}
+var _game_record_text := ""
+var _game_result_text := ""
+
 var _last_result: Dictionary = {}
 var _last_error: String = ""
 
@@ -78,6 +117,7 @@ func _ready() -> void:
 	add_child(_client)
 	_client.solve_succeeded.connect(_on_solve_succeeded)
 	_client.solve_failed.connect(_on_solve_failed)
+	_load_game_records()
 	_build_scene()
 	_build_ui()
 	_run_solve()
@@ -171,6 +211,7 @@ func _build_ui() -> void:
 	preset_row.add_child(_preset_select)
 
 	var selector_row := HFlowContainer.new()
+	_selector_row = selector_row
 	vbox.add_child(selector_row)
 
 	var selector_label := Label.new()
@@ -185,6 +226,7 @@ func _build_ui() -> void:
 	selector_row.add_child(_optimizer_select)
 
 	var picking_row := HFlowContainer.new()
+	_picking_row = picking_row
 	vbox.add_child(picking_row)
 
 	var picking_label := Label.new()
@@ -229,6 +271,84 @@ func _build_ui() -> void:
 	picking_row.add_child(_auto_speed_select)
 
 	_set_picking_controls_enabled(false)
+
+	_game_settings_row = HFlowContainer.new()
+	vbox.add_child(_game_settings_row)
+
+	var game_label := Label.new()
+	game_label.text = "Игра:"
+	_game_settings_row.add_child(game_label)
+
+	_game_start_button = Button.new()
+	_game_start_button.text = "▶ Играть вручную"
+	_game_start_button.pressed.connect(_on_game_start_pressed)
+	_game_settings_row.add_child(_game_start_button)
+
+	var skip_limit_label := Label.new()
+	skip_limit_label.text = "Лимит пропуска, %:"
+	_game_settings_row.add_child(skip_limit_label)
+
+	_game_skip_limit_spin = SpinBox.new()
+	_game_skip_limit_spin.min_value = 0.0
+	_game_skip_limit_spin.max_value = 100.0
+	_game_skip_limit_spin.step = 5.0
+	_game_skip_limit_spin.value = 20.0
+	_game_skip_limit_spin.custom_minimum_size = Vector2(90, 0)
+	_game_skip_limit_spin.value_changed.connect(_on_game_skip_limit_changed)
+	_game_settings_row.add_child(_game_skip_limit_spin)
+
+	_game_skip_label = Label.new()
+	_game_skip_label.text = "Пропущено: 0 мм³"
+	_game_settings_row.add_child(_game_skip_label)
+
+	_game_move_row = HFlowContainer.new()
+	vbox.add_child(_game_move_row)
+	_game_move_row.visible = false
+
+	var pallet_label := Label.new()
+	pallet_label.text = "Палета:"
+	_game_move_row.add_child(pallet_label)
+
+	_game_pallet_select = OptionButton.new()
+	_game_move_row.add_child(_game_pallet_select)
+
+	var orientation_label := Label.new()
+	orientation_label.text = "Ориентация:"
+	_game_move_row.add_child(orientation_label)
+
+	_game_orientation_select = OptionButton.new()
+	_game_move_row.add_child(_game_orientation_select)
+
+	var x_label := Label.new()
+	x_label.text = "X:"
+	_game_move_row.add_child(x_label)
+
+	_game_x_spin = _new_axis_spin()
+	_game_move_row.add_child(_game_x_spin)
+
+	var y_label := Label.new()
+	y_label.text = "Y:"
+	_game_move_row.add_child(y_label)
+
+	_game_y_spin = _new_axis_spin()
+	_game_move_row.add_child(_game_y_spin)
+
+	var z_label := Label.new()
+	z_label.text = "Z:"
+	_game_move_row.add_child(z_label)
+
+	_game_z_spin = _new_axis_spin()
+	_game_move_row.add_child(_game_z_spin)
+
+	_game_place_button = Button.new()
+	_game_place_button.text = "Поставить"
+	_game_place_button.pressed.connect(_on_game_place_pressed)
+	_game_move_row.add_child(_game_place_button)
+
+	_game_skip_button = Button.new()
+	_game_skip_button.text = "Пропустить"
+	_game_skip_button.pressed.connect(_on_game_skip_pressed)
+	_game_move_row.add_child(_game_skip_button)
 
 	var buttons := HFlowContainer.new()
 	vbox.add_child(buttons)
@@ -294,10 +414,28 @@ func _layout_ui() -> void:
 	if _status_label != null:
 		_status_label.custom_minimum_size = Vector2(maxf(1.0, panel_width - 36.0), 0.0)
 
+func _new_axis_spin() -> SpinBox:
+	var spin := SpinBox.new()
+	spin.min_value = -10000.0
+	spin.max_value = 10000.0
+	spin.step = 10.0
+	spin.value = 0.0
+	spin.suffix = " мм"
+	spin.custom_minimum_size = Vector2(96, 0)
+	return spin
+
 func _run_solve() -> void:
+	_pending_action = "auto"
 	_last_error = ""
 	_last_result = {}
 	_clear_layout()
+	_game_active = false
+	_game_finished = false
+	_game_message = ""
+	_game_move_row.visible = false
+	_selector_row.visible = true
+	_picking_row.visible = true
+	_game_start_button.text = "▶ Играть вручную"
 	_status_label.text = "Расчёт..."
 	_solve_button.disabled = true
 	_preset_select.disabled = true
@@ -307,16 +445,9 @@ func _run_solve() -> void:
 	_set_picking_controls_enabled(false)
 	_active_preset_label = _selected_preset_label()
 
-	var preset_index := _preset_select.selected
-	var request_text := ""
-	if preset_index == _custom_preset_index and _custom_request_text != "":
-		request_text = _custom_request_text
-	else:
-		var preset_path := _selected_preset_path()
-		request_text = FileAccess.get_file_as_string(preset_path)
-		if request_text.strip_edges() == "":
-			_on_solve_failed("Не удалось прочитать %s" % preset_path)
-			return
+	var request_text := _resolve_selected_request_text()
+	if request_text == "":
+		return
 
 	var host_path := _resolve_host_path()
 	if host_path == "":
@@ -330,6 +461,602 @@ func _run_solve() -> void:
 		_optimizer_select.disabled = false
 		_open_button.disabled = false
 		_save_button.disabled = true
+
+func _resolve_selected_request_text() -> String:
+	var preset_index := _preset_select.selected
+	if preset_index == _custom_preset_index and _custom_request_text != "":
+		return _custom_request_text
+	var preset_path := _selected_preset_path()
+	var text := FileAccess.get_file_as_string(preset_path)
+	if text.strip_edges() == "":
+		_on_solve_failed("Не удалось прочитать %s" % preset_path)
+		return ""
+	return text
+
+func _on_game_start_pressed() -> void:
+	if _game_active:
+		if _game_waiting:
+			return
+		_exit_game()
+	else:
+		_start_game()
+
+func _start_game() -> void:
+	if _game_active or _client.is_running():
+		return
+	var request_text := _resolve_selected_request_text()
+	if request_text == "":
+		return
+	_active_preset_label = _selected_preset_label()
+	_game_request_text = request_text
+	if not _parse_game_request(request_text):
+		_file_message.text = "Не удалось начать игру: проверьте JSON-запрос."
+		return
+
+	_game_message = ""
+	_game_result_text = ""
+	_game_record_text = _record_text_for(_active_preset_label)
+	_game_placements = []
+	_game_unplaced = []
+	_game_current_index = 0
+	_game_skipped_volume = 0
+	_game_elapsed_sec = 0.0
+	_game_final_elapsed_ms = 0
+	_game_last_timer_tenth = -1
+	_game_waiting = false
+	_game_pending_candidate = {}
+	_game_skip_limit_volume = _compute_skip_limit_volume()
+	_game_active = true
+	_game_finished = false
+	_last_result = {}
+	_last_error = ""
+	_clear_layout()
+	_pending_action = "auto"
+	_solve_button.disabled = true
+	_preset_select.disabled = true
+	_optimizer_select.disabled = true
+	_open_button.disabled = true
+	_save_button.disabled = true
+	_cancel_button.disabled = true
+	_set_picking_controls_enabled(false)
+	_selector_row.visible = false
+	_picking_row.visible = false
+	_game_move_row.visible = true
+	_game_start_button.text = "✖ Выйти"
+	_populate_game_pallets()
+	_file_message.text = ""
+	_prepare_current_game_item()
+
+func _exit_game() -> void:
+	_game_active = false
+	_game_waiting = false
+	_game_message = ""
+	_game_result_text = ""
+	_game_move_row.visible = false
+	_game_start_button.text = "▶ Играть вручную"
+	_selector_row.visible = true
+	_picking_row.visible = true
+	_cancel_button.disabled = false
+	_run_solve()
+
+func _parse_game_request(request_text: String) -> bool:
+	var parsed = JSON.parse_string(request_text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return false
+	var root: Dictionary = parsed
+	var pallets_raw = root.get("pallets", null)
+	var types_raw = root.get("itemTypes", null)
+	var items_raw = root.get("items", null)
+	if typeof(pallets_raw) != TYPE_ARRAY or typeof(types_raw) != TYPE_ARRAY or typeof(items_raw) != TYPE_ARRAY:
+		return false
+
+	_game_pallets = []
+	for p in pallets_raw:
+		if typeof(p) != TYPE_DICTIONARY:
+			continue
+		var pallet: Dictionary = p
+		var pallet_id := str(pallet.get("id", ""))
+		var width := int(pallet.get("width", 0))
+		var depth := int(pallet.get("depth", 0))
+		var max_height := int(pallet.get("maxHeight", 0))
+		if pallet_id == "" or width <= 0 or depth <= 0 or max_height <= 0:
+			return false
+		_game_pallets.append({
+			"id": pallet_id,
+			"width": width,
+			"depth": depth,
+			"maxHeight": max_height,
+		})
+	if _game_pallets.is_empty():
+		return false
+
+	_game_types = {}
+	for t in types_raw:
+		if typeof(t) != TYPE_DICTIONARY:
+			continue
+		var typ: Dictionary = t
+		var type_id := str(typ.get("id", ""))
+		if type_id == "":
+			return false
+		var size_raw = typ.get("size", null)
+		if typeof(size_raw) != TYPE_DICTIONARY:
+			return false
+		var size: Dictionary = size_raw
+		var width := int(size.get("width", 0))
+		var depth := int(size.get("depth", 0))
+		var height := int(size.get("height", 0))
+		if width <= 0 or depth <= 0 or height <= 0:
+			return false
+		var allowed_raw = typ.get("allowedOrientations", null)
+		var allowed: Array = []
+		if typeof(allowed_raw) == TYPE_ARRAY:
+			for o in allowed_raw:
+				allowed.append(str(o).to_upper())
+		else:
+			allowed = ORIENTATION_ORDER.duplicate()
+		_game_types[type_id] = {
+			"width": width,
+			"depth": depth,
+			"height": height,
+			"allowedOrientations": allowed,
+		}
+
+	_game_items = []
+	_game_total_volume = 0
+	for it in items_raw:
+		if typeof(it) != TYPE_DICTIONARY:
+			continue
+		var item_dict: Dictionary = it
+		var item_id := str(item_dict.get("id", ""))
+		var type_id := str(item_dict.get("typeId", ""))
+		if item_id == "" or not _game_types.has(type_id):
+			return false
+		var type_data: Dictionary = _game_types[type_id]
+		var width := int(type_data.get("width", 0))
+		var depth := int(type_data.get("depth", 0))
+		var height := int(type_data.get("height", 0))
+		var volume := width * depth * height
+		var allowed_for_item: Array = []
+		var allowed_override = item_dict.get("allowedOrientations", null)
+		if typeof(allowed_override) == TYPE_ARRAY:
+			for o in allowed_override:
+				allowed_for_item.append(str(o).to_upper())
+		else:
+			var type_allowed = type_data.get("allowedOrientations", [])
+			if typeof(type_allowed) == TYPE_ARRAY:
+				allowed_for_item = type_allowed.duplicate()
+			else:
+				allowed_for_item = ORIENTATION_ORDER.duplicate()
+		_game_items.append({
+			"id": item_id,
+			"typeId": type_id,
+			"width": width,
+			"depth": depth,
+			"height": height,
+			"volume": volume,
+			"allowedOrientations": allowed_for_item,
+		})
+		_game_total_volume += volume
+
+	return not _game_items.is_empty()
+
+func _apply_orientation(orientation: String, size: Dictionary) -> Vector3i:
+	var w := int(size.get("width", 0))
+	var d := int(size.get("depth", 0))
+	var h := int(size.get("height", 0))
+	match orientation:
+		"DWH":
+			return Vector3i(d, w, h)
+		"WHD":
+			return Vector3i(w, h, d)
+		"HWD":
+			return Vector3i(h, w, d)
+		"DHW":
+			return Vector3i(d, h, w)
+		"HDW":
+			return Vector3i(h, d, w)
+		_:
+			return Vector3i(w, d, h)
+
+func _populate_game_pallets() -> void:
+	_game_pallet_select.clear()
+	for p in _game_pallets:
+		var pallet: Dictionary = p
+		var index := _game_pallet_select.item_count
+		_game_pallet_select.add_item("%s (%d×%d×%d)" % [
+			str(pallet["id"]),
+			int(pallet["width"]),
+			int(pallet["depth"]),
+			int(pallet["maxHeight"]),
+		])
+		_game_pallet_select.set_item_metadata(index, str(pallet["id"]))
+	_game_pallet_select.selected = 0
+
+func _populate_orientation_select(item: Dictionary) -> void:
+	_game_orientation_select.clear()
+	var allowed_names: Array = []
+	var allowed_raw = item.get("allowedOrientations", [])
+	if typeof(allowed_raw) == TYPE_ARRAY:
+		allowed_names = allowed_raw
+	var size := {
+		"width": int(item.get("width", 0)),
+		"depth": int(item.get("depth", 0)),
+		"height": int(item.get("height", 0)),
+	}
+	var seen := {}
+	for orientation_name in ORIENTATION_ORDER:
+		if not allowed_names.has(orientation_name):
+			continue
+		var oriented := _apply_orientation(str(orientation_name), size)
+		var key := "%d:%d:%d" % [oriented.x, oriented.y, oriented.z]
+		if seen.has(key):
+			continue
+		seen[key] = true
+		var index := _game_orientation_select.item_count
+		_game_orientation_select.add_item("%s (%d×%d×%d)" % [
+			str(orientation_name), oriented.x, oriented.y, oriented.z,
+		])
+		_game_orientation_select.set_item_metadata(index, str(orientation_name))
+	if _game_orientation_select.item_count == 0:
+		_game_orientation_select.add_item("WDH")
+		_game_orientation_select.set_item_metadata(0, "WDH")
+	_game_orientation_select.selected = 0
+
+func _prepare_current_game_item() -> void:
+	if not _game_active:
+		return
+	if _game_current_index >= _game_items.size():
+		_finish_game()
+		return
+	var item: Dictionary = _game_items[_game_current_index]
+	_populate_orientation_select(item)
+	_game_x_spin.value = 0.0
+	_game_y_spin.value = 0.0
+	_game_z_spin.value = 0.0
+	_set_game_move_enabled(true)
+	_update_game_report()
+
+func _set_game_move_enabled(enabled: bool) -> void:
+	var usable := enabled and _game_active and not _game_waiting
+	_game_pallet_select.disabled = not usable
+	_game_orientation_select.disabled = not usable
+	_game_place_button.disabled = not usable
+	_update_game_skip_controls()
+
+func _update_game_skip_controls() -> void:
+	var usable := _game_active and not _game_waiting and _game_current_index < _game_items.size()
+	var volume := 0
+	if _game_current_index >= 0 and _game_current_index < _game_items.size():
+		var item: Dictionary = _game_items[_game_current_index]
+		volume = int(item.get("volume", 0))
+	_game_skip_button.disabled = not usable or (_game_skipped_volume + volume > _game_skip_limit_volume)
+
+func _compute_skip_limit_volume() -> int:
+	var percent := float(_game_skip_limit_spin.value)
+	return int(floor(float(_game_total_volume) * percent / 100.0))
+
+func _on_game_skip_limit_changed(_value: float) -> void:
+	if _game_total_volume > 0:
+		_game_skip_limit_volume = _compute_skip_limit_volume()
+	if _game_active:
+		_update_game_skip_controls()
+		_update_game_report()
+	else:
+		_game_skip_label.text = "Пропущено: 0 / %d мм³" % _game_skip_limit_volume
+
+func _on_game_place_pressed() -> void:
+	if not _game_active or _game_waiting or _game_current_index >= _game_items.size():
+		return
+	var pallet_idx := _game_pallet_select.selected
+	var orientation_idx := _game_orientation_select.selected
+	if pallet_idx < 0 or orientation_idx < 0:
+		return
+	var item: Dictionary = _game_items[_game_current_index]
+	var candidate := {
+		"itemId": str(item["id"]),
+		"palletId": str(_game_pallet_select.get_item_metadata(pallet_idx)),
+		"orientation": str(_game_orientation_select.get_item_metadata(orientation_idx)),
+		"origin": {
+			"x": int(round(_game_x_spin.value)),
+			"y": int(round(_game_y_spin.value)),
+			"z": int(round(_game_z_spin.value)),
+		},
+	}
+	_game_pending_candidate = candidate
+	var placements: Array = []
+	for p in _game_placements:
+		placements.append(p)
+	placements.append(candidate)
+	var layout_json := _game_layout_json(placements)
+	_send_game_evaluation(layout_json, "game_move")
+
+func _on_game_skip_pressed() -> void:
+	if not _game_active or _game_waiting or _game_current_index >= _game_items.size():
+		return
+	var item: Dictionary = _game_items[_game_current_index]
+	var volume := int(item.get("volume", 0))
+	if _game_skipped_volume + volume > _game_skip_limit_volume:
+		_game_message = "Нельзя пропустить: превышен лимит пропускаемого объёма."
+		_update_game_report()
+		return
+	_game_unplaced.append(str(item["id"]))
+	_game_skipped_volume += volume
+	_game_message = "Товар %s пропущен." % str(item["id"])
+	_game_current_index += 1
+	_update_game_skip_controls()
+	if _game_current_index >= _game_items.size():
+		_finish_game()
+	else:
+		_prepare_current_game_item()
+
+func _game_layout_json(placements: Array) -> String:
+	var placed_ids := {}
+	for p in placements:
+		if typeof(p) == TYPE_DICTIONARY:
+			var placement_dict: Dictionary = p
+			placed_ids[str(placement_dict.get("itemId", ""))] = true
+	var unplaced: Array = []
+	for it in _game_items:
+		var item: Dictionary = it
+		var item_id := str(item.get("id", ""))
+		if not placed_ids.has(item_id):
+			unplaced.append(item_id)
+	return JSON.stringify({"placements": placements, "unplaced": unplaced})
+
+func _send_game_evaluation(layout_json: String, action: String) -> void:
+	var host_path := _resolve_host_path()
+	if host_path == "":
+		_game_waiting = false
+		_game_message = "Не найден хост Compacty."
+		_set_game_move_enabled(true)
+		_update_game_report()
+		return
+	_pending_action = action
+	_game_waiting = true
+	_set_game_move_enabled(false)
+	if _game_active:
+		_update_game_report()
+	var ok: bool = _client.evaluate_layout(_game_request_text, layout_json, host_path, 30.0)
+	if not ok:
+		_game_waiting = false
+		_game_message = "Не удалось запустить проверку хода."
+		_set_game_move_enabled(true)
+		_update_game_report()
+
+func _handle_game_move_response(response: Dictionary) -> void:
+	_game_waiting = false
+	if response.get("ok", false) != true:
+		var err = response.get("error", {})
+		var msg := str(err.get("message", "Unknown host error")) if typeof(err) == TYPE_DICTIONARY else "Unknown host error"
+		_game_message = "Ошибка хоста: %s" % msg
+		_game_pending_candidate = {}
+		_set_game_move_enabled(true)
+		_update_game_report()
+		return
+
+	var violations: Array = []
+	var eval = response.get("evaluation", null)
+	if typeof(eval) == TYPE_DICTIONARY:
+		var eval_dict: Dictionary = eval
+		var violations_raw = eval_dict.get("violations", [])
+		if typeof(violations_raw) == TYPE_ARRAY:
+			violations = violations_raw
+	if not violations.is_empty():
+		var parts: Array[String] = []
+		for v in violations:
+			if typeof(v) == TYPE_DICTIONARY:
+				var violation: Dictionary = v
+				var code := str(violation.get("code", ""))
+				var message := str(violation.get("message", ""))
+				if message != "":
+					parts.append("%s: %s" % [code, message])
+				else:
+					parts.append(code)
+		_game_message = "Ход отклонён: " + "; ".join(parts)
+		_game_pending_candidate = {}
+		_set_game_move_enabled(true)
+		_update_game_report()
+		return
+
+	var candidate: Dictionary = _game_pending_candidate
+	_game_placements.append(candidate)
+	_game_pending_candidate = {}
+	_game_message = ""
+	_game_current_index += 1
+	_last_result = response
+	_render_response(response)
+	_game_finished = false
+	if _game_current_index >= _game_items.size():
+		_finish_game()
+	else:
+		_prepare_current_game_item()
+
+func _finish_game() -> void:
+	if not _game_active:
+		return
+	_game_active = false
+	_game_waiting = true
+	_game_final_elapsed_ms = int(round(_game_elapsed_sec * 1000.0))
+	_game_message = ""
+	_game_move_row.visible = false
+	_set_game_move_enabled(false)
+	_status_label.text = "Подсчёт результата..."
+	var layout_json := _game_layout_json(_game_placements)
+	_send_game_evaluation(layout_json, "game_finish")
+
+func _handle_game_finish_response(response: Dictionary) -> void:
+	_game_waiting = false
+	_game_pending_candidate = {}
+	if response.get("ok", false) != true:
+		var err = response.get("error", {})
+		var msg := str(err.get("message", "Unknown host error")) if typeof(err) == TYPE_DICTIONARY else "Unknown host error"
+		_game_message = "Ошибка подсчёта результата: %s" % msg
+		_game_result_text = "[b]Ошибка[/b]\n" + _escape_bb(_game_message)
+		_restore_auto_controls_after_game()
+		_status_label.text = _game_result_text
+		return
+
+	_last_result = response
+	_render_response(response)
+	var eval_raw = response.get("evaluation", null)
+	var eval: Dictionary = eval_raw if typeof(eval_raw) == TYPE_DICTIONARY else {}
+	var score := _compute_game_score(eval, _game_final_elapsed_ms)
+	var is_new_record := _save_game_record(_active_preset_label, score, eval, _game_final_elapsed_ms)
+	_game_record_text = _record_text_for(_active_preset_label)
+	_game_result_text = _build_game_finish_report(eval, response, score, is_new_record)
+	_game_finished = true
+	_game_active = false
+	_restore_auto_controls_after_game()
+	_status_label.text = _game_result_text
+
+func _restore_auto_controls_after_game() -> void:
+	_game_move_row.visible = false
+	_selector_row.visible = true
+	_picking_row.visible = true
+	_game_start_button.text = "▶ Играть снова"
+	_solve_button.disabled = false
+	_preset_select.disabled = false
+	_optimizer_select.disabled = false
+	_open_button.disabled = false
+	_cancel_button.disabled = false
+	_save_button.disabled = _client.last_response_text == ""
+
+func _update_game_report() -> void:
+	_game_skip_label.text = "Пропущено: %d / %d мм³" % [_game_skipped_volume, _game_skip_limit_volume]
+	if not _game_active:
+		return
+	var lines: Array[String] = []
+	lines.append("[b]Ручная укладка[/b]")
+	if _game_current_index < _game_items.size():
+		var item: Dictionary = _game_items[_game_current_index]
+		lines.append("[b]Товар:[/b] %d / %d — %s (%s), %d×%d×%d мм" % [
+			_game_current_index + 1,
+			_game_items.size(),
+			_escape_bb(str(item["id"])),
+			_escape_bb(str(item["typeId"])),
+			int(item["width"]),
+			int(item["depth"]),
+			int(item["height"]),
+		])
+		var pallet_idx := _game_pallet_select.selected
+		if pallet_idx >= 0 and pallet_idx < _game_pallets.size():
+			var pallet: Dictionary = _game_pallets[pallet_idx]
+			lines.append("[b]Палета:[/b] %s (%d×%d×%d мм)" % [
+				_escape_bb(str(pallet["id"])),
+				int(pallet["width"]),
+				int(pallet["depth"]),
+				int(pallet["maxHeight"]),
+			])
+	lines.append("[b]Время:[/b] %.1f с" % _game_elapsed_sec)
+	lines.append("[b]Размещено:[/b] %d / %d" % [_game_placements.size(), _game_items.size()])
+	lines.append("[b]Пропущено объёма:[/b] %d / %d мм³ (лимит %d%%)" % [
+		_game_skipped_volume,
+		_game_skip_limit_volume,
+		int(_game_skip_limit_spin.value),
+	])
+	if _game_record_text != "":
+		lines.append("[b]Рекорд:[/b] %s" % _escape_bb(_game_record_text))
+	if _game_waiting:
+		lines.append("[i]Проверка хода...[/i]")
+	if _game_message != "":
+		lines.append("[b]Сообщение:[/b] %s" % _escape_bb(_game_message))
+	_status_label.text = "\n".join(lines)
+
+func _compute_game_score(eval: Dictionary, elapsed_ms: int) -> int:
+	var placed := int(eval.get("placedCount", 0))
+	var gates_passed: bool = eval.get("withinToleranceGates", false) == true
+	var status := str(eval.get("status", ""))
+	var score := placed * 100
+	if gates_passed:
+		score += placed * 25
+	if status == "Solved":
+		score += 500
+	var over_ms: int = maxi(0, elapsed_ms - 2000)
+	var penalty: int = int(floor(float(over_ms) / 100.0))
+	score -= penalty
+	if score < 0:
+		score = 0
+	return score
+
+func _build_game_finish_report(
+	eval: Dictionary,
+	response: Dictionary,
+	score: int,
+	is_new_record: bool) -> String:
+	var lines: Array[String] = []
+	lines.append("[b]Игра завершена[/b]")
+	lines.append("[b]Очки:[/b] %d" % score)
+	var status := str(eval.get("status", ""))
+	var victory := "да — Solved" if status == "Solved" else "нет — %s" % status
+	lines.append("[b]Победа:[/b] %s" % victory)
+	lines.append("[b]Время:[/b] %.2f с" % (float(_game_final_elapsed_ms) / 1000.0))
+	lines.append("[b]Размещено:[/b] %d / %d" % [
+		int(eval.get("placedCount", 0)),
+		int(eval.get("totalItemCount", 0)),
+	])
+	var gates_text := "пройдены" if eval.get("withinToleranceGates", false) == true else "не пройдены"
+	lines.append("[b]Ворота:[/b] %s" % gates_text)
+	var record_suffix := " — новый рекорд!" if is_new_record else ""
+	lines.append("[b]Рекорд:[/b] %s%s" % [_escape_bb(_record_text_for(_active_preset_label)), record_suffix])
+	lines.append("")
+	lines.append(_build_report(response))
+	return "\n".join(lines)
+
+func _load_game_records() -> void:
+	if not FileAccess.file_exists(RECORD_PATH):
+		return
+	var text := FileAccess.get_file_as_string(RECORD_PATH)
+	if text.strip_edges() == "":
+		return
+	var parsed = JSON.parse_string(text)
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return
+	var root: Dictionary = parsed
+	var records = root.get("records", null)
+	if typeof(records) == TYPE_DICTIONARY:
+		_game_records = records
+
+func _write_game_records() -> void:
+	var file := FileAccess.open(RECORD_PATH, FileAccess.WRITE)
+	if file == null:
+		return
+	file.store_string(JSON.stringify({"records": _game_records}, "\t"))
+	file.close()
+
+func _record_text_for(label: String) -> String:
+	if not _game_records.has(label):
+		return "нет"
+	var raw = _game_records[label]
+	if typeof(raw) != TYPE_DICTIONARY:
+		return "нет"
+	var record: Dictionary = raw
+	return "лучший %d очков (%s, %d/%d, %.1f с)" % [
+		int(record.get("score", 0)),
+		_escape_bb(str(record.get("status", ""))),
+		int(record.get("placedCount", 0)),
+		int(record.get("totalItemCount", 0)),
+		float(record.get("elapsedMs", 0)) / 1000.0,
+	]
+
+func _save_game_record(label: String, score: int, eval: Dictionary, elapsed_ms: int) -> bool:
+	var previous := -1
+	if _game_records.has(label):
+		var raw = _game_records[label]
+		if typeof(raw) == TYPE_DICTIONARY:
+			var record: Dictionary = raw
+			previous = int(record.get("score", -1))
+	if score <= previous:
+		return false
+	_game_records[label] = {
+		"score": score,
+		"status": str(eval.get("status", "")),
+		"placedCount": int(eval.get("placedCount", 0)),
+		"totalItemCount": int(eval.get("totalItemCount", 0)),
+		"elapsedMs": elapsed_ms,
+		"date": Time.get_datetime_string_from_system(),
+	}
+	_write_game_records()
+	return true
 
 func _on_preset_selected(_index: int) -> void:
 	if _suppress_preset_signal:
@@ -413,6 +1140,12 @@ func _on_cancel_pressed() -> void:
 	_save_button.disabled = true
 
 func _on_solve_succeeded(response: Dictionary) -> void:
+	if _pending_action == "game_move":
+		_handle_game_move_response(response)
+		return
+	if _pending_action == "game_finish":
+		_handle_game_finish_response(response)
+		return
 	_solve_button.disabled = false
 	_preset_select.disabled = false
 	_optimizer_select.disabled = false
@@ -423,6 +1156,19 @@ func _on_solve_succeeded(response: Dictionary) -> void:
 	_maybe_autotest(true)
 
 func _on_solve_failed(message: String) -> void:
+	if _pending_action == "game_move":
+		_game_waiting = false
+		_game_message = "Ошибка хоста: %s" % message
+		_set_game_move_enabled(true)
+		_update_game_report()
+		return
+	if _pending_action == "game_finish":
+		_game_waiting = false
+		_game_message = "Ошибка подсчёта: %s" % message
+		_game_result_text = "[b]Ошибка[/b]\n" + _escape_bb(message)
+		_restore_auto_controls_after_game()
+		_status_label.text = _game_result_text
+		return
 	_solve_button.disabled = false
 	_preset_select.disabled = false
 	_optimizer_select.disabled = false
@@ -994,3 +1740,9 @@ func _process(delta: float) -> void:
 			_auto_timer = 0.0
 			if not _advance_step():
 				_stop_auto_play()
+	if _game_active:
+		_game_elapsed_sec += delta
+		var tenth := int(_game_elapsed_sec * 10.0)
+		if tenth != _game_last_timer_tenth:
+			_game_last_timer_tenth = tenth
+			_update_game_report()
