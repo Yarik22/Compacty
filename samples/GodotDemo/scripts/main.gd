@@ -42,7 +42,6 @@ var _placed_label: Label
 var _skip_label: Label
 var _record_label: Label
 var _message_label: Label
-var _preview_hint_label: Label
 var _rotate_left_button: Button
 var _rotate_right_button: Button
 var _game_skip_button: Button
@@ -58,8 +57,7 @@ var _play_again_button: Button
 
 var _game_ghost: MeshInstance3D
 var _game_ghost_material: StandardMaterial3D
-var _game_reason_label: Label3D
-var _game_preview_reason := ""
+var _game_preview_valid := false
 var _pick_surfaces: Array = []
 var _pallet_render_info: Dictionary = {}
 var _game_history: Array = []
@@ -158,17 +156,6 @@ func _build_scene() -> void:
 	_game_ghost.visible = false
 	add_child(_game_ghost)
 
-	_game_reason_label = Label3D.new()
-	_game_reason_label.font_size = 44
-	_game_reason_label.outline_size = 10
-	_game_reason_label.pixel_size = 0.0028
-	_game_reason_label.modulate = Color(1.0, 0.70, 0.60)
-	_game_reason_label.outline_modulate = Color(0.05, 0.06, 0.07, 0.95)
-	_game_reason_label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	_game_reason_label.no_depth_test = true
-	_game_reason_label.visible = false
-	add_child(_game_reason_label)
-
 
 
 func _parse_game_ratio(value, fallback: float) -> float:
@@ -253,7 +240,7 @@ func _on_scene_clicked(mouse_pos: Vector2) -> void:
 	if not _game_active or _game_waiting:
 		return
 	_update_game_hover(mouse_pos)
-	if _game_ghost.visible:
+	if _game_ghost.visible and _game_preview_valid:
 		_on_game_place_pressed()
 
 
@@ -542,66 +529,6 @@ func _evaluate_game_candidate(candidate: Dictionary) -> Dictionary:
 	if base_area > 0 and float(supported_area) < threshold * float(base_area) - 0.0001:
 		return {"valid": false, "reason": "SupportBelowThreshold"}
 	return {"valid": true, "reason": ""}
-
-
-func _game_reason_text(reason: String) -> String:
-	match reason:
-		"Overlap":
-			return "пересечение с коробкой"
-		"SupportBelowThreshold":
-			return "недостаточно опоры"
-		"HorizontalBoundsExceeded":
-			return "выход за границы палеты"
-		"HeightExceeded":
-			return "выше допустимой высоты"
-		"BelowPalletBase":
-			return "ниже основания палеты"
-		"StackOnTaggedItem":
-			return "на еду ставить нельзя"
-		"StackOnSameTag":
-			return "воду на воду ставить нельзя"
-		"OrientationNotUpright":
-			return "хрупкий товар — только upright"
-		"OrientationNotAllowed":
-			return "ориентация не разрешена"
-		"UnknownPallet":
-			return "палета не найдена"
-		"UnknownItem":
-			return "товар не найден"
-		_:
-			return "позиция недопустима"
-
-
-func _game_reason_short(reason: String) -> String:
-	var text := ""
-	match reason:
-		"Overlap":
-			text = "пересечение"
-		"SupportBelowThreshold":
-			text = "мало опоры"
-		"HorizontalBoundsExceeded":
-			text = "за границей палеты"
-		"HeightExceeded":
-			text = "слишком высоко"
-		"BelowPalletBase":
-			text = "ниже основания"
-		"StackOnTaggedItem":
-			text = "на еду нельзя"
-		"StackOnSameTag":
-			text = "вода на воду"
-		"OrientationNotUpright":
-			text = "только upright"
-		"OrientationNotAllowed":
-			text = "ориентация запрещена"
-		"UnknownPallet":
-			text = "нет палеты"
-		"UnknownItem":
-			text = "нет товара"
-		_:
-			text = "нельзя поставить"
-	if text == "":
-		return ""
-	return text.substr(0, 1).to_upper() + text.substr(1)
 
 
 func _push_game_history() -> void:
@@ -940,11 +867,6 @@ func _build_ui() -> void:
 	_restart_button.pressed.connect(_on_restart_pressed)
 	action_row.add_child(_restart_button)
 
-	_preview_hint_label = Label.new()
-	_preview_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_preview_hint_label.add_theme_color_override("font_color", Color(1.0, 0.62, 0.50))
-	_preview_hint_label.visible = false
-	vbox.add_child(_preview_hint_label)
 	_message_label = Label.new()
 	_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message_label.visible = false
@@ -982,7 +904,7 @@ func _build_legend(canvas: CanvasLayer) -> void:
 	_add_legend_line(legend_vbox, "Кнопки: Пропустить · Назад · Заново")
 	_add_legend_line(legend_vbox, "Пропуск — до 10% объёма набора")
 	_add_legend_swatch_line(legend_vbox, Color(0.25, 0.90, 0.50), "зелёный призрак — можно ставить")
-	_add_legend_swatch_line(legend_vbox, Color(0.95, 0.28, 0.24), "красный призрак — причина над ним")
+	_add_legend_swatch_line(legend_vbox, Color(0.95, 0.28, 0.24), "красный призрак — сюда нельзя")
 
 func _add_legend_line(parent: VBoxContainer, text: String) -> void:
 	var label := Label.new()
@@ -1069,7 +991,6 @@ func _layout_ui() -> void:
 	_hud_panel.size = Vector2(panel_width, 0)
 	var content_width: float = maxf(1.0, panel_width - 36.0)
 	_item_label.custom_minimum_size = Vector2(content_width, 0.0)
-	_preview_hint_label.custom_minimum_size = Vector2(content_width, 0.0)
 	_message_label.custom_minimum_size = Vector2(content_width, 0.0)
 	if _legend_panel != null:
 		var legend_width: float = minf(available_width, clampf(viewport_size.x * 0.27, 230.0, 340.0))
@@ -1447,6 +1368,8 @@ func _on_game_place_pressed() -> void:
 			"z": _game_origin.z,
 		},
 	}
+	if _evaluate_game_candidate(candidate).get("valid", false) != true:
+		return
 	_game_pending_candidate = candidate
 	var placements: Array = []
 	for p in _game_placements:
@@ -1471,10 +1394,7 @@ func _update_game_hover(mouse_pos: Vector2) -> void:
 		return
 	var hit := _find_snap_surface(mouse_pos)
 	if hit.is_empty():
-		var had_reason := _game_preview_reason != ""
 		_hide_game_ghost()
-		if had_reason and _game_active and not _game_waiting:
-			_update_hud()
 		return
 	_select_game_pallet(str(hit.get("pallet_id", "")))
 	_game_origin = Vector3i(int(hit.get("x", 0)), int(hit.get("y", 0)), int(hit.get("z", 0)))
@@ -1668,19 +1588,14 @@ func _update_game_preview() -> void:
 	var z := _game_origin.z
 	var item: Dictionary = _game_items[_game_current_index]
 	var orientation_name := _current_orientation_name()
-	var validity := _evaluate_game_candidate({
+	_game_preview_valid = _evaluate_game_candidate({
 		"itemId": str(item.get("id", "")),
 		"palletId": pallet_id,
 		"orientation": orientation_name,
 		"origin": {"x": x, "y": y, "z": z},
-	})
-	var reason := ""
-	if validity.get("valid", false) != true:
-		reason = str(validity.get("reason", ""))
-	var reason_changed := _game_preview_reason != reason
-	_game_preview_reason = reason
+	}).get("valid", false) == true
 	if _game_ghost_material != null:
-		if reason == "":
+		if _game_preview_valid:
 			_game_ghost_material.albedo_color = Color(0.25, 0.90, 0.50, 0.45)
 		else:
 			_game_ghost_material.albedo_color = Color(0.95, 0.28, 0.24, 0.45)
@@ -1695,27 +1610,11 @@ func _update_game_preview() -> void:
 		(float(z) + float(oriented.z) / 2.0) * MM,
 		(float(y) + float(oriented.y) / 2.0 - pallet_depth / 2.0) * MM)
 	_game_ghost.visible = true
-	if _game_reason_label != null:
-		if reason == "":
-			_game_reason_label.visible = false
-			_game_reason_label.text = ""
-		else:
-			_game_reason_label.text = _game_reason_short(reason)
-			_game_reason_label.position = _game_ghost.position + Vector3(
-				0.0,
-				float(oriented.z) * MM / 2.0 + 0.12,
-				0.0)
-			_game_reason_label.visible = true
-	if reason_changed and _game_active and not _game_waiting:
-		_update_hud()
 
 func _hide_game_ghost() -> void:
 	if _game_ghost != null:
 		_game_ghost.visible = false
-	if _game_reason_label != null:
-		_game_reason_label.visible = false
-		_game_reason_label.text = ""
-	_game_preview_reason = ""
+	_game_preview_valid = false
 
 func _on_game_undo_pressed() -> void:
 	if not _game_active or _game_waiting or _game_history.is_empty():
@@ -1984,13 +1883,6 @@ func _update_hud() -> void:
 	if _record_label != null:
 		var record_score := _record_score_for(_game_record_key)
 		_record_label.text = "Рекорд: —" if record_score < 0 else "Рекорд: %d очков" % record_score
-	if _preview_hint_label != null:
-		if _game_active and not _game_waiting and _game_preview_reason != "":
-			_preview_hint_label.text = "Нельзя: %s" % _game_reason_text(_game_preview_reason)
-			_preview_hint_label.visible = true
-		else:
-			_preview_hint_label.text = ""
-			_preview_hint_label.visible = false
 	if _message_label != null:
 		var message := _game_message
 		if _game_waiting and _game_active and message == "":
