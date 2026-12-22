@@ -11,6 +11,10 @@ const TYPE_COLORS := [
 	Color(0.86, 0.40, 0.45),
 	Color(0.72, 0.55, 0.86),
 	Color(0.95, 0.84, 0.35),
+	Color(0.25, 0.78, 0.82),
+	Color(0.68, 0.82, 0.30),
+	Color(0.72, 0.52, 0.36),
+	Color(0.78, 0.80, 0.84),
 ]
 const ORIENTATION_ORDER := ["WDH", "DWH", "WHD", "HWD", "DHW", "HDW"]
 const RECORD_PATH := "user://compacty_game_records.json"
@@ -1670,10 +1674,12 @@ func _parse_game_request(request_text: String) -> bool:
 		if typeof(tags_raw) == TYPE_ARRAY:
 			for tag in tags_raw:
 				type_tags[str(tag)] = true
+		var weight_grams := maxi(0, int(typ.get("weightGrams", 0)))
 		types[type_id] = {
 			"width": width,
 			"depth": depth,
 			"height": height,
+			"weightGrams": weight_grams,
 			"allowedOrientations": allowed,
 			"tags": type_tags,
 		}
@@ -1713,12 +1719,17 @@ func _parse_game_request(request_text: String) -> bool:
 		if typeof(extra_tags_raw) == TYPE_ARRAY:
 			for tag in extra_tags_raw:
 				item_tags[str(tag)] = true
+		var item_weight := maxi(0, int(type_data.get("weightGrams", 0)))
+		var weight_override = item_dict.get("weightGrams", null)
+		if typeof(weight_override) == TYPE_INT or typeof(weight_override) == TYPE_FLOAT:
+			item_weight = maxi(0, int(weight_override))
 		var item_data := {
 			"id": item_id,
 			"typeId": type_id,
 			"width": width,
 			"depth": depth,
 			"height": height,
+			"weightGrams": item_weight,
 			"volume": volume,
 			"allowedOrientations": allowed_for_item,
 			"tags": item_tags,
@@ -2551,26 +2562,39 @@ func _handle_game_compare_response(response: Dictionary) -> void:
 	_render_finish_layout()
 	_layout_ui()
 
+func _format_weight_suffix(weight_grams: int) -> String:
+	if weight_grams <= 0:
+		return ""
+	if weight_grams >= 1000:
+		var kg := float(weight_grams) / 1000.0
+		if absf(kg - round(kg)) < 0.05:
+			return " · %d кг" % int(round(kg))
+		return " · %.1f кг" % kg
+	return " · %d г" % weight_grams
+
 func _update_hud() -> void:
 	if _item_label == null:
 		return
 	var current_item := _current_game_item()
 	if not current_item.is_empty():
+		var weight_suffix := _format_weight_suffix(int(current_item.get("weightGrams", 0)))
 		if _game_pending_replacement_id != "":
-			_item_label.text = "Верните товар: %s · %d×%d×%d мм" % [
+			_item_label.text = "Верните товар: %s · %d×%d×%d мм%s" % [
 				str(current_item.get("id", "")),
 				int(current_item.get("width", 0)),
 				int(current_item.get("depth", 0)),
 				int(current_item.get("height", 0)),
+				weight_suffix,
 			]
 		else:
-			_item_label.text = "Товар %d / %d: %s · %d×%d×%d мм" % [
+			_item_label.text = "Товар %d / %d: %s · %d×%d×%d мм%s" % [
 				_game_current_index + 1,
 				_game_items.size(),
 				str(current_item.get("id", "")),
 				int(current_item.get("width", 0)),
 				int(current_item.get("depth", 0)),
 				int(current_item.get("height", 0)),
+				weight_suffix,
 			]
 	elif not _game_items.is_empty():
 		_item_label.text = "Все товары размещены"

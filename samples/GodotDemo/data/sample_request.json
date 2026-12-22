@@ -4,32 +4,35 @@
     { "id": "pallet-b", "width": 1200, "depth": 800, "maxHeight": 1200 }
   ],
   "itemTypes": [
-    { "id": "zabka-tray", "size": { "width": 400, "depth": 300, "height": 90 } },
-    { "id": "szamamm", "size": { "width": 600, "depth": 400, "height": 400 } },
-    { "id": "foodini", "size": { "width": 600, "depth": 400, "height": 175 } },
-    { "id": "wycisk", "size": { "width": 400, "depth": 300, "height": 400 } },
-    { "id": "dobra-karma", "size": { "width": 600, "depth": 400, "height": 180 } },
-    { "id": "good-mood", "size": { "width": 400, "depth": 300, "height": 140 } }
+    { "id": "zabka-tray", "size": { "width": 400, "depth": 300, "height": 90 }, "weightGrams": 6000 },
+    { "id": "szamamm", "size": { "width": 600, "depth": 400, "height": 400 }, "weightGrams": 19200 },
+    { "id": "tomcio-cezar", "size": { "width": 400, "depth": 300, "height": 140 }, "weightGrams": 2460 },
+    { "id": "foodini", "size": { "width": 600, "depth": 400, "height": 175 }, "weightGrams": 12600 },
+    { "id": "foodini-750", "size": { "width": 400, "depth": 300, "height": 250 }, "weightGrams": 9600 },
+    { "id": "wycisk", "size": { "width": 400, "depth": 300, "height": 400 }, "weightGrams": 10800 },
+    { "id": "dobra-karma", "size": { "width": 600, "depth": 400, "height": 180 }, "weightGrams": 4446 },
+    { "id": "good-mood", "size": { "width": 400, "depth": 300, "height": 140 }, "weightGrams": 3840 },
+    { "id": "szamamm-pierogi", "size": { "width": 400, "depth": 300, "height": 180 }, "weightGrams": 7680 }
   ],
   "items": [
     { "id": "tray-01", "typeId": "zabka-tray" },
     { "id": "szamamm-01", "typeId": "szamamm" },
+    { "id": "tomcio-01", "typeId": "tomcio-cezar" },
     { "id": "foodini-01", "typeId": "foodini" },
+    { "id": "foodini750-01", "typeId": "foodini-750" },
     { "id": "wycisk-01", "typeId": "wycisk" },
     { "id": "dobra-01", "typeId": "dobra-karma" },
     { "id": "goodmood-01", "typeId": "good-mood" },
+    { "id": "pierogi-01", "typeId": "szamamm-pierogi" },
     { "id": "tray-02", "typeId": "zabka-tray" },
     { "id": "szamamm-02", "typeId": "szamamm" },
+    { "id": "tomcio-02", "typeId": "tomcio-cezar" },
     { "id": "foodini-02", "typeId": "foodini" },
+    { "id": "foodini750-02", "typeId": "foodini-750" },
     { "id": "wycisk-02", "typeId": "wycisk" },
     { "id": "dobra-02", "typeId": "dobra-karma" },
     { "id": "goodmood-02", "typeId": "good-mood" },
-    { "id": "tray-03", "typeId": "zabka-tray" },
-    { "id": "szamamm-03", "typeId": "szamamm" },
-    { "id": "foodini-03", "typeId": "foodini" },
-    { "id": "wycisk-03", "typeId": "wycisk" },
-    { "id": "dobra-03", "typeId": "dobra-karma" },
-    { "id": "goodmood-03", "typeId": "good-mood" }
+    { "id": "pierogi-02", "typeId": "szamamm-pierogi" }
   ],
   "settings": {
     "support": { "minSupportRatio": "1", "supportTolerance": "0" },
