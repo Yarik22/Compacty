@@ -15,7 +15,7 @@
 
 В панели демо два выпадающих списка:
 
-- **«Набор»**: `Смешанный (18)`, `Однородные (48)`, `Ограниченные ориентации (90)`;
+- **«Набор»**: `Смешанный (18)`, `Однородные (48)`, `Ограниченные ориентации (90)`, `Хрупкий товар (15)`;
 - **«Стратегия»**: `Beam Search (4)` (по умолчанию), `Beam Search (8)`, `Greedy + EP`, `Layer-Based`.
 
 Смена любого значения сразу пересчитывает раскладку: клиент передаёт хосту `--optimizer beam:4|beam:8|greedy|layer`,
@@ -29,9 +29,13 @@
 | Смешанный (18) | Solved 18/18 | Solved 18/18 | Solved 18/18 | PartiallyPlaced 13/18 |
 | Однородные (48) | SolvedBelowTolerance 48/48 | SolvedBelowTolerance 48/48 | SolvedBelowTolerance 48/48 | **Solved 48/48** (ровные слои) |
 | Ограниченные ориентации (90) | PartiallyPlacedBelowTolerance 81/90 | **PartiallyPlacedBelowTolerance 82/90** | PartiallyPlacedBelowTolerance 77/90 | PartiallyPlacedBelowTolerance 43/90 |
+| Хрупкий товар (15) | PartiallyPlaced 13/15 | PartiallyPlaced 13/15 | PartiallyPlaced 13/15 | PartiallyPlaced 13/15 |
 
-Пресеты — урезанные копии бенчмарк-профилей `homogeneous-200` (48 товаров) и `restricted-100`
-(90 товаров), с теми же палетами и настройками.
+Пресеты `homogeneous.json` (48 товаров) и `restricted.json` (90 товаров) — урезанные копии
+бенчмарк-профилей `homogeneous-200` и `restricted-100` с теми же палетами и настройками.
+`fragile.json` проверяет правило `NoStackOnTaggedRule`: товар `glass-1` с тегом `fragile` занимает
+палету `p1`, поэтому два последних товара `box-13`/`box-14` не размещаются — в отчёте у них
+`rule > 0` в счётчиках отказов.
 
 ## План комплектации в 3D
 
