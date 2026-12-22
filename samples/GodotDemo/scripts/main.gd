@@ -44,8 +44,6 @@ var _placed_label: Label
 var _skip_label: Label
 var _record_label: Label
 var _message_label: Label
-var _rotate_left_button: Button
-var _rotate_right_button: Button
 var _restart_button: Button
 var _finish_title_label: Label
 var _finish_score_label: Label
@@ -994,16 +992,6 @@ func _build_ui() -> void:
 	var action_row := HFlowContainer.new()
 	action_row.add_theme_constant_override("h_separation", 8)
 	vbox.add_child(action_row)
-	_rotate_left_button = Button.new()
-	_rotate_left_button.text = "Поворот ⟲"
-	_rotate_left_button.tooltip_text = "Поворот вокруг вертикальной оси (Q / E)"
-	_rotate_left_button.pressed.connect(_on_rotate_left_pressed)
-	action_row.add_child(_rotate_left_button)
-	_rotate_right_button = Button.new()
-	_rotate_right_button.text = "Поворот ⟳"
-	_rotate_right_button.tooltip_text = "Поворот вокруг вертикальной оси (Q / E)"
-	_rotate_right_button.pressed.connect(_on_rotate_right_pressed)
-	action_row.add_child(_rotate_right_button)
 	_restart_button = Button.new()
 	_restart_button.text = "↺ Заново"
 	_restart_button.tooltip_text = "Начать текущий набор заново"
@@ -1018,8 +1006,6 @@ func _build_ui() -> void:
 	_build_legend(canvas)
 	_build_finish_card(canvas)
 
-	_rotate_left_button.disabled = true
-	_rotate_right_button.disabled = true
 	get_viewport().size_changed.connect(_layout_ui)
 	_layout_ui()
 
@@ -1042,11 +1028,11 @@ func _build_legend(canvas: CanvasLayer) -> void:
 	_add_legend_line(legend_vbox, "ЛКМ по сцене — поставить товар")
 	_add_legend_line(legend_vbox, "W — пропустить товар (до 10% объёма)")
 	_add_legend_line(legend_vbox, "S — отменить последний ход")
-	_add_legend_line(legend_vbox, "Q / E — поворот вокруг вертикальной оси")
-	_add_legend_line(legend_vbox, "Shift+Q / Shift+E — наклон вокруг горизонтальной оси")
+	_add_legend_line(legend_vbox, "Shift+Q / Shift+E — поворот вокруг вертикальной оси")
+	_add_legend_line(legend_vbox, "Q / E — наклон вокруг горизонтальной оси")
 	_add_legend_line(legend_vbox, "Перетаскивание ЛКМ — вращать камеру")
 	_add_legend_line(legend_vbox, "Колесо мыши — масштаб")
-	_add_legend_line(legend_vbox, "Кнопки: Поворот ⟲⟳ · Заново")
+	_add_legend_line(legend_vbox, "Кнопка: ↺ Заново")
 	_add_legend_swatch_line(legend_vbox, Color(0.25, 0.90, 0.50), "зелёный призрак — можно ставить")
 	_add_legend_swatch_line(legend_vbox, Color(0.95, 0.28, 0.24), "красный призрак — сюда нельзя")
 
@@ -1419,7 +1405,6 @@ func _populate_orientations(item: Dictionary) -> void:
 		})
 	_game_orientation_index = 0
 	_ghost_orientation_quat = Quaternion.IDENTITY
-	_update_orientation_ui()
 
 func _current_orientation_name() -> String:
 	if _game_orientation_index >= 0 and _game_orientation_index < _game_orientations.size():
@@ -1466,14 +1451,6 @@ func _orientation_index_for(orientation_name: String) -> int:
 			return i
 	return -1
 
-func _update_orientation_ui() -> void:
-	var active := _game_active and not _game_waiting and _game_orientations.size() > 1
-	var can_yaw := active and _orientation_index_for(_orientation_axis_target("yaw")) >= 0
-	if _rotate_left_button != null:
-		_rotate_left_button.disabled = not can_yaw
-	if _rotate_right_button != null:
-		_rotate_right_button.disabled = not can_yaw
-
 func _rotate_orientation_axis(axis: String, direction: int = 1) -> void:
 	if not _game_active or _game_waiting or _game_orientations.size() <= 1:
 		return
@@ -1488,15 +1465,8 @@ func _rotate_orientation_axis(axis: String, direction: int = 1) -> void:
 		delta_q = Quaternion(Vector3.RIGHT, float(direction) * PI / 2.0)
 	_ghost_orientation_quat = (delta_q * _ghost_orientation_quat).normalized()
 	_game_message = ""
-	_update_orientation_ui()
 	_update_hud()
 	_update_game_preview()
-
-func _on_rotate_left_pressed() -> void:
-	_rotate_orientation_axis("yaw", -1)
-
-func _on_rotate_right_pressed() -> void:
-	_rotate_orientation_axis("yaw", 1)
 
 func _prepare_current_game_item() -> void:
 	if not _game_active:
@@ -1517,7 +1487,6 @@ func _set_game_move_enabled(enabled: bool) -> void:
 	var usable := enabled and _game_active and not _game_waiting
 	if _restart_button != null:
 		_restart_button.disabled = not usable
-	_update_orientation_ui()
 	if not usable:
 		_hide_game_ghost()
 	_update_game_skip_controls()
@@ -1581,7 +1550,6 @@ func _update_game_hover(mouse_pos: Vector2) -> void:
 		return
 	var hit := _find_snap_surface(mouse_pos)
 	if hit.is_empty():
-		_hide_game_ghost()
 		return
 	_select_game_pallet(str(hit.get("pallet_id", "")))
 	_game_origin = Vector3i(int(hit.get("x", 0)), int(hit.get("y", 0)), int(hit.get("z", 0)))
@@ -1595,7 +1563,18 @@ func _find_snap_surface(mouse_pos: Vector2) -> Dictionary:
 		return {}
 	var ray_origin := camera.project_ray_origin(mouse_pos)
 	var ray_dir := camera.project_ray_normal(mouse_pos)
+	var active_pallet_id := _current_pallet_id()
+	var active_info_raw = _pallet_render_info.get(active_pallet_id, null)
+	var has_active_pallet := active_pallet_id != "" and typeof(active_info_raw) == TYPE_DICTIONARY
+	var current_result := {
+		"pallet_id": active_pallet_id,
+		"x": _game_origin.x,
+		"y": _game_origin.y,
+		"z": _game_origin.z,
+	}
 	if ray_dir.y >= -0.0001:
+		if has_active_pallet:
+			return current_result
 		return {}
 
 	var box_t := INF
@@ -1650,7 +1629,20 @@ func _find_snap_surface(mouse_pos: Vector2) -> Dictionary:
 				best_surface = surface
 				hit_point = point
 	if best_surface.is_empty():
-		return {}
+		if not has_active_pallet:
+			return {}
+		var t_plane := -ray_origin.y / ray_dir.y
+		if t_plane <= 0.0:
+			return current_result
+		hit_point = ray_origin + ray_dir * t_plane
+		var fallback_info: Dictionary = active_info_raw
+		best_surface = {
+			"pallet_id": active_pallet_id,
+			"node_x": float(fallback_info.get("node_x", 0.0)),
+			"width": float(fallback_info.get("width", 0.0)),
+			"depth": float(fallback_info.get("depth", 0.0)),
+			"top_mm": 0,
+		}
 
 	var node_x := float(best_surface.get("node_x", 0.0))
 	var pallet_width := float(best_surface.get("width", 0.0))
@@ -2347,15 +2339,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key_event.pressed and not key_event.echo and _game_active and not _game_waiting:
 			if key_event.keycode == KEY_Q or key_event.physical_keycode == KEY_Q:
 				if key_event.shift_pressed:
-					_rotate_orientation_axis("tilt", -1)
-				else:
 					_rotate_orientation_axis("yaw", -1)
+				else:
+					_rotate_orientation_axis("tilt", -1)
 				get_viewport().set_input_as_handled()
 			elif key_event.keycode == KEY_E or key_event.physical_keycode == KEY_E:
 				if key_event.shift_pressed:
-					_rotate_orientation_axis("tilt", 1)
-				else:
 					_rotate_orientation_axis("yaw", 1)
+				else:
+					_rotate_orientation_axis("tilt", 1)
 				get_viewport().set_input_as_handled()
 			elif key_event.keycode == KEY_W or key_event.physical_keycode == KEY_W:
 				_on_game_skip_pressed()
