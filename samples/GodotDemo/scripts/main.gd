@@ -15,7 +15,12 @@ const TYPE_COLORS := [
 const ORIENTATION_ORDER := ["WDH", "DWH", "WHD", "HWD", "DHW", "HDW"]
 const RECORD_PATH := "user://compacty_game_records.json"
 const MAGNET_RADIUS_MM := 25.0
-const DIFF_POSITION_TOLERANCE_MM := 50
+const DIFF_TOLERANCE_OPTIONS := [
+	{"label": "Допуск: точно", "mm": 0},
+	{"label": "Допуск: ±5 см", "mm": 50},
+	{"label": "Допуск: ±10 см", "mm": 100},
+]
+const DIFF_TOLERANCE_DEFAULT_INDEX := 1
 const DEFAULT_REQUEST_PATH := "res://data/sample_request.json"
 const DEMO_RECORD_KEY := "demo"
 const AUTO_COMPARE_SPEC := "beam:4"
@@ -58,6 +63,8 @@ var _finish_auto_label: Label
 var _finish_diff_label: Label
 var _layout_toggle_button: Button
 var _diff_toggle_button: CheckButton
+var _diff_tolerance_option: OptionButton
+var _diff_tolerance_index := DIFF_TOLERANCE_DEFAULT_INDEX
 var _finish_collapse_button: Button
 var _play_again_button: Button
 var _finish_collapsed := false
@@ -1248,6 +1255,14 @@ func _build_finish_card(canvas: CanvasLayer) -> void:
 	_diff_toggle_button.visible = false
 	_diff_toggle_button.toggled.connect(_on_diff_toggle_toggled)
 	finish_buttons.add_child(_diff_toggle_button)
+	_diff_tolerance_option = OptionButton.new()
+	_diff_tolerance_option.tooltip_text = "Допуск сдвига при сравнении ручной и автоматической раскладок"
+	for option in DIFF_TOLERANCE_OPTIONS:
+		_diff_tolerance_option.add_item(str(option.get("label", "")))
+	_diff_tolerance_option.select(_diff_tolerance_index)
+	_diff_tolerance_option.visible = false
+	_diff_tolerance_option.item_selected.connect(_on_diff_tolerance_selected)
+	finish_buttons.add_child(_diff_tolerance_option)
 	_layout_toggle_button = Button.new()
 	_layout_toggle_button.text = "Показать авторасчёт"
 	_layout_toggle_button.tooltip_text = "Переключить 3D-сцену между ручной и автоматической раскладкой"
@@ -1441,23 +1456,45 @@ func _plural_items(count: int) -> String:
 		return "товара"
 	return "товаров"
 
+func _current_diff_tolerance_mm() -> int:
+	if _diff_tolerance_index < 0 or _diff_tolerance_index >= DIFF_TOLERANCE_OPTIONS.size():
+		return int(DIFF_TOLERANCE_OPTIONS[DIFF_TOLERANCE_DEFAULT_INDEX].get("mm", 50))
+	var option: Dictionary = DIFF_TOLERANCE_OPTIONS[_diff_tolerance_index]
+	return int(option.get("mm", 50))
+
 func _refresh_diff_controls() -> void:
 	var has_diff := _has_layout_diff()
 	if _diff_toggle_button != null:
 		_diff_toggle_button.visible = has_diff
 		_diff_toggle_button.disabled = not has_diff or _game_waiting
 		_diff_toggle_button.set_pressed_no_signal(_diff_highlight_enabled)
+	if _diff_tolerance_option != null:
+		_diff_tolerance_option.visible = has_diff
+		_diff_tolerance_option.disabled = not has_diff or _game_waiting
+		_diff_tolerance_option.set_block_signals(true)
+		_diff_tolerance_option.select(_diff_tolerance_index)
+		_diff_tolerance_option.set_block_signals(false)
 	if _finish_diff_label != null:
+		var tolerance_mm := _current_diff_tolerance_mm()
 		if not has_diff:
 			_finish_diff_label.text = ""
 		elif _layout_diff_ids.is_empty():
-			_finish_diff_label.text = "Отличия: раскладки совпадают (сдвиг до %d мм не считается отличием)." % DIFF_POSITION_TOLERANCE_MM
+			if tolerance_mm > 0:
+				_finish_diff_label.text = "Отличия: раскладки совпадают (сдвиг до %d мм не считается отличием)." % tolerance_mm
+			else:
+				_finish_diff_label.text = "Отличия: раскладки совпадают."
 		else:
-			_finish_diff_label.text = "Отличия: подсвечено %d %s розовым — сдвиг больше %d мм, другая ориентация или товар только в одной раскладке." % [
-				_layout_diff_ids.size(),
-				_plural_items(_layout_diff_ids.size()),
-				DIFF_POSITION_TOLERANCE_MM,
-			]
+			if tolerance_mm > 0:
+				_finish_diff_label.text = "Отличия: подсвечено %d %s розовым — сдвиг больше %d мм, другая ориентация или товар только в одной раскладке." % [
+					_layout_diff_ids.size(),
+					_plural_items(_layout_diff_ids.size()),
+					tolerance_mm,
+				]
+			else:
+				_finish_diff_label.text = "Отличия: подсвечено %d %s розовым — размещение или ориентация отличаются от другой раскладки (или товар только в одной)." % [
+					_layout_diff_ids.size(),
+					_plural_items(_layout_diff_ids.size()),
+				]
 	_apply_finish_card_mode()
 
 func _set_finish_buttons_enabled(enabled: bool) -> void:
@@ -1469,6 +1506,8 @@ func _set_finish_buttons_enabled(enabled: bool) -> void:
 	_refresh_diff_controls()
 	if _diff_toggle_button != null and not enabled:
 		_diff_toggle_button.disabled = true
+	if _diff_tolerance_option != null and not enabled:
+		_diff_tolerance_option.disabled = true
 
 func _placements_by_item_id(response: Dictionary) -> Dictionary:
 	var result: Dictionary = {}
@@ -1510,7 +1549,8 @@ func _placements_by_item_id(response: Dictionary) -> Dictionary:
 			}
 	return result
 
-func _placements_match(first: Dictionary, second: Dictionary) -> bool:
+func _placements_match(first: Dictionary, second: Dictionary, tolerance_mm: int = -1) -> bool:
+	var tolerance := tolerance_mm if tolerance_mm >= 0 else _current_diff_tolerance_mm()
 	if str(first.get("pallet_id", "")) != str(second.get("pallet_id", "")):
 		return false
 	if int(first.get("width", 0)) != int(second.get("width", 0)):
@@ -1519,15 +1559,16 @@ func _placements_match(first: Dictionary, second: Dictionary) -> bool:
 		return false
 	if int(first.get("height", 0)) != int(second.get("height", 0)):
 		return false
-	if absi(int(first.get("x", 0)) - int(second.get("x", 0))) > DIFF_POSITION_TOLERANCE_MM:
+	if absi(int(first.get("x", 0)) - int(second.get("x", 0))) > tolerance:
 		return false
-	if absi(int(first.get("y", 0)) - int(second.get("y", 0))) > DIFF_POSITION_TOLERANCE_MM:
+	if absi(int(first.get("y", 0)) - int(second.get("y", 0))) > tolerance:
 		return false
-	if absi(int(first.get("z", 0)) - int(second.get("z", 0))) > DIFF_POSITION_TOLERANCE_MM:
+	if absi(int(first.get("z", 0)) - int(second.get("z", 0))) > tolerance:
 		return false
 	return true
 
-func _diff_item_ids_between(first: Dictionary, second: Dictionary) -> Dictionary:
+func _diff_item_ids_between(first: Dictionary, second: Dictionary, tolerance_mm: int = -1) -> Dictionary:
+	var tolerance := tolerance_mm if tolerance_mm >= 0 else _current_diff_tolerance_mm()
 	var first_map := _placements_by_item_id(first)
 	var second_map := _placements_by_item_id(second)
 	var diff: Dictionary = {}
@@ -1538,13 +1579,31 @@ func _diff_item_ids_between(first: Dictionary, second: Dictionary) -> Dictionary
 			continue
 		var first_pl: Dictionary = first_map[raw_id]
 		var second_pl: Dictionary = second_map[item_id]
-		if not _placements_match(first_pl, second_pl):
+		if not _placements_match(first_pl, second_pl, tolerance):
 			diff[item_id] = true
 	for raw_id in second_map.keys():
 		var item_id := str(raw_id)
 		if not first_map.has(item_id):
 			diff[item_id] = true
 	return diff
+
+func _recompute_layout_diff() -> void:
+	if _has_layout_diff():
+		_layout_diff_ids = _diff_item_ids_between(
+			_game_manual_layout_response,
+			_game_auto_layout_response,
+			_current_diff_tolerance_mm())
+	else:
+		_layout_diff_ids = {}
+
+func _on_diff_tolerance_selected(index: int) -> void:
+	if index < 0 or index >= DIFF_TOLERANCE_OPTIONS.size():
+		return
+	_diff_tolerance_index = index
+	_recompute_layout_diff()
+	_render_finish_layout()
+	_refresh_diff_controls()
+	_layout_ui()
 
 func _render_finish_layout() -> void:
 	var response: Dictionary = _game_auto_layout_response if _showing_auto_layout else _game_manual_layout_response
@@ -1619,6 +1678,7 @@ func _start_game_from_text(request_text: String, record_key: String) -> bool:
 	_layout_diff_ids = {}
 	_diff_render_ids = {}
 	_diff_highlight_enabled = true
+	_diff_tolerance_index = DIFF_TOLERANCE_DEFAULT_INDEX
 	_finish_collapsed = false
 	_finish_collapsed_auto = false
 	_game_finish_score = 0
@@ -2528,6 +2588,7 @@ func _handle_game_finish_response(response: Dictionary) -> void:
 	_showing_auto_layout = false
 	_layout_diff_ids = {}
 	_diff_highlight_enabled = true
+	_diff_tolerance_index = DIFF_TOLERANCE_DEFAULT_INDEX
 	_refresh_layout_toggle()
 	_refresh_diff_controls()
 	_render_response(response)
@@ -2602,7 +2663,7 @@ func _handle_game_compare_response(response: Dictionary) -> void:
 		return
 	_game_auto_layout_response = response
 	_showing_auto_layout = false
-	_layout_diff_ids = _diff_item_ids_between(_game_manual_layout_response, response)
+	_recompute_layout_diff()
 	_refresh_layout_toggle()
 	_refresh_diff_controls()
 	_render_finish_layout()
