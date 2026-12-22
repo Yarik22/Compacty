@@ -4,7 +4,7 @@
 
 ## Как это работает
 
-1. Godot-проект читает JSON-запрос выбранного пресета из `res://data/` (`sample_request.json`, `homogeneous.json` или `restricted.json`).
+1. Godot-проект читает JSON-запрос выбранного пресета из `res://data/`.
 2. GDScript-клиент (`scripts/palletization_client.gd`) запускает `Compacty.Palletization.Host` как отдельный процесс.
 3. Хост считает раскладку через `Compacty.Palletization` и пишет JSON-ответ.
 4. `scripts/main.gd` рисует палеты/коробки в 3D, показывает отчёт (набор, стратегия, статус, метрики, чанки, пометки, неразмещённые) и визуализирует шаги плана комплектации.
@@ -15,7 +15,7 @@
 
 В панели демо два выпадающих списка:
 
-- **«Набор»**: `Смешанный (18)`, `Однородные (48)`, `Ограниченные ориентации (90)`, `Хрупкий товар (15)`, `Несовместимые теги (15)`;
+- **«Набор»**: `Смешанный (18)`, `Однородные (48)`, `Ограниченные ориентации (90)`, `Вода (3)`, `Еда наверху (15)`, `Хрупкое (2)`;
 - **«Стратегия»**: `Beam Search (4)` (по умолчанию), `Beam Search (8)`, `Greedy + EP`, `Layer-Based`.
 
 Смена любого значения сразу пересчитывает раскладку: клиент передаёт хосту `--optimizer beam:4|beam:8|greedy|layer`,
@@ -29,17 +29,20 @@
 | Смешанный (18) | Solved 18/18 | Solved 18/18 | Solved 18/18 | PartiallyPlaced 13/18 |
 | Однородные (48) | SolvedBelowTolerance 48/48 | SolvedBelowTolerance 48/48 | SolvedBelowTolerance 48/48 | **Solved 48/48** (ровные слои) |
 | Ограниченные ориентации (90) | PartiallyPlacedBelowTolerance 81/90 | **PartiallyPlacedBelowTolerance 82/90** | PartiallyPlacedBelowTolerance 77/90 | PartiallyPlacedBelowTolerance 43/90 |
-| Хрупкий товар (15) | PartiallyPlaced 13/15 | PartiallyPlaced 13/15 | PartiallyPlaced 13/15 | PartiallyPlaced 13/15 |
-| Несовместимые теги (15) | PartiallyPlaced 13/15 | PartiallyPlaced 13/15 | PartiallyPlaced 13/15 | PartiallyPlaced 13/15 |
+| Вода (3) | PartiallyPlaced 2/3 | PartiallyPlaced 2/3 | PartiallyPlaced 2/3 | PartiallyPlaced 2/3 |
+| Еда наверху (15) | PartiallyPlaced 13/15 | PartiallyPlaced 13/15 | PartiallyPlaced 13/15 | PartiallyPlaced 13/15 |
+| Хрупкое (2) | PartiallyPlaced 1/2 | PartiallyPlaced 1/2 | PartiallyPlaced 1/2 | PartiallyPlaced 1/2 |
 
 Пресеты `homogeneous.json` (48 товаров) и `restricted.json` (90 товаров) — урезанные копии
 бенчмарк-профилей `homogeneous-200` и `restricted-100` с теми же палетами и настройками.
-`fragile.json` проверяет правило `NoStackOnTaggedRule`: товар `glass-1` с тегом `fragile` занимает
-палету `p1`, поэтому два последних товара `box-13`/`box-14` не размещаются — в отчёте у них
-`rule > 0` в счётчиках отказов.
-`incompatible.json` проверяет `TagCompatibilityRule`: `water-1` имеет тег `water`, коробки `food-*` —
-`incompatible:water`; ставить `food` на `water` и наоборот нельзя, поэтому `food-13`/`food-14`
-не размещаются с отказом по правилу.
+Пресеты правил Phase 5:
+- `water.json` (`NoStackOnSameTagRule`): три пака с тегом `water` на двух палетах; на каждую паллету
+  ставится только один пак, третий не размещается (`rule > 0`).
+- `food.json` (`NoStackOnTaggedRule("food")`): `food-1` с тегом `food` занимает палету `p1`, на него
+  ничего нельзя ставить; на `p2` помещаются 12 коробок, `box-13`/`box-14` не размещаются (`rule > 0`).
+- `fragile.json` (`UprightTaggedOrientationRule("fragile")`): товар `fragile-1` 600×400×300 с тегом
+  `fragile` помещается на палету 500×400 только на боку/вверх ногами, что запрещено; размещается
+  только `box-1`, а `fragile-1` остаётся неразмещённым (`rule > 0`).
 
 ## План комплектации в 3D
 

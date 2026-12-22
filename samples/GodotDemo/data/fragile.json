@@ -1,37 +1,22 @@
 {
   "pallets": [
-    { "id": "p1", "width": 800, "depth": 600, "maxHeight": 600 },
-    { "id": "p2", "width": 800, "depth": 600, "maxHeight": 600 }
+    { "id": "p1", "width": 500, "depth": 400, "maxHeight": 1000 }
   ],
   "itemTypes": [
     {
-      "id": "glass",
-      "size": { "width": 800, "depth": 600, "height": 200 },
-      "allowedOrientations": ["WDH"],
+      "id": "fragile",
+      "size": { "width": 600, "depth": 400, "height": 300 },
       "tags": ["fragile"]
     },
     {
       "id": "box",
-      "size": { "width": 400, "depth": 300, "height": 200 },
+      "size": { "width": 300, "depth": 200, "height": 200 },
       "allowedOrientations": ["WDH"]
     }
   ],
   "items": [
-    { "id": "glass-1", "typeId": "glass" },
-    { "id": "box-1", "typeId": "box" },
-    { "id": "box-2", "typeId": "box" },
-    { "id": "box-3", "typeId": "box" },
-    { "id": "box-4", "typeId": "box" },
-    { "id": "box-5", "typeId": "box" },
-    { "id": "box-6", "typeId": "box" },
-    { "id": "box-7", "typeId": "box" },
-    { "id": "box-8", "typeId": "box" },
-    { "id": "box-9", "typeId": "box" },
-    { "id": "box-10", "typeId": "box" },
-    { "id": "box-11", "typeId": "box" },
-    { "id": "box-12", "typeId": "box" },
-    { "id": "box-13", "typeId": "box" },
-    { "id": "box-14", "typeId": "box" }
+    { "id": "fragile-1", "typeId": "fragile" },
+    { "id": "box-1", "typeId": "box" }
   ],
   "settings": {
     "support": { "minSupportRatio": "1", "supportTolerance": "0" },
