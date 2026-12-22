@@ -2,11 +2,12 @@
 
 Независимое от Godot и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-22, итерация 5). Библиотека `Compacty.Palletization`
-> (`net11.0`, без внешних зависимостей) и 99 тестов готовы и проходят в Debug и Release. Добавлена
-> интеграция со стандартным Godot через sidecar-хост `Compacty.Palletization.Host` (JSON-контракт) и
-> демо на чистом GDScript (`samples/GodotDemo`). Открыт MVP-11 — отдельная бенчмарк-инфраструктура
-> (BenchmarkDotNet, наборы данных, baseline-отчёты); см. [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Статус:** MVP реализован (обновлено 2026-12-22, итерация 6). Библиотека `Compacty.Palletization`
+> (`net11.0`, без внешних зависимостей) и 100 тестов готовы и проходят в Debug и Release. Интеграция со
+> стандартным Godot через sidecar-хост `Compacty.Palletization.Host` (JSON-контракт) и демо на чистом
+> GDScript (`samples/GodotDemo`). Бенчмарк-инфраструктура (`benchmarks/`, Baseline-отчёт M-01…M-09, время
+> ≤ 10 с) готова. Следующий этап — сравнение стратегий (Beam Search, Layer-Based);
+> см. [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Назначение
 
@@ -113,6 +114,26 @@ $env:COMPACTY_AUTOTEST = "1"
 Подробности — в [samples/GodotDemo/README.md](samples/GodotDemo/README.md) и
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (§15).
 
+## Бенчмарки
+
+Проект `benchmarks/Compacty.Palletization.Benchmarks` (BenchmarkDotNet 0.16.0-preview.2 — первая версия
+с поддержкой `net11.0`) содержит 7 детерминированных наборов данных (100–300 товаров, несколько палет,
+разные профили: однородные, разновысокие, ограниченные ориентации, прокладки). Наборы хранятся как
+JSON-фикстуры в `Datasets/*.json` (генерируются `--generate`, читаются `HostContract.BuildRequest`).
+
+```powershell
+dotnet run --project benchmarks/Compacty.Palletization.Benchmarks -c Release -- --baseline
+# пишет artifacts/benchmarks/baseline.md и baseline.json (M-01…M-09, время ≤ 10 с, нарушения = 0)
+
+dotnet run --project benchmarks/Compacty.Palletization.Benchmarks -c Release -- --generate
+# пересоздаёт Datasets/*.json
+
+dotnet run --project benchmarks/Compacty.Palletization.Benchmarks -c Release -- --filter *mixed-100*
+# BenchmarkDotNet: точные замеры времени по наборам
+```
+
+Baseline-результаты воспроизводимы и сравнимы между запусками и стратегиями (Phase 4).
+
 ## Структура репозитория
 
 ```text
@@ -142,13 +163,17 @@ Compacty/
 │   │   ├── Picking/                     # PickingPlanner: чанки по V_chunk, шаги, пометки
 │   │   └── Api/                         # PalletizationEngine, Request/Result, InputErrorCodes
 │   └── Compacty.Palletization.Host/     # sidecar-хост: JSON-запрос → PalletizationEngine → JSON-ответ
+├── benchmarks/
+│   └── Compacty.Palletization.Benchmarks/  # BenchmarkDotNet + baseline-отчёт (MVP-11)
+│       └── Datasets/*.json              # 7 детерминированных наборов (JSON-фикстуры)
 └── tests/
     └── Compacty.Palletization.Tests/    # xUnit: unit-тесты модулей + Integration (TS-01…TS-09,
                                          # контракт API, тест производительности 100/300 товаров,
                                          # Host/ — контракт JSON sidecar)
 ```
 
-Каталог `benchmarks/` (BenchmarkDotNet и фиксированные наборы данных) появится на этапе MVP-11.
+Бенчмарки — отдельный проект вне ядра и тестов; наборы данных генерируются детерминированно и
+хранятся как JSON-фикстуры (`--generate`).
 
 ## Документация
 
@@ -168,10 +193,13 @@ Compacty/
 - **Интеграция с Godot (sidecar):** хост `Compacty.Palletization.Host` (JSON-контракт, тесты `Host/`) и
   демо `samples/GodotDemo` на чистом GDScript для стандартного Godot 4.7.2; headless-проверка
   (`COMPACTY_AUTOTEST=1`) завершается статусом `Solved` и кодом 0.
-- **Тесты:** 99/99 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
-- **Не реализовано:** отдельная бенчмарк-инфраструктура и baseline-отчёты (MVP-11), альтернативные
-  стратегии поиска (Beam Search, Layer-Based, EMS) и сравнение стратегий (Phase 4), игровой слой поверх
-  движка (Phase 6; интеграция выполнена через sidecar, Godot .NET edition не требуется).
+- **Бенчмарки (MVP-11):** `benchmarks/Compacty.Palletization.Benchmarks` — BenchmarkDotNet и
+  `--baseline`-отчёт (M-01…M-09) по 7 детерминированным наборам; время — единицы–десятки мс (запас до
+  10 с), нарушений жёстких ограничений 0.
+- **Тесты:** 100/100 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
+- **Не реализовано:** альтернативные стратегии поиска (Beam Search, Layer-Based, EMS) и сравнение
+  стратегий (Phase 4), игровой слой поверх движка (Phase 6; интеграция выполнена через sidecar,
+  Godot .NET edition не требуется).
 - Локальная эвристика оптимизатора: доля опоры ↓ больше → `z` меньше → дисбаланс после установки
   (по всем палетам) меньше → индекс палеты → `y` → `x` → ориентация; причины отказа и счётчики
   (`bounds`, `height`, `overlap`, `support`, `rule`) доступны в `Unplaced`.
