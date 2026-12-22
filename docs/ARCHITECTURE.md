@@ -1,0 +1,632 @@
+# Architecture
+
+> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-22, итерация 4). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`).
+> Язык и технологическая основа утверждены (C# / .NET, Q-01). Контракты в разделах 5, 7–11 соответствуют коду `src/Compacty.Palletization`; расширения, помеченные «план», в MVP не реализованы.
+
+## 1. Принципы
+
+1. **Ядро — чистая библиотека.** Никаких зависимостей от Godot, графики, UI, БД, сети. Только стандартная библиотека языка и, при необходимости, тестовые/бенчмарк-пакеты.
+2. **Однонаправленные зависимости.** Domain ← Geometry ← Rules ← Optimization; Analysis и Scoring не зависят от оптимизаторов; Picking зависит только от раскладки.
+3. **Правила отделены от поиска.** Оптимизатор не содержит знаний о стекле, воде, совместимости; он вызывает правила через узкий интерфейс. Прокладки — информационные пометки, а не геометрия (ADR-012). Опора — правило размещения (ADR-013).
+4. **Измерение отделено от оценки.** Анализаторы возвращают сырые величины в физических единицах; политика оценки применяет допуски-ворота и цель.
+5. **Независимая проверка.** Финальную раскладку проверяет отдельный валидатор, не использующий внутреннее состояние оптимизатора.
+6. **Детерминизм.** Одинаковые вход и настройки дают одинаковый результат; все сортировки имеют полный набор ключей, включая id.
+7. **Точная арифметика.** Геометрия — целые миллиметры; площади и объёмы — 64-битные целые; сравнение метрик — точное (рациональные числа), без допущений о равенстве double.
+8. **Простота сначала.** Никаких пространственных индексов, плагинных систем и параллелизма, пока измерения не покажут необходимость.
+
+## 2. Технологическая основа (решено, Q-01)
+
+Сравнение вариантов — в [DECISIONS.md](DECISIONS.md), ADR-003. Кратко:
+
+| Вариант | Плюсы | Минусы |
+|---|---|---|
+| **C# / .NET** (принято, Q-01) | Сильная типизация, records, отличные тесты (xUnit) и бенчмарки (BenchmarkDotNet); официальная поддержка C# в Godot 4; чистая библиотека без движка | Установлен SDK 11.0.101 (`net11.0`); для игры потребуется Godot .NET edition |
+| Rust + gdext | Максимальная производительность, GDExtension работает со стандартным Godot, безопасность памяти | Нет тулчейна; медленная итерация, сложнее FFI и отладка |
+| TypeScript / Node | Быстрый старт, удобные тесты | Слабая интеграция с Godot (нужен GDExtension или sidecar), меньше подходит для тяжёлого поиска |
+| GDScript | Встроен в Godot | Нарушает независимость ядра, низкая производительность |
+
+**Решение (Q-01):** C# / .NET, ядро — class library `net11.0` с нулевыми NuGet-зависимостями.
+Тесты — xUnit, бенчмарки — BenchmarkDotNet (подключаются позже). См. ADR-003.
+
+## 3. Компоненты и ответственность
+
+| Компонент | Отвечает за | Не знает о |
+|---|---|---|
+| **Domain** | Товары, типы, палеты (список), ориентации, размещения, информационные пометки, раскладка по палетам, план комплектации; инварианты значений | Геометрии поиска, правилах, метриках |
+| **Geometry** | Коробки, пересечения, вложенность, выход за границу, площади контакта и опоры, повороты, координатные сетки, карта высот | Товарах, правилах, стратегиях |
+| **Rules** | Проверка требований к размещению/совместимости (допустимые ориентации, опора); информационные пометки (прокладки); контекст размещения | Конкретном оптимизаторе, метриках формы |
+| **Optimization** | Стратегии поиска раскладки по фиксированной последовательности; генерация кандидатов (палета × позиция × ориентация); локальные эвристики (включая мягкий рост высоты и баланс) | Оценке качества решения, плане комплектации |
+| **Analysis** | Измерение метрик по каждой палете: свободное место, стенки, верхняя поверхность; доля заполнения, дисбаланс палет; сводные агрегаты по непустым палетам | Правилах, стратегиях, допусках |
+| **Scoring** | Допуски-ворота по каждой используемой палете, иерархия `число размещённых → ворота → дисбаланс → Free Space`, точное сравнение, статус «допуск превышен» и выбор лучшей раскладки вне ворот | Поиске, геометрии размещения |
+| **Picking** | Нарезка фиксированной последовательности на общий поток чанков по объёму, привязка к палете и позиции, пометки; неразмещённые пропускаются | Поиске, метриках формы |
+| **Validation** | Независимая проверка раскладки (границы с допуском, высота, пересечения, ориентации, опора, обязательные правила) | Состоянии оптимизатора |
+| **Api** | Валидация запроса, оркестрация конвейера, результат и диагностика | Внутренних структурах поиска |
+
+## 4. Слои и зависимости
+
+```text
+                        ┌─────────────────────────────┐
+                        │        Api (facade)         │
+                        └──────────────┬──────────────┘
+             ┌───────────────┬─────────┼──────────┬───────────────┐
+             ▼               ▼         ▼          ▼               ▼
+      ┌────────────┐  ┌────────────┐ ┌────────┐ ┌────────┐ ┌────────────┐
+      │Optimization│  │  Analysis  │ │Scoring │ │Picking │ │ Validator  │
+      └─────┬──────┘  └─────┬──────┘ └───┬────┘ └───┬────┘ └─────┬──────┘
+            │               │            │          │            │
+            └───────────────┴────────────┴──────────┴────────────┘
+                                    ▼
+                              ┌──────────┐
+                              │  Rules   │
+                              └────┬─────┘
+                                   ▼
+                              ┌──────────┐
+                              │ Geometry │
+                              └────┬─────┘
+                                   ▼
+                              ┌──────────┐
+                              │  Domain  │
+                              └──────────┘
+```
+
+Правила зависимости:
+
+- `Optimization` зависит от `Domain`, `Geometry`, `Rules`. Для Beam Search допускается зависимость от нейтрального интерфейса сравнения (Scoring или контрактный модуль); обратной зависимости нет, сейчас `Optimization` от `Scoring` не зависит.
+- `Analysis` зависит от `Domain` и `Geometry`, но не от `Rules` и не от `Optimization`.
+- `Scoring` зависит от `Analysis` (типы метрик), `Domain` и `Validation` (тип `ValidationResult`); не зависит от `Optimization`.
+- `Picking` зависит от `Domain` (финальная раскладка, настройки и фиксированная последовательность).
+- `Validation` зависит от `Domain`, `Geometry`, `Rules`; не использует структуры состояния оптимизатора.
+- `Api` — единственный компонент, знающий все остальные.
+
+## 5. Модели данных (синхронизировано с кодом)
+
+### 5.1. Базовые типы
+
+```text
+ItemId, ItemTypeId, PalletId           — строго типизированные идентификаторы (значимые типы)
+Size3(width, depth, height : int)      — миллиметры, > 0
+Vec3(x, y, z : int)                    — миллиметры, начало координат в углу палеты
+Box3(min : Vec3, max : Vec3)           — полуинтервалы: [min, max)
+Orientation                            — один из 6 вариантов распределения габаритов по осям X/Y/Z
+OrientationSet                         — явное множество допустимых ориентаций
+Ratio(num, den : long)                 — точная неотрицательная дробь
+```
+
+- Ось Z — вверх. Полуинтервалы `[min, max)` дают однозначную семантику касания: касающиеся грани не пересекаются, а суммарная мера пересечения корректна.
+- `Box3` не хранит размер отдельно; размер выводится из `max − min`.
+- `Orientation` — вариант распределения локальных габаритов (w, d, h) по глобальным осям; всего 6 перестановок, при совпадающих сторонах уникальных вариантов меньше. Различать повороты с одинаковым AABB («вверх ногами») не требуется (Q-08, ADR-008).
+- Объёмы и площади считаются в `long` (мм³, мм²): координаты `int` до ~2·10⁹, но произведения быстро выходят за 32 бита.
+- Отношения метрик и допусков-долей хранятся как точная дробь `Ratio(num, den : long)`; сравнение — перекрёстным умножением.
+
+### 5.2. Товары
+
+```text
+ItemType {
+  ItemTypeId Id, Size3 Size, OrientationSet AllowedOrientations,
+  IReadOnlySet<string> Tags, IReadOnlyDictionary<string, string> Properties
+}
+
+Item {
+  ItemId Id, ItemTypeId TypeId,
+  OrientationSet? AllowedOrientationsOverride,   // индивидуальное уточнение (null — как у типа)
+  IReadOnlySet<string> ExtraTags                   // индивидуальные теги экземпляра
+}
+```
+
+- Габариты — свойство типа; экземпляр может уточнять допустимые ориентации и теги (Q-08). `ItemCatalog` даёт `GetSize(itemId)` и `GetAllowedOrientations(itemId)` (override экземпляра или ориентации типа).
+- Входной список товаров — **фиксированная последовательность**; порядок элементов значим (Q-06).
+- Расширяемость — через теги и типизированные свойства, интерпретируемые правилами; ядро не заводит «на всякий случай» поля вроде веса, пока нет требования.
+
+### 5.3. Палеты
+
+```text
+PalletSpec {
+  PalletId Id;
+  int Width, Depth, MaxHeight;
+  Extensions : map<string, string>       // будущие ограничения
+}
+// Палета по умолчанию: 1200 × 800 × 1800 мм
+```
+
+- В задаче может быть несколько палет; у каждой свои размеры и `MaxHeight`; параметры задаёт человек (ADR-014).
+- Палеты идентифицируются по `PalletId`; порядок палет в списке фиксирован (детерминизм).
+
+### 5.4. Размещение, пометки и раскладка
+
+```text
+Placement {
+  ItemId ItemId, PalletId PalletId, Orientation Orientation, Vec3 Origin
+}
+
+InformationalNote {
+  NoteKind Kind,            // General = 0, Pad = 1
+  string Text,              // «положить прокладку перед упаковкой X»
+  ItemId? RelatedItemId,    // к какому товару относится (если применимо)
+  PalletId? PalletId,
+  string SourceRuleId
+}
+
+PalletLayout {
+  PalletSpec Pallet;
+  IReadOnlyList<Placement> Placements;
+}
+
+FinalLayout {
+  IReadOnlyList<PalletLayout> Pallets;      // все переданные палеты, включая пустые
+  IReadOnlyList<ItemId> Unplaced;
+  IReadOnlyList<InformationalNote> Notes;
+}
+```
+
+- Информационные пометки (Q-05, ADR-012) — только данные для человека/интерфейса: не имеют геометрии, объёма, толщины; не проверяются валидатором и не участвуют в метриках.
+- `FinalLayout` — набор раскладок по палетам (включая пустые палеты, если они переданы) + неразмещённые товары. Каждый экземпляр встречается не более чем в одной `PalletLayout`. Конструкторы `PalletLayout`/`FinalLayout` проверяют инварианты: размещение принадлежит своей палете, экземпляр не дублируется, не может быть одновременно размещённым и неразмещённым.
+
+### 5.5. Проблема, настройки и результат
+
+```text
+PalletizationProblem {
+  IReadOnlyList<PalletSpec> Pallets,
+  IReadOnlyList<ItemType> ItemTypes,
+  IReadOnlyList<Item> Items,                  // фиксированная последовательность
+  PalletizationSettings Settings,
+  ItemCatalog Catalog                        // производный валидированный индекс
+}
+// RuleSet в Domain не входит: правила передаются отдельно в IPlacementOptimizer.Optimize.
+
+PalletizationSettings {
+  SupportSettings   Support    { Ratio MinSupportRatio, Ratio SupportTolerance },   // доли 0…1
+  BoundarySettings  Boundaries { int OverhangToleranceMm, int HeightToleranceMm },  // мм; 0 — без допуска
+  ToleranceGates    Gates      { Ratio? PerimeterMax, Ratio? TopDeviationMax, int TopEpsilonMm },
+  ChunkSettings     Chunk      { long MaxChunkVolumeMm3 }                           // V_chunk
+}
+// Численные значения порогов и допусков задаёт заказчик; движок их не зашивает.
+// EffectiveThreshold = max(0, MinSupportRatio − SupportTolerance).
+// Отдельного допуска на дисбаланс нет: баланс — мягкий критерий (Q-13.3).
+// SearchSettings/TimeLimit в MVP отсутствуют: расчёт детерминирован и доводится до конца.
+
+PalletizationRequest {                       // публичный вход Api
+  IReadOnlyList<ItemType> ItemTypes, IReadOnlyList<Item> Items,
+  PalletizationSettings Settings,
+  IReadOnlyList<PalletSpec>? Pallets,        // null → [PalletSpec.Default()] (pallet-1, 1200×800×1800)
+  RuleSet? Rules                             // null → RuleSet.Default
+}
+
+UnplacedReasonCode   { NoAdmissiblePosition, NoAllowedOrientations }
+UnplacedItem         { ItemId ItemId, UnplacedReasonCode Code, string Message,
+                       IReadOnlyDictionary<string, int> RejectionCounts }
+OptimizationDiagnostics { int CandidatesEvaluated, int CandidatesAccepted, long ItemsProcessed }
+PlacementSolution    { IReadOnlyList<Placement> Placements,
+                       IReadOnlyList<UnplacedItem> Unplaced,
+                       OptimizationDiagnostics Diagnostics }
+
+ValidationResult     { IReadOnlyList<Violation> Violations, bool IsValid }
+SolutionEvaluation   { bool HardConstraintsValid, bool WithinToleranceGates,
+                       IReadOnlyList<Violation> Violations,
+                       IReadOnlyList<GateViolation> GateViolations,
+                       LayoutMeasurements Measurements,          // PalletMetrics[] + AggregateMetrics
+                       int PlacedCount, int TotalItemCount,
+                       PalletizationStatus Status, string TieBreakKey }
+PalletizationResult  { PalletizationStatus Status, FinalLayout? FinalLayout,
+                       SolutionEvaluation? Evaluation, PickingPlan? PickingPlan,
+                       IReadOnlyList<UnplacedItem> Unplaced,
+                       IReadOnlyList<InputError> InputErrors,
+                       OptimizationDiagnostics? Diagnostics }
+```
+
+`Status` (Q-14): `Solved | SolvedBelowTolerance | PartiallyPlaced | PartiallyPlacedBelowTolerance | InvalidInput | Cancelled`.
+
+- `Solved` / `PartiallyPlaced` — ворота пройдены (или не заданы). `SolvedBelowTolerance` / `PartiallyPlacedBelowTolerance` — ни одна найденная раскладка не прошла ворота; возвращается лучшая с пометкой «допуск превышен», полным отчётом метрик и перечнем нарушенных ворот (`GateViolation`: палета, `GateNames.Perimeter`/`GateNames.TopDeviation`, факт, лимит, сообщение). Ошибка входа даёт `InvalidInput`; отмена — `Cancelled`.
+- Для `InvalidInput` и `Cancelled` поля `FinalLayout`, `Evaluation`, `PickingPlan`, `Diagnostics` равны `null`, а `Unplaced` пуст; для `InvalidInput` заполнен `InputErrors`, для `Cancelled` — пуст.
+- Ошибки входа (`InputError(Code, Message)`, коды `InputErrorCodes`): `NullRequest`, `MissingItemTypes`, `MissingItems`, `MissingSettings`, `EmptyPallets`, `NullPallet`, `InvalidPalletId`, `DuplicatePalletId`, `NullItemType`, `InvalidItemTypeId`, `DuplicateItemTypeId`, `NullItem`, `InvalidItemId`, `DuplicateItemId`, `UnknownItemType`, `InvalidModel`. Ошибки собираются за один проход; `ArgumentException`/`OverflowException` из конструкторов Domain отображаются в `InvalidModel`.
+- Если ворота не заданы (метрики не ограничены допусками) — раскладка не отбраковывается по форме, метрики приводятся справочно.
+- `OverhangToleranceMm` — один параметр на каждую из 4 горизонтальных сторон, одинаково для X и Y (Q-15.5). `HeightToleranceMm` — отдельный параметр превышения `Hmax` (Q-15.1); при `0` превышение запрещено.
+- Баланс: `F_k = V_occ,k / (W_k · D_k · H_k)` по непустым палетам, дисбаланс = `max F_k − min F_k` (при одной непустой палете — 0). Мягкий критерий после ворот, перед Free Space; порога дисбаланса нет. `LayoutMeasurements.Aggregate` содержит `UsedPalletCount`, `WorstPerimeter`, `WorstTopDeviation`, `WorstFreeSpace`, `WeightedFreeSpace`, `TotalFreeSpace`, `Imbalance`, `MinOccupancy`, `MaxOccupancy`; `WeightedFreeSpace == TotalFreeSpace` (средневзвешенное по `V(E_k)` математически равно `1 − ΣV_occ / ΣV(E)`).
+- Пустая палета (0 товаров) остаётся в `FinalLayout` с пустой раскладкой, но не участвует в воротах, балансе и агрегатах (M-06); её `FreeSpace`, `Perimeter`, `TopSurface` равны `null`. Если непустых палет нет, агрегатные метрики формы и дисбаланс равны `null`, ворота не нарушены.
+
+## 6. Геометрия
+
+Модуль — набор чистых функций без состояния:
+
+- `BoxGeometry.Overlaps(Box3 a, Box3 b)` — пересечение по всем трём осям с положительной длиной; там же `Contains`, `IntersectionVolume`, `HorizontalOverhang` (возвращает `OverhangMeasure` — выход по четырём сторонам), `ExceedsPalletBounds`, `HeightExcess`, `ExceedsHeight`. `Box3` — полуинтервал `[Min, Max]`, `FromOriginSize(origin, size)`. `PalletSide` — `NegativeX, PositiveX, NegativeY, PositiveY`.
+- `ExceedsPalletBounds(Box3 box, PalletSpec pallet, int overhangToleranceMm)` — выход за горизонтальные границы (`x < −τ`, `y < −τ`, `x_max > W + τ`, `y_max > D + τ`); один `τ = OverhangToleranceMm` на все 4 стороны, одинаково для X и Y (Q-15.5).
+- `ExceedsHeight(Box3 box, PalletSpec pallet, int heightToleranceMm)` — превышение высоты (`z + h > MaxHeight + τ_h`, где `τ_h = HeightToleranceMm`; при `0` превышение запрещено) (Q-15.1).
+- `SupportGeometry.SupportArea(Box3 baseBox, PalletSpec pallet, IEnumerable<Box3> placedBoxes)` — площадь объединения пересечений основания с прямоугольником палеты `[0, W] × [0, D]` (при `z = 0`) и верхними гранями нижележащих товаров той же палеты, верх которых равен `z`; нависающая за палету часть основания опорой не считается (Q-15.3). Объединение считается сжатием координат по X и разметкой Y-интервалов; также доступны `SupportRatio`.
+- `OrientationGeometry.Apply(Orientation, Size3)` → `Size3`, `Place(Size3, Orientation, Vec3)` → `Box3`, `DistinctAllowed(Size3, OrientationSet)` → список `(Orientation, Size3)` — 6 вариантов распределения габаритов по осям с дедупликацией одинаковых габаритов и сохранением порядка enum; `OrientationSet.All`, `OrientationSet.Upright` (`WDH`, `DWH`).
+- `HeightField` — карта высот `h(x, y)` на сжатой сетке; используется анализатором верхней поверхности (`TopDeviation`, `MaxDropMm`, `TopHeightMm`, `FootprintAreaMm2`). Perimeter использует собственную проекционную сетку по рёбрам боксов.
+- Отдельного класса `CoordinateGrid` нет: сжатие координат выполняется внутри `SupportGeometry`, `HeightField` и `LayoutAnalyzer`.
+
+Требования к геометрии:
+
+- Все проверки — детерминированные, без плавающей точки.
+- Пересечение с положительной мерой запрещено; касание и зазоры разрешены (Q-10); обязательного минимального зазора нет.
+- Выход за горизонтальные границы допускается не более чем на `OverhangToleranceMm` на сторону; превышение `MaxHeight` — не более чем на `HeightToleranceMm` (Q-03, Q-15, ADR-013).
+- Геометрические примитивы не знают о правилах и товарах.
+
+Арифметика точная: миллиметры — целые, площади/объёмы — `long`, отношения — `Ratio`. Горизонтальные координаты могут быть отрицательными в пределах допуска выхода; это не ошибка модели.
+
+Ускорение (пространственный индекс, sweep-line) — только после профилирования; интерфейс запроса занятости можно ввести позже, не меняя модели данных.
+
+## 7. Rules Engine
+
+> Обновлено по Q-03, Q-05, Q-12: прокладки — информационные пометки (ADR-012); весовые/хрупкостные правила исключены (Q-12); опора — встроенное правило размещения (ADR-013).
+
+### 7.1. Классификация правил
+
+| Вид | Когда проверяется | Пример |
+|---|---|---|
+| **Placement rule** (жёсткое) | Для каждого кандидата до фиксации | Допустимые ориентации товара (`OrientationSet`); правило опоры (`MinSupportRatio`, `SupportTolerance`) |
+| **Final-only rule** (жёсткое) | Только на полной раскладке | Правило, требующее знания всей конфигурации |
+| **Note rule** (информационное) | После получения финальной раскладки | «Перед упаковкой воды положить прокладку» — без влияния на геометрию |
+
+Важно: правило, проверяемое только на финальной раскладке, **не может направлять поиск**. Такие правила допускаются как валидационные ворота, но оптимизатор может потратить бюджет впустую. Поэтому:
+- по умолчанию правила должны быть выразимы как проверки на этапе размещения;
+- final-only правила явно помечаются, и политика решения (повторный запуск/ремонт) обсуждается отдельно.
+
+Информационные пометки не являются ограничениями: их отсутствие не делает раскладку недопустимой; они не проверяются геометрическим валидатором и не участвуют в метриках.
+
+Допуск выхода за границу (`OverhangToleranceMm`) и допуск превышения высоты (`HeightToleranceMm`) — геометрические параметры, общие для оптимизатора и валидатора; опора — правило (`SupportRule`), использующее площадь опоры из `Geometry` и порог `MinSupportRatio − SupportTolerance` (Q-15.6: проверки центра масс нет).
+
+### 7.2. Интерфейсы
+
+```csharp
+public sealed record RuleResult(bool IsSatisfied, string? Code = null, string? Message = null)
+{
+    public static RuleResult Ok { get; }
+    public static RuleResult Fail(string code, string message);
+}
+
+public sealed record PlacementProposal(ItemId ItemId, PalletId PalletId, Orientation Orientation, Vec3 Origin);
+
+public readonly record struct PlacedBox(ItemId ItemId, Box3 Box);
+
+public interface ILayoutView
+{
+    IReadOnlyList<Placement> Placements { get; }
+    IReadOnlyList<PlacedBox> GetPlacedBoxes(PalletId palletId);
+}
+
+public interface IRuleContext
+{
+    PalletizationProblem Problem { get; }
+    PalletizationSettings Settings { get; }
+    ItemCatalog Catalog { get; }
+}
+
+public interface IPlacementRule
+{
+    string Id { get; }
+    RuleResult Evaluate(PlacementProposal proposal, ILayoutView layout, IRuleContext context);
+}
+
+public interface IFinalLayoutRule
+{
+    string Id { get; }
+    RuleResult Evaluate(FinalLayout layout, IRuleContext context);
+}
+
+public interface INoteRule
+{
+    string Id { get; }
+    IEnumerable<InformationalNote> Generate(FinalLayout layout, IRuleContext context);
+}
+
+public sealed class RuleSet
+{
+    IReadOnlyList<IPlacementRule> PlacementRules { get; }
+    IReadOnlyList<IFinalLayoutRule> FinalLayoutRules { get; }
+    IReadOnlyList<INoteRule> NoteRules { get; }
+    public static RuleSet Default { get; }   // OrientationRule + SupportRule + PadNoteRule
+}
+```
+
+`PlacementProposal` = товар + палета + ориентация + координаты; `PlacementProposal.FromPlacement(placement)`.
+`ILayoutView` — read-only представление текущего частичного размещения по всем палетам (в поиске — уже зафиксированные товары, в валидаторе — полная раскладка); `LayoutView` — готовая реализация по списку `Placement` и `ItemCatalog`.
+`IRuleContext` предоставляет проблему, настройки и каталог; `RuleContext(problem)` — стандартная реализация.
+
+Встроенные правила (`Rules/BuiltInRules.cs`):
+
+- `OrientationRule` — Id `"orientation"`, код отказа `"OrientationNotAllowed"`;
+- `SupportRule` — Id `"support"`, код отказа `"SupportBelowThreshold"` (вычисляет площадь опоры через `SupportGeometry.SupportArea` и сравнивает с `EffectiveThreshold` без деления);
+- `PadNoteRule` — Id `"pad-note"`, тег по умолчанию `"needs-pad"` (конструктор допускает свой тег). Создаёт `InformationalNote(NoteKind.Pad, "Положить прокладку перед упаковкой товара {id}.", itemId, palletId, "pad-note")` только для размещённых товаров, у которых тег есть у типа или у экземпляра; неразмещённые товары не аннотируются.
+
+`RuleSet.Default` = `OrientationRule`, `SupportRule` в правилах размещения и `PadNoteRule` в note-правилах; final-правил по умолчанию нет. `RuleSet` проверяет уникальность `Id` в пределах каждой категории (префиксы `placement:`, `final:`, `note:`). Оптимизатор `GreedyExtremePointsOptimizer` проверяет встроенные `OrientationRule`/`SupportRule` эквивалентными геометрическими условиями и вызывает через `Evaluate` только остальные правила размещения (включая пользовательские); валидатор вызывает все правила.
+
+### 7.3. Информационные пометки (прокладки)
+
+1. Оптимизатор формирует раскладку без участия пометок.
+2. После получения финальной раскладки вызываются `INoteRule`; они возвращают пометки, привязанные к товару и палете.
+3. Пометки попадают в результат и в Picking Plan вместе со своим товаром (Q-06).
+4. На допустимость, геометрию, метрики и оптимизацию они не влияют.
+
+Толщина, footprint, bundle-модель и прокладки уровня слоя не моделируются (Q-05, ADR-012). Если требование физического учёта вернётся, понадобится новая модель.
+
+Правила не должны иметь побочных эффектов и должны быть детерминированными: одинаковый вход → одинаковый результат. Регистрация правил — явный список в конфигурации, без рефлексии и «магии» в MVP.
+
+### 7.4. Порядок вычисления
+
+- В поиске: сначала дешёвые геометрические проверки (границы с допуском, ориентация, пересечения, высота), затем правила (опора и др.); при первом отказе — кандидат отбрасывается.
+- В финальной валидации: собрать **все** нарушения с кодами и идентификаторами, чтобы диагностика была полезной.
+
+## 8. Placement Optimizer
+
+### 8.1. Контракт
+
+```csharp
+public interface IPlacementOptimizer
+{
+    string Id { get; }
+    PlacementSolution Optimize(PalletizationProblem problem, RuleSet rules, CancellationToken cancellationToken = default);
+}
+```
+
+- Встроенная стратегия — `GreedyExtremePointsOptimizer` (`Id = "greedy-extreme-points"`); `PalletizationEngine(IPlacementOptimizer? optimizer = null)` позволяет подставить свою реализацию (по умолчанию — жадный оптимизатор). Правила в `Domain` не входят и передаются оптимизатору отдельным аргументом `rules`.
+- Оптимизатор возвращает решения, которые **не считаются валидными по определению**; валидация — отдельный шаг. Оптимизатор сам не читает `RuleSet.NoteRules` и `FinalLayoutRules`.
+- Отдельных `OptimizationSettings`/`TimeLimit`/seed в MVP нет: стратегия детерминирована, ориентир по времени — 100–300 товаров за ≤ 10 с (Q-11), отмена — только через `CancellationToken` (проверяется на каждом товаре и палете; `OperationCanceledException` превращается движком в статус `Cancelled`).
+- Результат (`PlacementSolution`): размещения (`Placement` с палетой, ориентацией и началом) + `Unplaced` (`UnplacedItem` с кодом, сообщением и `RejectionCounts`) + `OptimizationDiagnostics(CandidatesEvaluated, CandidatesAccepted, ItemsProcessed)`.
+
+### 8.2. Состояние раскладки
+
+В MVP состояние раскладки инкапсулировано в `GreedyExtremePointsOptimizer` как приватный класс `PalletState` (отдельный общий `LayoutState` и `ICandidateGenerator` — план для Phase 4):
+
+- размещённые боксы палеты (`Boxes`, `PlacedBox`), занятый объём (`OccupiedVolume`);
+- точки EP (`ExtremePoints` + `HashSet` для дубликатов), `ZLevels` (0 и все `top`), `BoxesByTop` (индекс боксов по высоте верха для проверки опоры);
+- фильтрация кандидата: пересечения — линейный перебор боксов палеты; границы/высота — `BoxGeometry`; опора — `SupportGeometry` + `EffectiveThreshold`; правила — `customRules` через `Evaluate`;
+- фиксация без отката: `PalletState.Add` обновляет боксы, объём, `BoxesByTop`, `ZLevels` и EP;
+- локальная эвристика — приватный `IsBetter` (см. 8.3).
+
+Для многопалетного режима кандидат = палета × позиция на ней × ориентация; состояния палет независимы, а дисбаланс после установки считается по всем палетам.
+
+### 8.3. Конвейер одного решения
+
+```text
+1. Проверить вход (палеты, товары, типы, настройки) → InvalidInput с перечнем InputError
+2. Построить PalletizationProblem (+ ItemCatalog) и выбрать RuleSet (Rules ?? RuleSet.Default)
+3. Сохранить фиксированную последовательность товаров (не сортировать; Q-06)
+4. Для каждого товара последовательно:
+     a. Взять очередной товар; при отсутствии допустимых ориентаций — Unplaced(NoAllowedOrientations)
+     b. Для каждой палеты и каждого различного допустимого габарита ориентации перебрать
+        кандидатов: EP палеты и граничные якоря {0, −τ, W+τ−sx, W−sx} × {0, −τ, D+τ−sy, D−sy}
+        на уровнях z ∈ ZLevels (0 и все top)
+     c. Отфильтровать со счётчиками: горизонтальные границы с OverhangTolerance, высота с
+        HeightTolerance, пересечения, опора (EffectiveThreshold), пользовательские правила
+     d. Выбрать лучшего по локальной эвристике: доля опоры ↓ больше, z ↑ меньше,
+        дисбаланс после установки по всем палетам меньше, индекс палеты, y, x, ориентация
+     e. Зафиксировать на выбранной палете или добавить Unplaced(NoAdmissiblePosition,
+        Message, RejectionCounts: bounds/height/overlap/support/rule); последовательность
+        продолжается со следующим товаром
+5. Вернуть PlacementSolution (возможно, частичное)
+```
+
+- Границы чанков (по `V_chunk`) вычисляются от фиксированной последовательности независимо от поиска (по размещённым товарам, в исходном порядке); оптимизатор не использует их как жёсткое ограничение. Жёсткого требования завершать уровень чанком нет (Q-06, вариант C).
+- Локальная эвристика выбора кандидата — **не** оценка качества решения. Первая решает, куда поставить следующий товар; вторая сравнивает готовые раскладки по иерархии из раздела 9.2. Дисбаланс в локальной эвристике считается по всем переданным палетам (пустая палета — доля 0), чтобы задействовать все палеты; итоговые метрики по-прежнему исключают пустые.
+- Товар, не поместившийся ни на одну палету, не является ошибкой входа — он попадает в `Unplaced` с кодом, сообщением и счётчиками отказов (Q-02).
+- Многопалетность встроена в перебор: кандидат = палета × позиция × ориентация; товары на разных палетах не взаимодействуют, но выбор палеты влияет на дисбаланс (Q-13).
+
+## 9. Analysis и Scoring
+
+### 9.1. Анализаторы
+
+```csharp
+public sealed class LayoutAnalyzer
+{
+    public LayoutMeasurements Analyze(FinalLayout layout, PalletizationProblem problem);
+}
+```
+
+`LayoutMeasurements` = `PalletMetrics[] Pallets` + `AggregateMetrics Aggregate` (+ `ForPallet(PalletId)`). `PalletMetrics` содержит `Pallet`, `ItemCount`, `OccupiedVolumeMm3`, `BoundingVolumeMm3`, `Occupancy`, `FreeSpace?`, `Perimeter?`, `TopSurface?`; `PerimeterMeasurement` — `NegativeX`, `PositiveX`, `NegativeY`, `PositiveY`, `Worst`, `Average`; `TopSurfaceMeasurement` — `Deviation`, `MaxDropMm`, `TopHeightMm`, `EpsilonMm`, `FootprintAreaMm2`.
+
+- Возвращает **сырые** значения по каждой палете: мм, мм², мм³, штуки, точные дроби. Без нормализации «под политику».
+- Не знает о допусках ворот и приоритетах; не зависит от правил и стратегии (единственный параметр из настроек — `TopEpsilonMm`).
+- В одном классе `LayoutAnalyzer` реализованы: Free Space (`1 − V_товаров / V_габарита` по AABB стопки), Perimeter (от граней палеты; выход за грань по модулю; 4 стороны + худшая + среднее; общий знаменатель `W·D·z_max`, пустая сторона = 1), Top Surface (доля площади с провалом строго глубже `ε_top` от максимума стопки + `MaxDropMm`), Occupancy (`F_k = V_occ,k / (W_k · D_k · H_k)`) и агрегаты.
+- Сводные агрегаты по непустым палетам: `WorstPerimeter`/`WorstTopDeviation` — худшая палета (`max`); `WorstFreeSpace` — целевой `max`; `WeightedFreeSpace` и `TotalFreeSpace` — `1 − ΣV_occ / ΣV(E)` (совпадают математически, `WeightedFreeSpace == TotalFreeSpace`); `Imbalance = MaxOccupancy − MinOccupancy`; при одной непустой палете дисбаланс равен 0. Если непустых палет нет, все агрегатные показатели, кроме `UsedPalletCount = 0`, равны `null`.
+- Информационные пометки в метрики не входят (Q-05).
+- Для пустой палеты `PalletMetrics` содержит `ItemCount = 0`, `Occupancy = 0`, `FreeSpace = Perimeter = TopSurface = null`; в агрегатах она не участвует (сама палета остаётся в результате с пустой раскладкой).
+- Отдельные `ILayoutAnalyzer`/набор анализаторов — план расширения; в MVP класс один.
+
+### 9.2. Политика оценки
+
+```csharp
+public sealed class EvaluationPolicy
+{
+    public SolutionEvaluation Evaluate(
+        FinalLayout layout,
+        ValidationResult validation,
+        LayoutMeasurements measurements,
+        PalletizationProblem problem);
+}
+```
+
+- Применяет допуски-ворота (tolerance gates) **по каждой используемой палете**: `PerimeterDeviation_k ≤ ε_p` и `TopDeviation_k ≤ ε_t` (один общий `ε_p` на все стороны и палеты — Q-15.4). Раскладка проходит ворота, только если их прошли все используемые палеты (Q-14.3). Значения задаёт заказчик; незаданный допуск означает неприменение соответствующего ворот. Пустые палеты ворот не имеют; равенство допуску проходит (`actual > limit` — нарушение).
+- `DeriveStatus(placed, total, withinGates)` даёт `Solved`/`SolvedBelowTolerance` при всех размещённых и `PartiallyPlaced`/`PartiallyPlacedBelowTolerance` иначе; `BuildTieBreakKey(layout)` строит детерминированный строковый ключ (палеты в порядке входа, размещения по `ItemId`, ориентации, координатам; затем неразмещённые по `ItemId`). `SolutionComparer.Instance` сравнивает `SolutionEvaluation` по иерархии ниже.
+- **Иерархия сравнения (Q-14.2):**
+
+  ```text
+  1. жёсткие ограничения (валидатор) — только валидные раскладки;
+  2. больше размещённых товаров;
+  3. прохождение ворот всеми используемыми палетами;
+  4. меньше дисбаланс (max F − min F);
+  5. меньше Free Space худшей используемой палеты (max по палетам);
+  6. детерминированный tie-break (ADR-011).
+  ```
+
+- Веса не используются; сравнение точное, лексикографическое. Целевой Free Space — худшая палета; средневзвешенное и суммарное значения приводятся справочно.
+- **Вне ворот (Q-14.1):** если ни одна найденная раскладка не прошла ворота, возвращается лучшая с пометкой «допуск превышен» (`SolvedBelowTolerance` / `PartiallyPlacedBelowTolerance`), полным отчётом и перечнем нарушенных ворот. Среди не прошедших ворота лучшая выбирается по `Perimeter (худшая палета) → Top (худшая палета) → дисбаланс → Free Space → tie-break` (принято в реализации, `SolutionComparer` — проекция согласованной иерархии).
+- Возвращает полный вектор метрик (по палетам и сводный) для отчёта и бенчмарков, даже если решение не прошло ворота или невалидно.
+
+### 9.3. Валидатор
+
+`LayoutValidator.Validate(FinalLayout layout, PalletizationProblem problem, RuleSet rules)` возвращает `ValidationResult` со списком `Violation(Code, Message, ItemId?, PalletId?)`. Коды — константы `ViolationCodes`: `DuplicatePlacement`, `UnknownPallet`, `PalletMismatch`, `MissingPallet`, `UnknownItem`, `MissingItem`, `DuplicateUnplaced`, `ItemPlacedAndUnplaced`, `InvalidOrientation`, `BelowPalletBase`, `HorizontalBoundsExceeded`, `HeightExceeded`, `Overlap`, а также `Rule:{ruleId}:{code}` и `FinalRule:{ruleId}:{code}`. Валидатор проверяет:
+
+1. Каждый экземпляр размещён не более одного раза и только на одной палете; неразмещённые перечислены; `PalletId` существует.
+2. Для каждого товара палеты: `x ≥ −τ`, `y ≥ −τ`, `x + sx ≤ W + τ`, `y + sy ≤ D + τ` (горизонтальный допуск `τ = OverhangToleranceMm`, один на все 4 стороны); `z ≥ 0`, `z + sz ≤ MaxHeight + τ_h` (допуск превышения высоты `τ_h = HeightToleranceMm`; при `0` превышение запрещено, Q-15.1).
+3. Ориентация входит в допустимое множество товара и соответствует габаритам бокса.
+4. Нет пересечений товаров с положительной мерой на одной палете; касание и зазоры разрешены.
+5. Опора: для каждого товара доля опорной площади ≥ `MinSupportRatio − SupportTolerance` (опора — только палета в пределах `[0, W] × [0, D]` и верхние грани товаров той же палеты на той же высоте; нависание за палету не считается — Q-15.3). Проверки центра масс нет (Q-15.6).
+6. Обязательные правила (правила размещения и правила полной раскладки) выполнены.
+7. Координаты и размеры корректны (целые; размеры > 0; отрицательные координаты допустимы только в пределах допуска выхода).
+8. Пустые палеты допустимы; каждая переданная палета присутствует в `FinalLayout` ровно один раз.
+
+Валидатор не переиспользует кэши и инкрементальные структуры оптимизатора; общими остаются только чистые геометрические примитивы (риск общей ошибки снижается property-тестами).
+
+## 10. Picking Planner
+
+```csharp
+public sealed class PickingPlanner
+{
+    public PickingPlan Build(FinalLayout layout, PalletizationProblem problem);
+}
+
+public sealed record PickingStep(
+    int InputIndex, ItemId ItemId, PalletId PalletId, Placement Placement,
+    IReadOnlyList<InformationalNote> Notes);
+
+public sealed record PickingChunk(int Number, long TotalVolumeMm3, IReadOnlyList<PickingStep> Steps);
+
+public sealed class PickingPlan
+{
+    IReadOnlyList<PickingChunk> Chunks { get; }
+    IReadOnlyList<InformationalNote> Notes { get; }   // = layout.Notes целиком
+    int ItemCount { get; }
+}
+```
+
+`IPickingPlanner`/`PickingSettings` — план расширения; в MVP планировщик один, лимит чанка берётся из `problem.Settings.Chunk.MaxChunkVolumeMm3`.
+
+Требования (Q-06, FR-07):
+
+- Входная последовательность товаров **фиксирована**; чанк — непрерывный отрезок последовательности.
+- Размер чанка определяется объёмом: накапливать очередные товары, пока суммарный объём с очередным товаром ≤ `V_chunk` (настройка); иначе начать новый чанк. Товар больше `V_chunk` образует чанк из одного товара.
+- Каждая запись плана содержит `ItemId`, палету и ссылку на позицию в `FinalLayout`.
+- Информационные пометки (прокладки) идут в чанке вместе со своим товаром (Q-06).
+- Рост высоты — мягкое требование (C): обеспечивается выбором позиций в оптимизаторе (снизу вверх, без башен); план лишь отражает результат.
+- План — это **порядок размещения**, а не план движений погрузчика.
+
+Реализованный алгоритм (`PickingPlanner.Build`):
+
+1. Взять фиксированную последовательность товаров; неразмещённые товары пропустить (они перечисляются в результате отдельно).
+2. Сформировать чанки последовательным накоплением по `V_chunk` (`Chunk.MaxChunkVolumeMm3`). Очередной товар добавляется, если суммарный объём с ним `≤ V_chunk`; иначе текущий чанк закрывается. Точное попадание в лимит закрывает чанк сразу; товар больше `V_chunk` образует отдельный чанк из одного шага.
+3. Каждому шагу сопоставить `InputIndex`, палету и `Placement` из `FinalLayout`; прикрепить пометки с `RelatedItemId == itemId` (пометки без привязки к товару остаются только в `PickingPlan.Notes`, куда входит весь `layout.Notes`).
+4. Для нескольких палет — **один общий поток чанков**; в одном чанке могут быть товары для разных палет (Q-13.4). Каждый товар указывает свою палету и позицию.
+
+## 11. Публичный API и конвейер
+
+```csharp
+public sealed class PalletizationEngine
+{
+    public PalletizationEngine(IPlacementOptimizer? optimizer = null);   // по умолчанию GreedyExtremePointsOptimizer
+    public PalletizationResult Solve(
+        PalletizationRequest? request,
+        CancellationToken cancellationToken = default);
+}
+```
+
+```text
+PalletizationRequest?
+   │  ValidateRequest (собрать все InputError)
+   ├── ошибки ──► PalletizationResult.Invalid (InvalidInput; FinalLayout/Evaluation/PickingPlan/Diagnostics = null)
+   ▼
+PalletizationProblem + RuleSet (request.Rules ?? RuleSet.Default)
+   │  optimizer.Optimize(problem, rules, ct)
+   ▼
+PlacementSolution
+   │  разложить Placements по палетам (все переданные палеты, пустые тоже) + Unplaced(ItemId)
+   ▼
+base FinalLayout ──► INoteRule.Generate для каждого rules.NoteRules ──► FinalLayout (+ Notes)
+   │
+   ├──► LayoutValidator.Validate(finalLayout, problem, rules) ──► ValidationResult
+   ├──► LayoutAnalyzer.Analyze(finalLayout, problem) ──► LayoutMeasurements
+   │         │
+   │         ▼
+   │    EvaluationPolicy.Evaluate(finalLayout, validation, measurements, problem) ──► SolutionEvaluation
+   ├──► PickingPlanner.Build(finalLayout, problem) ──► PickingPlan
+   ▼
+PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
+                      InputErrors, Diagnostics }
+```
+
+- Ожидаемые ошибки входа и неразмещение — не исключения, а статус + диагностика (Q-02). `OperationCanceledException` (из проверки токена или из оптимизатора) перехватывается и даёт `Cancelled`.
+- Отмена — через `CancellationToken`; anytime-режим не требуется (Q-11).
+- `PalletizationEngine` — единственная точка входа конвейера; анализатор, валидатор, политика оценки и планировщик создаются внутри движка, подменяем только оптимизатор.
+- Логирование/трассировка — минимальная, без внешних зависимостей; в MVP отдельной абстракции логирования нет.
+
+## 12. Точки расширения
+
+| Что расширяем | Как (в MVP) |
+|---|---|
+| Новое правило размещения | Реализация `IPlacementRule` + передача в `RuleSet(placementRules)` |
+| Новое финальное правило | Реализация `IFinalLayoutRule` + передача в `RuleSet(finalLayoutRules)` |
+| Новая информационная пометка | Реализация `INoteRule` + передача в `RuleSet(noteRules)` |
+| Новый оптимизатор | Реализация `IPlacementOptimizer` + `new PalletizationEngine(optimizer)` |
+| Новые свойства товара | `ItemType.Tags/Properties`, `Item.ExtraTags` + правило, интерпретирующее их |
+| Новые ограничения палеты | `PalletSpec.Extensions` + правило (пока без встроенной интерпретации) |
+| Новая метрика / анализатор | план: выделение `ILayoutAnalyzer`; сейчас метрики в `LayoutAnalyzer` |
+| Новый способ порождения позиций | план: `ICandidateGenerator`; сейчас EP и якоря внутри жадного оптимизатора |
+| Новый порядок комплектации | план: `IPickingPlanner`; сейчас один `PickingPlanner` |
+| Другая политика сравнения | план: интерфейс политики; сейчас `EvaluationPolicy` + `SolutionComparer.Instance` |
+
+## 13. Детерминизм, лимиты, ошибки
+
+- Все переборы — по упорядоченным коллекциям; запрещены зависимости от порядка `Dictionary`/`HashSet` без явной сортировки (сортировки сеток, `SortedSet<int> ZLevels`, порядок ориентаций по enum, порядок палет и товаров как во входе).
+- Детерминированный tie-break: в локальной эвристике после `z`, дисбаланса и индекса палеты — `y`, `x`, номер ориентации; в сравнении готовых раскладок — `SolutionEvaluation.TieBreakKey` (строки с длинами, палеты в порядке входа, размещения по `ItemId`/ориентации/координатам, затем неразмещённые по `ItemId`). Валидатор и анализатор сортируют рёбра сеток.
+- Цель по времени: 100–300 товаров за ≤ 10 с (Q-11); расчёт доводится до конца, без anytime-режима и без настройки `TimeLimit`; отмена — через `CancellationToken`.
+- Численные значения допусков (`MinSupportRatio`, `SupportTolerance`, `OverhangToleranceMm`, `HeightToleranceMm`, ε_p, ε_t, ε_top) — за заказчиком; движок не подставляет «магических» чисел. Для включённой опоры и ворот значения должны быть заданы явно. `SupportSettings.EffectiveThreshold = max(0, MinSupportRatio − SupportTolerance)`.
+- Ошибки входа: `PalletizationRequest == null`, `null`-списки/настройки, пустой список палет, `null`/дубликаты id, неизвестный тип товара, размеры/высота палеты ≤ 0, пустое множество ориентаций, некорректные настройки (доля вне [0, 1], отрицательный допуск, `V_chunk` ≤ 0), переполнение при расчёте — `InvalidInput` с перечнем `InputErrors` (см. 5.5).
+- Товар, не помещающийся ни на одну палету ни в одной ориентации, ошибкой входа не является — он попадает в `Unplaced` (`UnplacedItem`) с кодом `NoAdmissiblePosition`, сообщением и счётчиками отказов.
+- Частичное размещение: `PartiallyPlaced` (ворота пройдены) или `PartiallyPlacedBelowTolerance` (ворота не пройдены) + список неразмещённых и причины (Q-02).
+- Решение вне допусков: `SolvedBelowTolerance` / `PartiallyPlacedBelowTolerance` + полный отчёт и перечень нарушенных ворот (Q-14.1). Статуса «нет допустимого решения» нет: лучшая найденная раскладка всегда возвращается.
+
+## 14. Тестирование
+
+| Уровень | Что проверяет (фактически в репозитории) |
+|---|---|
+| Unit | `DomainTests` (инварианты id/размеров/ориентаций/пометок, `Ratio`, настройки), `GeometryTests` (пересечения, касания, повороты, площадь опоры, допуски выхода и высоты, карты высот), `AnalysisTests` (метрики на вручную посчитанных раскладках, включая Perimeter по модулю и общий знаменатель, `TopDeviation`, дисбаланс, сводные агрегаты, пустые палеты), `ValidationTests` (валидные/невалидные раскладки и коды нарушений), `ScoringTests` (ворота, статусы, иерархия `SolutionComparer`, tie-break, точность сравнения), `PickingTests` (чанки, oversized, точное попадание в лимит, пометки) |
+| Integration | `ScenarioTests` — TS-01…TS-09 (включая TS-08a/08b и TS-09a–e: несколько палет, пустые палеты, опора, допуски выхода и высоты, ворота и статусы вне ворот); `EngineContractTests` — детерминизм, палета и правила по умолчанию, пустой список товаров, `InvalidInput`, пометки, кастомные правила, отмена, инъекция оптимизатора, ворота на двух используемых палетах. Во всех сценариях раскладка повторно проверяется независимым `LayoutValidator` |
+| Determinism | `Solve_IsDeterministic_AcrossRunsAndEngineInstances` сравнивает статус, раскладку, диагностику, метрики, нарушения ворот и шаги плана |
+| Performance | `PerformanceTests`: смешанный набор 100 и 300 товаров на 3 палетах 1200×800×1800, 8 типов, порог 10 с; в Debug — порядка 0,14 с и 0,36 с |
+| Property / Benchmark | Отдельных property-тестов (Fuzz/Property-библиотека) и BenchmarkDotNet-инфраструктуры пока нет — это план (MVP-11 / Phase 4) |
+
+Всего 90 тестов (xUnit 2.9.3, анализаторы xUnit включены как ошибки сборки); проходят в Debug и Release. Тестовые данные — код (фабрики в `TestHelpers`); JSON-наборы для бенчмарков (формат — позже).
+
+## 15. Интеграция с Godot (на будущее)
+
+- Ядро — обычная .NET-библиотека; Godot-проект ссылается на неё как на проект/пакет.
+- Расчёт выполняется в фоновом потоке; результат применяется в главном потоке; поддерживается отмена.
+- Визуализация читает только `FinalLayout`/`PickingPlan`; обратной зависимости нет.
+- Требуется Godot .NET edition (текущая установка — стандартная сборка 4.7.2 без `GodotSharp`); это условие выбора C#.
+
+## 16. Структура проекта (фактическая)
+
+```text
+src/Compacty.Palletization/              # class library net11.0, без NuGet-зависимостей
+  Domain/        Ids, Size3, Vec3, Ratio, OrientationSet, ItemType, Item + ItemCatalog +
+                 PalletizationProblem, PalletSpec, Placement + InformationalNote, PalletLayout +
+                 FinalLayout, PalletizationSettings + Status
+  Geometry/      Box3, BoxGeometry, OrientationGeometry, SupportGeometry, HeightField
+  Rules/         IPlacementRule, IFinalLayoutRule, INoteRule, RuleSet, RuleContext, LayoutView,
+                 OrientationRule, SupportRule, PadNoteRule
+  Optimization/  IPlacementOptimizer, PlacementSolution, UnplacedItem, OptimizationDiagnostics,
+                 GreedyExtremePointsOptimizer
+  Analysis/      LayoutAnalyzer, LayoutMeasurements, PalletMetrics, AggregateMetrics,
+                 PerimeterMeasurement, TopSurfaceMeasurement
+  Scoring/       EvaluationPolicy, SolutionEvaluation, SolutionComparer, GateViolation, GateNames
+  Validation/    LayoutValidator, ValidationResult, Violation, ViolationCodes
+  Picking/       PickingPlanner, PickingPlan, PickingChunk, PickingStep
+  Api/           PalletizationEngine, PalletizationRequest, InputErrorCodes, PalletizationResult
+tests/Compacty.Palletization.Tests/      # xUnit: Domain, Geometry, Analysis, Scoring, Validation,
+                                         # Picking, Integration/{ScenarioTests, EngineContractTests,
+                                         # PerformanceTests, TestDoubles}, TestHelpers
+```
+
+`benchmarks/Compacty.Palletization.Benchmarks/` и JSON-наборы данных появятся на этапе MVP-11 / Phase 4. Решение — `Compacty.slnx`, общие свойства сборки — `Directory.Build.props` (`net11.0`, nullable, `TreatWarningsAsErrors=true`, детерминированная сборка).
+
+Одна библиотека с namespace-модулями выбрана вместо множества проектов: границы видны и проверяемы, но нет лишней инфраструктуры. Выделение отдельных сборок — позже, если появится реальная потребность (например, публикация контрактов).
+
+## 17. Что сознательно не делаем в MVP
+
+- Пространственные индексы и параллельный поиск.
+- Моделирование движений погрузчика.
+- Взвешенные суммы критериев и автонастройку весов.
+- Anytime-режим; Beam Search подключается после MVP по результатам бенчмарков.
+- Плагины/рефлексию/DI-контейнеры.
+- Персистентность, БД, сетевой API.
+- Оптимизацию под конкретный движок или рендер.
