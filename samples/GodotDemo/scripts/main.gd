@@ -65,7 +65,8 @@ var _finish_collapsed_auto := false
 var _game_manual_layout_response: Dictionary = {}
 var _game_auto_layout_response: Dictionary = {}
 var _showing_auto_layout := false
-var _layout_diff_ids: Dictionary = {}
+var _layout_diff_manual_ids: Dictionary = {}
+var _layout_diff_auto_ids: Dictionary = {}
 var _diff_render_ids: Dictionary = {}
 var _diff_highlight_enabled := true
 
@@ -1448,17 +1449,27 @@ func _refresh_diff_controls() -> void:
 		_diff_toggle_button.disabled = not has_diff or _game_waiting
 		_diff_toggle_button.set_pressed_no_signal(_diff_highlight_enabled)
 	if _finish_diff_label != null:
+		var current_diff_ids := _current_layout_diff_ids()
 		if not has_diff:
 			_finish_diff_label.text = ""
-		elif _layout_diff_ids.is_empty():
+		elif current_diff_ids.is_empty():
 			_finish_diff_label.text = "Отличия: раскладки совпадают (сдвиг до %d мм не считается отличием)." % DIFF_POSITION_TOLERANCE_MM
 		else:
 			_finish_diff_label.text = "Отличия: подсвечено %d %s розовым — сдвиг больше %d мм, другая ориентация или товар только в одной раскладке." % [
-				_layout_diff_ids.size(),
-				_plural_items(_layout_diff_ids.size()),
+				current_diff_ids.size(),
+				_plural_items(current_diff_ids.size()),
 				DIFF_POSITION_TOLERANCE_MM,
 			]
 	_apply_finish_card_mode()
+
+func _clear_layout_diff_ids() -> void:
+	_layout_diff_manual_ids = {}
+	_layout_diff_auto_ids = {}
+
+func _current_layout_diff_ids() -> Dictionary:
+	if _showing_auto_layout:
+		return _layout_diff_auto_ids
+	return _layout_diff_manual_ids
 
 func _set_finish_buttons_enabled(enabled: bool) -> void:
 	if _play_again_button != null:
@@ -1561,7 +1572,7 @@ func _try_layout_match(left_id: String, adjacency: Dictionary, match_right: Dict
 			return true
 	return false
 
-func _diff_item_ids_between(first: Dictionary, second: Dictionary, tolerance_mm: int = DIFF_POSITION_TOLERANCE_MM) -> Dictionary:
+func _diff_unmatched_ids(first: Dictionary, second: Dictionary, tolerance_mm: int = DIFF_POSITION_TOLERANCE_MM) -> Dictionary:
 	var first_map := _placements_by_item_id(first)
 	var second_map := _placements_by_item_id(second)
 	var first_ids: Array = []
@@ -1596,22 +1607,40 @@ func _diff_item_ids_between(first: Dictionary, second: Dictionary, tolerance_mm:
 	var matched_left: Dictionary = {}
 	for raw_right in match_right.keys():
 		matched_left[str(match_right[raw_right])] = true
-	var diff: Dictionary = {}
+	var first_unmatched: Dictionary = {}
 	for raw_left in first_ids:
 		var left_id := str(raw_left)
 		if not matched_left.has(left_id):
-			diff[left_id] = true
+			first_unmatched[left_id] = true
+	var second_unmatched: Dictionary = {}
 	for raw_right in second_ids:
 		var right_id := str(raw_right)
 		if not match_right.has(right_id):
-			diff[right_id] = true
+			second_unmatched[right_id] = true
+	return {"first": first_unmatched, "second": second_unmatched}
+
+func _diff_item_ids_between(first: Dictionary, second: Dictionary, tolerance_mm: int = DIFF_POSITION_TOLERANCE_MM) -> Dictionary:
+	var unmatched := _diff_unmatched_ids(first, second, tolerance_mm)
+	var diff: Dictionary = {}
+	var first_unmatched = unmatched.get("first", {})
+	if typeof(first_unmatched) == TYPE_DICTIONARY:
+		for raw_id in first_unmatched.keys():
+			diff[str(raw_id)] = true
+	var second_unmatched = unmatched.get("second", {})
+	if typeof(second_unmatched) == TYPE_DICTIONARY:
+		for raw_id in second_unmatched.keys():
+			diff[str(raw_id)] = true
 	return diff
 
 func _recompute_layout_diff() -> void:
 	if _has_layout_diff():
-		_layout_diff_ids = _diff_item_ids_between(_game_manual_layout_response, _game_auto_layout_response)
+		var unmatched := _diff_unmatched_ids(_game_manual_layout_response, _game_auto_layout_response)
+		var manual_unmatched = unmatched.get("first", {})
+		var auto_unmatched = unmatched.get("second", {})
+		_layout_diff_manual_ids = manual_unmatched if typeof(manual_unmatched) == TYPE_DICTIONARY else {}
+		_layout_diff_auto_ids = auto_unmatched if typeof(auto_unmatched) == TYPE_DICTIONARY else {}
 	else:
-		_layout_diff_ids = {}
+		_clear_layout_diff_ids()
 
 func _render_finish_layout() -> void:
 	var response: Dictionary = _game_auto_layout_response if _showing_auto_layout else _game_manual_layout_response
@@ -1619,7 +1648,7 @@ func _render_finish_layout() -> void:
 		return
 	var diff_ids: Dictionary = {}
 	if _diff_highlight_enabled and _has_layout_diff():
-		diff_ids = _layout_diff_ids
+		diff_ids = _current_layout_diff_ids()
 	_render_response(response, diff_ids)
 
 func _on_diff_toggle_toggled(pressed: bool) -> void:
@@ -1683,7 +1712,7 @@ func _start_game_from_text(request_text: String, record_key: String) -> bool:
 	_game_manual_layout_response = {}
 	_game_auto_layout_response = {}
 	_showing_auto_layout = false
-	_layout_diff_ids = {}
+	_clear_layout_diff_ids()
 	_diff_render_ids = {}
 	_diff_highlight_enabled = true
 	_finish_collapsed = false
@@ -2493,7 +2522,7 @@ func _handle_finish_failure(message: String) -> void:
 	_game_manual_layout_response = {}
 	_game_auto_layout_response = {}
 	_showing_auto_layout = false
-	_layout_diff_ids = {}
+	_clear_layout_diff_ids()
 	_diff_render_ids = {}
 	_refresh_layout_toggle()
 	_refresh_diff_controls()
@@ -2581,7 +2610,7 @@ func _handle_game_finish_response(response: Dictionary) -> void:
 		_game_manual_layout_response = {}
 		_game_auto_layout_response = {}
 		_showing_auto_layout = false
-		_layout_diff_ids = {}
+		_clear_layout_diff_ids()
 		_diff_render_ids = {}
 		_refresh_layout_toggle()
 		_refresh_diff_controls()
@@ -2593,7 +2622,7 @@ func _handle_game_finish_response(response: Dictionary) -> void:
 	_game_manual_layout_response = response
 	_game_auto_layout_response = {}
 	_showing_auto_layout = false
-	_layout_diff_ids = {}
+	_clear_layout_diff_ids()
 	_diff_highlight_enabled = true
 	_refresh_layout_toggle()
 	_refresh_diff_controls()
@@ -2631,7 +2660,7 @@ func _launch_game_auto_compare() -> void:
 	if host_path == "":
 		_game_auto_layout_response = {}
 		_showing_auto_layout = false
-		_layout_diff_ids = {}
+		_clear_layout_diff_ids()
 		_refresh_layout_toggle()
 		_refresh_diff_controls()
 		_finish_auto_label.text = "Авторасчёт: недоступен (хост не найден)"
@@ -2645,7 +2674,7 @@ func _launch_game_auto_compare() -> void:
 		_pending_action = ""
 		_game_auto_layout_response = {}
 		_showing_auto_layout = false
-		_layout_diff_ids = {}
+		_clear_layout_diff_ids()
 		_refresh_layout_toggle()
 		_refresh_diff_controls()
 		_finish_auto_label.text = "Авторасчёт: ошибка запуска"
@@ -2660,7 +2689,7 @@ func _handle_game_compare_response(response: Dictionary) -> void:
 		var msg := str(err.get("message", "Unknown host error")) if typeof(err) == TYPE_DICTIONARY else "Unknown host error"
 		_game_auto_layout_response = {}
 		_showing_auto_layout = false
-		_layout_diff_ids = {}
+		_clear_layout_diff_ids()
 		_diff_render_ids = {}
 		_refresh_layout_toggle()
 		_refresh_diff_controls()
@@ -2789,7 +2818,7 @@ func _on_solve_failed(message: String) -> void:
 	if action == "game_compare":
 		_game_auto_layout_response = {}
 		_showing_auto_layout = false
-		_layout_diff_ids = {}
+		_clear_layout_diff_ids()
 		_diff_render_ids = {}
 		_refresh_layout_toggle()
 		_refresh_diff_controls()
