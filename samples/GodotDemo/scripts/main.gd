@@ -44,10 +44,6 @@ var _record_label: Label
 var _message_label: Label
 var _rotate_left_button: Button
 var _rotate_right_button: Button
-var _tilt_left_button: Button
-var _tilt_right_button: Button
-var _game_skip_button: Button
-var _game_undo_button: Button
 var _restart_button: Button
 var _finish_title_label: Label
 var _finish_score_label: Label
@@ -1003,26 +999,6 @@ func _build_ui() -> void:
 	_rotate_right_button.tooltip_text = "Поворот вокруг вертикальной оси (Q / E)"
 	_rotate_right_button.pressed.connect(_on_rotate_right_pressed)
 	action_row.add_child(_rotate_right_button)
-	_tilt_left_button = Button.new()
-	_tilt_left_button.text = "Наклон ⟲"
-	_tilt_left_button.tooltip_text = "Наклон вокруг горизонтальной оси (Shift+Q / Shift+E)"
-	_tilt_left_button.pressed.connect(_on_tilt_left_pressed)
-	action_row.add_child(_tilt_left_button)
-	_tilt_right_button = Button.new()
-	_tilt_right_button.text = "Наклон ⟳"
-	_tilt_right_button.tooltip_text = "Наклон вокруг горизонтальной оси (Shift+Q / Shift+E)"
-	_tilt_right_button.pressed.connect(_on_tilt_right_pressed)
-	action_row.add_child(_tilt_right_button)
-	_game_skip_button = Button.new()
-	_game_skip_button.text = "Пропустить"
-	_game_skip_button.pressed.connect(_on_game_skip_pressed)
-	action_row.add_child(_game_skip_button)
-	_game_undo_button = Button.new()
-	_game_undo_button.text = "↶ Назад"
-	_game_undo_button.tooltip_text = "Отменить последний ход"
-	_game_undo_button.disabled = true
-	_game_undo_button.pressed.connect(_on_game_undo_pressed)
-	action_row.add_child(_game_undo_button)
 	_restart_button = Button.new()
 	_restart_button.text = "↺ Заново"
 	_restart_button.tooltip_text = "Начать текущий набор заново"
@@ -1039,9 +1015,6 @@ func _build_ui() -> void:
 
 	_rotate_left_button.disabled = true
 	_rotate_right_button.disabled = true
-	_tilt_left_button.disabled = true
-	_tilt_right_button.disabled = true
-	_game_skip_button.disabled = true
 	get_viewport().size_changed.connect(_layout_ui)
 	_layout_ui()
 
@@ -1062,12 +1035,13 @@ func _build_legend(canvas: CanvasLayer) -> void:
 	legend_title.add_theme_font_size_override("font_size", 16)
 	legend_vbox.add_child(legend_title)
 	_add_legend_line(legend_vbox, "ЛКМ по сцене — поставить товар")
+	_add_legend_line(legend_vbox, "W — пропустить товар (до 10% объёма)")
+	_add_legend_line(legend_vbox, "S — отменить последний ход")
 	_add_legend_line(legend_vbox, "Q / E — поворот вокруг вертикальной оси")
 	_add_legend_line(legend_vbox, "Shift+Q / Shift+E — наклон вокруг горизонтальной оси")
 	_add_legend_line(legend_vbox, "Перетаскивание ЛКМ — вращать камеру")
 	_add_legend_line(legend_vbox, "Колесо мыши — масштаб")
-	_add_legend_line(legend_vbox, "Кнопки: Поворот ⟲⟳ · Наклон ⟲⟳ · Пропустить · Назад · Заново")
-	_add_legend_line(legend_vbox, "Пропуск — до 10% объёма набора")
+	_add_legend_line(legend_vbox, "Кнопки: Поворот ⟲⟳ · Заново")
 	_add_legend_swatch_line(legend_vbox, Color(0.25, 0.90, 0.50), "зелёный призрак — можно ставить")
 	_add_legend_swatch_line(legend_vbox, Color(0.95, 0.28, 0.24), "красный призрак — сюда нельзя")
 
@@ -1489,15 +1463,10 @@ func _orientation_index_for(orientation_name: String) -> int:
 func _update_orientation_ui() -> void:
 	var active := _game_active and not _game_waiting and _game_orientations.size() > 1
 	var can_yaw := active and _orientation_index_for(_orientation_axis_target("yaw")) >= 0
-	var can_tilt := active and _orientation_index_for(_orientation_axis_target("tilt")) >= 0
 	if _rotate_left_button != null:
 		_rotate_left_button.disabled = not can_yaw
 	if _rotate_right_button != null:
 		_rotate_right_button.disabled = not can_yaw
-	if _tilt_left_button != null:
-		_tilt_left_button.disabled = not can_tilt
-	if _tilt_right_button != null:
-		_tilt_right_button.disabled = not can_tilt
 
 func _rotate_orientation_axis(axis: String) -> void:
 	if not _game_active or _game_waiting or _game_orientations.size() <= 1:
@@ -1517,12 +1486,6 @@ func _on_rotate_left_pressed() -> void:
 func _on_rotate_right_pressed() -> void:
 	_rotate_orientation_axis("yaw")
 
-func _on_tilt_left_pressed() -> void:
-	_rotate_orientation_axis("tilt")
-
-func _on_tilt_right_pressed() -> void:
-	_rotate_orientation_axis("tilt")
-
 func _prepare_current_game_item() -> void:
 	if not _game_active:
 		return
@@ -1540,7 +1503,6 @@ func _prepare_current_game_item() -> void:
 
 func _set_game_move_enabled(enabled: bool) -> void:
 	var usable := enabled and _game_active and not _game_waiting
-	_game_undo_button.disabled = not usable or _game_history.is_empty()
 	if _restart_button != null:
 		_restart_button.disabled = not usable
 	_update_orientation_ui()
@@ -1560,12 +1522,6 @@ func _escape_bb(text: String) -> String:
 	return text.replace("[", "[lb]")
 
 func _update_game_skip_controls() -> void:
-	var usable := _game_active and not _game_waiting and _game_current_index < _game_items.size()
-	var volume := 0
-	if _game_current_index >= 0 and _game_current_index < _game_items.size():
-		var item: Dictionary = _game_items[_game_current_index]
-		volume = int(item.get("volume", 0))
-	_game_skip_button.disabled = not usable or (_game_skipped_volume + volume > _game_skip_limit_volume)
 	if _skip_label != null:
 		_skip_label.text = "Пропуск: %s" % _game_skip_progress_text()
 		_skip_label.tooltip_text = "%d / %d мм³" % [_game_skipped_volume, _game_skip_limit_volume]
@@ -2381,6 +2337,12 @@ func _unhandled_input(event: InputEvent) -> void:
 					_rotate_orientation_axis("tilt")
 				else:
 					_rotate_orientation_axis("yaw")
+				get_viewport().set_input_as_handled()
+			elif key_event.keycode == KEY_W or key_event.physical_keycode == KEY_W:
+				_on_game_skip_pressed()
+				get_viewport().set_input_as_handled()
+			elif key_event.keycode == KEY_S or key_event.physical_keycode == KEY_S:
+				_on_game_undo_pressed()
 				get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
