@@ -35,7 +35,27 @@ internal static class Program
             if (cli.Stdio)
             {
                 var stdioRequestJson = Console.In.ReadToEnd();
-                var stdioResponseJson = HostContract.SolveToJson(stdioRequestJson, cli.Pretty, optimizer);
+                string stdioResponseJson;
+                if (cli.LayoutSpec is null)
+                {
+                    stdioResponseJson = HostContract.SolveToJson(stdioRequestJson, cli.Pretty, optimizer);
+                }
+                else
+                {
+                    string stdioLayoutJson;
+                    try
+                    {
+                        stdioLayoutJson = File.ReadAllText(cli.LayoutSpec, Encoding.UTF8);
+                    }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                    {
+                        Console.Error.WriteLine($"Cannot read layout file '{cli.LayoutSpec}': {ex.Message}");
+                        return ExitIoError;
+                    }
+
+                    stdioResponseJson = HostContract.EvaluateLayoutToJson(stdioRequestJson, stdioLayoutJson, cli.Pretty);
+                }
+
                 Console.Out.Write(stdioResponseJson);
                 return ExitOk;
             }
@@ -69,7 +89,35 @@ internal static class Program
                 return ExitIoError;
             }
 
-            var response = HostContract.SolveToJson(requestJson, cli.Pretty, optimizer);
+            string? layoutJson = null;
+            if (cli.LayoutSpec is not null)
+            {
+                try
+                {
+                    layoutJson = File.ReadAllText(cli.LayoutSpec, Encoding.UTF8);
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+                {
+                    var err = HostContract.ProtocolErrorJson(
+                        HostContract.ErrorInvalidRequest,
+                        $"Cannot read layout file '{cli.LayoutSpec}': {ex.Message}",
+                        cli.Pretty);
+                    if (responsePath is not null)
+                    {
+                        TryWrite(responsePath, err);
+                    }
+                    else
+                    {
+                        Console.Error.WriteLine(ex.Message);
+                    }
+
+                    return ExitIoError;
+                }
+            }
+
+            var response = layoutJson is null
+                ? HostContract.SolveToJson(requestJson, cli.Pretty, optimizer)
+                : HostContract.EvaluateLayoutToJson(requestJson, layoutJson, cli.Pretty);
 
             if (responsePath is null)
             {
@@ -122,7 +170,9 @@ internal static class Program
     {
         Console.Error.WriteLine("Usage:");
         Console.Error.WriteLine("  Compacty.Palletization.Host <request.json> <response.json> [--pretty] [--optimizer <spec>]");
+        Console.Error.WriteLine("  Compacty.Palletization.Host <request.json> <response.json> --layout <layout.json> [--pretty]");
         Console.Error.WriteLine("  Compacty.Palletization.Host --stdio [--pretty] [--optimizer <spec>] < request.json > response.json");
         Console.Error.WriteLine("  optimizer spec: beam[:N] (default beam:4), greedy, layer");
+        Console.Error.WriteLine("  --layout evaluates manual placements/unplaced instead of running an optimizer");
     }
 }

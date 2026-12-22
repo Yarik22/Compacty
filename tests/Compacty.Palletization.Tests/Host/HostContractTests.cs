@@ -445,6 +445,62 @@ public sealed class HostContractTests
     }
 
     [Fact]
+    public void EvaluateLayoutToJson_ValidManualPlacement_EvaluatesWithoutOptimizer()
+    {
+        var request = TestHelpers.Request(
+            new[] { TestHelpers.Type("box", 50, 50, 20, Orientation.WDH) },
+            new[] { TestHelpers.Item("i1", "box"), TestHelpers.Item("i2", "box") },
+            pallets: new[] { TestHelpers.Pallet("p1", 100, 100, 100) });
+        var requestJson = HostContract.SerializeRequest(request);
+        var layoutJson = """
+        {
+          "placements":[
+            {"itemId":"i1","palletId":"p1","orientation":"WDH","origin":{"x":0,"y":0,"z":0}}
+          ],
+          "unplaced":["i2"]
+        }
+        """;
+
+        using var doc = JsonDocument.Parse(HostContract.EvaluateLayoutToJson(requestJson, layoutJson));
+        var root = doc.RootElement;
+        Assert.True(root.GetProperty("ok").GetBoolean());
+        Assert.Equal("PartiallyPlaced", root.GetProperty("status").GetString());
+        Assert.Equal(JsonValueKind.Null, root.GetProperty("optimizer").ValueKind);
+        Assert.Equal(1, root.GetProperty("evaluation").GetProperty("placedCount").GetInt32());
+        Assert.True(root.GetProperty("evaluation").GetProperty("hardConstraintsValid").GetBoolean());
+        Assert.Empty(root.GetProperty("evaluation").GetProperty("violations").EnumerateArray());
+        Assert.Single(root.GetProperty("finalLayout").GetProperty("pallets")[0].GetProperty("placements").EnumerateArray());
+        var unplaced = Assert.Single(root.GetProperty("unplaced").EnumerateArray());
+        Assert.Equal("i2", unplaced.GetProperty("itemId").GetString());
+    }
+
+    [Fact]
+    public void EvaluateLayoutToJson_InvalidManualPlacement_ReportsViolations()
+    {
+        var request = TestHelpers.Request(
+            new[] { TestHelpers.Type("box", 50, 50, 20, Orientation.WDH) },
+            new[] { TestHelpers.Item("i1", "box") },
+            pallets: new[] { TestHelpers.Pallet("p1", 100, 100, 100) });
+        var requestJson = HostContract.SerializeRequest(request);
+        var layoutJson = """
+        {
+          "placements":[
+            {"itemId":"i1","palletId":"p1","orientation":"WDH","origin":{"x":80,"y":0,"z":0}}
+          ],
+          "unplaced":[]
+        }
+        """;
+
+        using var doc = JsonDocument.Parse(HostContract.EvaluateLayoutToJson(requestJson, layoutJson));
+        var root = doc.RootElement;
+        Assert.True(root.GetProperty("ok").GetBoolean());
+        Assert.False(root.GetProperty("evaluation").GetProperty("hardConstraintsValid").GetBoolean());
+        Assert.Contains(
+            root.GetProperty("evaluation").GetProperty("violations").EnumerateArray(),
+            v => v.GetProperty("code").GetString() == "HorizontalBoundsExceeded");
+    }
+
+    [Fact]
     public void HostCli_ParsesOptimizerAndPositionals()
     {
         Assert.True(HostCli.TryParse(
@@ -455,16 +511,25 @@ public sealed class HostContractTests
         Assert.True(options.Pretty);
         Assert.False(options.Stdio);
         Assert.Equal("beam:8", options.OptimizerSpec);
+        Assert.Null(options.LayoutSpec);
         Assert.Equal(new[] { "request.json", "response.json" }, options.Positionals);
 
         Assert.True(HostCli.TryParse(new[] { "--stdio", "--optimizer=layer" }, out var stdio, out _));
         Assert.True(stdio.Stdio);
         Assert.Equal("layer", stdio.OptimizerSpec);
         Assert.Empty(stdio.Positionals);
+
+        Assert.True(HostCli.TryParse(
+            new[] { "request.json", "response.json", "--layout", "layout.json" },
+            out var layout,
+            out _));
+        Assert.Equal("layout.json", layout.LayoutSpec);
+        Assert.Equal(new[] { "request.json", "response.json" }, layout.Positionals);
     }
 
     [Theory]
     [InlineData("--optimizer")]
+    [InlineData("--layout")]
     [InlineData("--bogus")]
     public void HostCli_RejectsMalformedOptions(string arg)
     {

@@ -14,14 +14,14 @@ public static partial class HostContract
     private static object MapResult(
         PalletizationResult result,
         Dictionary<string, (string TypeId, Size3 Size)> lookup,
-        IPlacementOptimizer optimizer)
+        IPlacementOptimizer? optimizer)
     {
         return new
         {
             ok = true,
             error = (object?)null,
             status = result.Status.ToString(),
-            optimizer = MapOptimizer(optimizer),
+            optimizer = optimizer is null ? null : MapOptimizer(optimizer),
             finalLayout = MapLayout(result.FinalLayout, lookup),
             evaluation = MapEvaluation(result.Evaluation),
             unplaced = result.Unplaced.Select(MapUnplaced).ToList(),

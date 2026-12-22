@@ -5,6 +5,7 @@ public sealed record HostCliOptions(
     bool Pretty,
     bool Stdio,
     string? OptimizerSpec,
+    string? LayoutSpec,
     IReadOnlyList<string> Positionals);
 
 public static class HostCli
@@ -16,6 +17,7 @@ public static class HostCli
         var pretty = false;
         var stdio = false;
         string? optimizerSpec = null;
+        string? layoutSpec = null;
         var positionals = new List<string>();
 
         for (var i = 0; i < args.Length; i++)
@@ -44,6 +46,21 @@ public static class HostCli
             {
                 optimizerSpec = arg["--optimizer=".Length..];
             }
+            else if (string.Equals(arg, "--layout", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= args.Length)
+                {
+                    options = null!;
+                    error = "Missing value for --layout.";
+                    return false;
+                }
+
+                layoutSpec = args[++i];
+            }
+            else if (arg.StartsWith("--layout=", StringComparison.OrdinalIgnoreCase))
+            {
+                layoutSpec = arg["--layout=".Length..];
+            }
             else if (arg.StartsWith("--", StringComparison.Ordinal))
             {
                 options = null!;
@@ -56,7 +73,7 @@ public static class HostCli
             }
         }
 
-        options = new HostCliOptions(pretty, stdio, optimizerSpec, positionals.AsReadOnly());
+        options = new HostCliOptions(pretty, stdio, optimizerSpec, layoutSpec, positionals.AsReadOnly());
         error = string.Empty;
         return true;
     }
