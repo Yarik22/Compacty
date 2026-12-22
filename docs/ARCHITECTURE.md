@@ -1,6 +1,6 @@
 # Architecture
 
-> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-22, итерация 20). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). В итерациях 5–6 добавлены интеграция со стандартным Godot через sidecar-хост (§15, ADR-015) и бенчмарк-инфраструктура MVP-11 (§14, `benchmarks/`); в Phase 4 генерация координат вынесена в `ICandidateGenerator`, состояние палеты — в клонируемый `PalletSearchState`, добавлены `BeamSearchOptimizer`, `LayerBasedOptimizer` и отчёт сравнения `--compare`; стратегия по умолчанию — Beam Search ширины 4 (ADR-016). В итерациях 12–17 в sidecar-хост и Godot-демо добавлены выбор стратегии (`--optimizer`), пресеты наборов, визуализация и автопрокрутка плана комплектации, адаптивная панель и импорт/экспорт JSON; в Phase 5 добавлены правила `food` (ADR-017), `water` (ADR-018) и `fragile` (ADR-019).
+> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-22, итерация 21). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). В итерациях 5–6 добавлены интеграция со стандартным Godot через sidecar-хост (§15, ADR-015) и бенчмарк-инфраструктура MVP-11 (§14, `benchmarks/`); в Phase 4 генерация координат вынесена в `ICandidateGenerator`, состояние палеты — в клонируемый `PalletSearchState`, добавлены `BeamSearchOptimizer`, `LayerBasedOptimizer` и отчёт сравнения `--compare`; стратегия по умолчанию — Beam Search ширины 4 (ADR-016). В итерациях 12–17 в sidecar-хост и Godot-демо добавлены выбор стратегии (`--optimizer`), пресеты наборов, визуализация и автопрокрутка плана комплектации, адаптивная панель и импорт/экспорт JSON; в Phase 5 добавлены правила `food` (ADR-017), `water` (ADR-018) и `fragile` (ADR-019); в итерации 21 начат игровой слой — ручная укладка через `EvaluateLayout`/`--layout`, счёт и рекорды (ADR-020).
 > Язык и технологическая основа утверждены (C# / .NET, Q-01). Контракты в разделах 5, 7–11 соответствуют коду `src/Compacty.Palletization`; расширения, помеченные «план», в MVP не реализованы.
 
 ## 1. Принципы
@@ -523,6 +523,13 @@ public sealed class PalletizationEngine
     public PalletizationResult Solve(
         PalletizationRequest? request,
         CancellationToken cancellationToken = default);
+
+    // Проверка и оценка готовой/ручной раскладки без запуска оптимизатора
+    public PalletizationResult EvaluateLayout(
+        PalletizationRequest? request,
+        IEnumerable<Placement>? placements,
+        IEnumerable<ItemId>? unplaced,
+        CancellationToken cancellationToken = default);
 }
 ```
 
@@ -550,6 +557,7 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
                       InputErrors, Diagnostics }
 ```
 
+- `EvaluateLayout` не вызывает оптимизатор: строит `FinalLayout` из переданных размещений и unplaced, затем проходит тот же путь notes → `LayoutValidator` → `LayoutAnalyzer` → `EvaluationPolicy` → `PickingPlanner`. Используется хостом (`--layout`) для проверки ходов ручной укладки и показа финальной ручной раскладки.
 - Ожидаемые ошибки входа и неразмещение — не исключения, а статус + диагностика (Q-02). `OperationCanceledException` (из проверки токена или из оптимизатора) перехватывается и даёт `Cancelled`.
 - Отмена — через `CancellationToken`; anytime-режим не требуется (Q-11).
 - `PalletizationEngine` — единственная точка входа конвейера; анализатор, валидатор, политика оценки и планировщик создаются внутри движка, подменяем только оптимизатор.
@@ -592,7 +600,7 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
 | Performance | `PerformanceTests`: смешанный набор 100 и 300 товаров на 3 палетах 1200×800×1800, 8 типов, порог 10 с (проверяется стратегия по умолчанию) |
 | Property / Benchmark | BenchmarkDotNet 0.16.0-preview.2 (поддержка `net11.0`) в `benchmarks/`: `EngineBenchmarks` (время по 7 наборам); `--baseline` пишет отчёт M-01…M-09 (Markdown+JSON) и проверяет цель ≤ 10 с, `--compare [beamWidth]` сравнивает Greedy, Beam Search и Layer-Based на тех же наборах и пишет `compare.md`/`compare.json` (Markdown+JSON). Property-тестов (Fuzz/Property-библиотека) нет — план |
 
-Всего 152 теста (xUnit 2.9.3, анализаторы xUnit включены как ошибки сборки); проходят в Debug и Release. Тесты `CandidateGeneratorTests` фиксируют порядок и уникальность кандидатов, якоря при допуске нависания, контракт переиспользуемого выходного списка и подключение пользовательского генератора к Greedy-оптимизатору. `PalletSearchStateTests` проверяет независимое клонирование индексов и метрик состояния палеты. `BeamSearchOptimizerTests` фиксируют совпадение с Greedy при ширине 1, детерминизм и валидность раскладок, отсутствие регрессии по числу размещённых товаров, инъекцию генератора, отмену, проверку ширины луча и стратегию по умолчанию (Beam Search ширины 4). `LayerBasedOptimizerTests` проверяют укладку однородных товаров слоями, открытие нового слоя более высоким товаром, детерминизм и валидность, причины неразмещения и отмену. `NoStackOnTaggedRuleTests` проверяют запрет всего сверху на `food`, допустимость бокового/реберного касания, теги типа и экземпляра, настраиваемый тег, игнорирование собственного бокса, нарушение в валидаторе и блокировку штабелирования движком. `NoStackOnSameTagRuleTests` проверяют запрет `water` на `water`, разрешение других товаров на `water`, боковое касание, `ExtraTags`, настраиваемый тег, валидатор и движок. `UprightTaggedOrientationRuleTests` проверяют разрешённые `WDH`/`DWH` и запрет `WHD`/`HWD`/`DHW`/`HDW` для `fragile`, `ExtraTags`, настраиваемый тег, валидатор и движок (с контрастным RuleSet без правила). `HostContractTests` дополнительно проверяют разбор `--optimizer`, метаданные выбранной стратегии в ответе, использование выбранного оптимизатора и правила `food`/`water`/`fragile` через JSON.
+Всего 155 тестов (xUnit 2.9.3, анализаторы xUnit включены как ошибки сборки); проходят в Debug и Release. Тесты `CandidateGeneratorTests` фиксируют порядок и уникальность кандидатов, якоря при допуске нависания, контракт переиспользуемого выходного списка и подключение пользовательского генератора к Greedy-оптимизатору. `PalletSearchStateTests` проверяет независимое клонирование индексов и метрик состояния палеты. `BeamSearchOptimizerTests` фиксируют совпадение с Greedy при ширине 1, детерминизм и валидность раскладок, отсутствие регрессии по числу размещённых товаров, инъекцию генератора, отмену, проверку ширины луча и стратегию по умолчанию (Beam Search ширины 4). `LayerBasedOptimizerTests` проверяют укладку однородных товаров слоями, открытие нового слоя более высоким товаром, детерминизм и валидность, причины неразмещения и отмену. `NoStackOnTaggedRuleTests` проверяют запрет всего сверху на `food`, допустимость бокового/реберного касания, теги типа и экземпляра, настраиваемый тег, игнорирование собственного бокса, нарушение в валидаторе и блокировку штабелирования движком. `NoStackOnSameTagRuleTests` проверяют запрет `water` на `water`, разрешение других товаров на `water`, боковое касание, `ExtraTags`, настраиваемый тег, валидатор и движок. `UprightTaggedOrientationRuleTests` проверяют разрешённые `WDH`/`DWH` и запрет `WHD`/`HWD`/`DHW`/`HDW` для `fragile`, `ExtraTags`, настраиваемый тег, валидатор и движок (с контрастным RuleSet без правила). `HostContractTests` дополнительно проверяют разбор `--optimizer` и `--layout`, метаданные выбранной стратегии в ответе, использование выбранного оптимизатора, правила `food`/`water`/`fragile` через JSON и `EvaluateLayoutToJson` (валидная ручная раскладка и отклонение хода с нарушением).
 В их числе `Host/HostContractTests` — контракт JSON sidecar (решение, пометки, неразмещённые, ошибки
 протокола, `InvalidInput`, форматы `Ratio`, несколько палет, пустое множество ориентаций, round-trip
 `SerializeRequest` → `BuildRequest`). Тестовые данные — код (фабрики в `TestHelpers`); наборы данных
@@ -605,9 +613,11 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
 
 - **`src/Compacty.Palletization.Host`** — консольное .NET-приложение `net11.0`, единственная зависимость
   — ядро `Compacty.Palletization`. Режимы: файловый `Host <request.json> <response.json> [--pretty]
-  [--optimizer <spec>]` (основной для Godot) и `--stdio`. `--optimizer` (`HostCli` +
-  `HostContract.TryCreateOptimizer`) принимает `beam[:N]` (по умолчанию `beam:4`),
-  `greedy`/`greedy-extreme-points`, `layer`/`layer-based`; неверная спецификация — код выхода `2`.
+  [--optimizer <spec>]` (основной для Godot), `--layout <layout.json>` (проверка/оценка ручной
+  раскладки через `HostContract.EvaluateLayoutToJson` и `PalletizationEngine.EvaluateLayout`) и
+  `--stdio`. `--optimizer` (`HostCli` + `HostContract.TryCreateOptimizer`) принимает `beam[:N]`
+  (по умолчанию `beam:4`), `greedy`/`greedy-extreme-points`, `layer`/`layer-based`; неверная
+  спецификация — код выхода `2`.
   Коды выхода: `0` — успех (ответ всегда JSON, включая ошибки протокола), `1` — ошибка ввода-вывода,
   `2` — неверная командная строка.
 - **Контракт JSON** (camelCase, `UnsafeRelaxedJsonEscaping`). Запрос: `pallets?`, `itemTypes?`, `items?`,
@@ -615,6 +625,9 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   или десятичное `"0.8"`; ориентации — имена enum (регистронезависимо, числовые запрещены); пустой
   `allowedOrientations` — ошибка протокола. Ответ: `{ ok, error:{code,message}|null, status, optimizer:
   {id, beamWidth}|null, finalLayout, evaluation, unplaced, inputErrors, diagnostics, pickingPlan }`.
+  При `--layout` вход — `{ placements:[{itemId,palletId,orientation,origin:{x,y,z}}], unplaced:[itemId] }`;
+  ответ тот же, `optimizer = null`, `diagnostics = null`, а нарушения хода/раскладки перечислены в
+  `evaluation.violations`.
 - **Семантика ошибок.** Ошибки протокола (не JSON / неверная форма / доменные исключения конструкторов)
   → `ok=false`, `error.code` ∈ `InvalidJson`/`InvalidRequest`/`InternalError`. Ошибки входа движка →
   `ok=true`, `status="InvalidInput"`, `inputErrors` (канонические коды `InputErrorCodes`), остальные поля
@@ -623,15 +636,18 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
 - **Визуализация.** Хост кладёт в `finalLayout.pallets[].placements[]` размер после применения ориентации
   (`OrientationGeometry.Apply`) и `typeId` для раскраски; GDScript лишь читает JSON и рисует коробки.
 - **Клиент и демо** — `samples/GodotDemo/`: `scripts/palletization_client.gd` пишет запрос во временный
-  файл, запускает `OS.create_process` (с `--optimizer`, если задана стратегия), опрашивает в `_process`
-  с таймаутом и отменой (`OS.kill`); файлы удаляются. `scripts/main.gd` строит 3D-сцену из кода,
+  файл, запускает `OS.create_process` (с `--optimizer` для авторасчёта или с `--layout` для ручной
+  проверки хода), опрашивает в `_process` с таймаутом и отменой (`OS.kill`); файлы удаляются.
+  `scripts/main.gd` строит 3D-сцену из кода,
   центрирует палеты, маппит движок→Godot (`X→X`, `Z(вверх)→Y`, `Y→Z`), рисует коробки по `typeId` и
   печатает отчёт. В панели — `OptionButton «Набор»` (`sample_request.json`, `homogeneous.json`,
-  `restricted.json`) и `OptionButton «Стратегия»` (`Beam Search (4)`, `Beam Search (8)`,
-  `Greedy + EP`, `Layer-Based`): смена значения запускает пересчёт, в отчёте выводятся «Набор» и
-  «Стратегия» (последняя — из `optimizer.id`/`optimizer.beamWidth` ответа). Пресеты — урезанные копии
+  `restricted.json`, `water.json`, `food.json`, `fragile.json`) и `OptionButton «Стратегия»`
+  (`Beam Search (4)`, `Beam Search (8)`, `Greedy + EP`, `Layer-Based`): смена значения запускает
+  пересчёт, в отчёте выводятся «Набор» и «Стратегия» (последняя — из
+  `optimizer.id`/`optimizer.beamWidth` ответа). Пресеты `homogeneous`/`restricted` — урезанные копии
   бенчмарк-профилей `homogeneous-200` (48 товаров) и `restricted-100` (90 товаров); на них разница
-  стратегий видна в статусе и числе размещённых товаров. Для `PickingPlan` в панели есть выбор чанка и
+  стратегий видна в статусе и числе размещённых товаров. Пресеты `water`/`food`/`fragile` проверяют
+  правила Phase 5. Для `PickingPlan` в панели есть выбор чанка и
   кнопки `◀`/`▶` перехода по шагам (на границе чанка переход продолжается в соседнем чанке), кнопка
   `▶ Авто`/`⏸ Пауза` с темпом `1×`/`2×`/`4×` (таймер в `_process`; на последнем шаге и при ручном
   вмешательстве/смене набора или стратегии автопрокрутка останавливается): основной меш текущего товара
@@ -643,8 +659,16 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   `HFlowContainer` и переносятся, пересчёт по `Viewport.size_changed`. Кнопки «Открыть JSON…» и
   «Сохранить ответ…» используют `FileDialog` (`ACCESS_FILESYSTEM`): выбранный запрос добавляется в
   список наборов как «Свой файл: …», а сохранение пишет `last_response_text` клиента — исходный сырой
-  JSON хоста без повторной сериализации Godot. Headless-проверка: `COMPACTY_AUTOTEST=1` → печать статуса
-  и `get_tree().quit(0/1)` (по умолчанию проверяется пресет `sample_request.json` и стратегия `beam:4`).
+  JSON хоста без повторной сериализации Godot. **Ручная укладка:** кнопка «▶ Играть вручную» разбирает
+  исходный JSON запроса в GDScript (паллеты, типы, товары, допустимые ориентации), показывает ход,
+  товар, паллету, выбор ориентации и X/Y/Z (шаг 10 мм), «Поставить»/«Пропустить» и настраиваемый
+  «Лимит пропуска, %» (по умолчанию 20% суммарного объёма). Ход отправляется хосту `--layout`;
+  нарушения из `evaluation.violations` отклоняют ход, успешный ход добавляет размещение. После
+  обработки всех товаров финальная раскладка оценивается хостом, очки считаются в GDScript
+  (`100×placed + 25×placed при воротах + 500 за Solved − штраф за время`), рекорд на набор хранится в
+  `user://compacty_game_records.json` (ADR-020). Headless-проверка: `COMPACTY_AUTOTEST=1` → печать
+  статуса и `get_tree().quit(0/1)` (по умолчанию проверяется пресет `sample_request.json` и стратегия
+  `beam:4`).
 
 ## 16. Структура проекта (фактическая)
 
@@ -673,7 +697,8 @@ src/Compacty.Palletization.Host/          # sidecar-хост (Exe, net11.0): JSO
   HostRequestParsing.cs / HostParsing.cs  # DTO → Domain, парсинг Ratio/ориентаций, пути ошибок
   HostMapping.cs   # PalletizationResult → JSON-ответ (раскладка, оценка, план, диагностика, optimizer)
   HostSerialization.cs # PalletizationRequest → JSON (round-trip с BuildRequest)
-  HostOptimizer.cs, HostCli.cs            # разбор --optimizer (beam[:N]/greedy/layer) и аргументов CLI
+  HostOptimizer.cs, HostCli.cs            # разбор --optimizer (beam[:N]/greedy/layer), --layout и аргументов CLI
+  HostManualLayout.cs                     # EvaluateLayoutToJson: проверка/оценка ручной раскладки
   HostProtocolException.cs, Program.cs    # ошибки протокола; main (file/--stdio, коды выхода)
 samples/GodotDemo/                        # демо на GDScript (GL Compatibility)
   project.godot, main.tscn, README.md
