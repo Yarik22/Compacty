@@ -154,13 +154,31 @@ sidecar-хост `Compacty.Palletization.Host`. Автоматического �
   600×400×180), `good-mood` (Good Mood Czekolada mleczna 80 г, 400×300×140), `good-mood-bubbly`
   (Good Mood Bubbly Maaaxi 150 г, 400×300×140), `good-mood-wafel` (Good Mood Wafel Double Cacao
   48 г, 400×300×140), `szamamm-pierogi` (Szamamm Pierogi z mięsem 320 г, 400×300×180).
-- **Сезонные наборы** — по 16 паков 8 типов: `seasonal_winter.json` (в т.ч. Szamamm Świąteczne
-  pierogi z kapustą i grzybami 320 г), `seasonal_spring.json`, `seasonal_summer.json` (в т.ч. Good
-  Mood Smoothie 250 мл), `seasonal_autumn.json`.
+- **Сезонные наборы** — по 16 паков 8 типов: **4 уникальных сезонных типа + 4 базовых** (всего 16
+  уникальных сезонных SKU, по 4 на сезон, без повторов между сезонами):
+  - `seasonal_winter.json` — Szamamm Świąteczne pierogi z kapustą i grzybami 320 г (`szamamm-pierogi-swiateczne`,
+    400×300×180), Szamamm Zupa grzybowa z makaronem 380 г (`szamamm-zupa-grzybowa`, 400×300×180),
+    Szamamm Świąteczne pancakes piernikowe 180 г (`szamamm-piernikowe-pancakes`, 400×300×140),
+    Good Mood Winter Spice Cookie 90 г (`good-mood-winter-cookie`, 400×300×140); базовые якоря:
+    `zabka-tray`, `szamamm`, `foodini`, `tomcio-cezar`.
+  - `seasonal_spring.json` — Tomcio Paluch Kanapka Trójkąt Wielkanocna (`tomcio-wielkanocna`,
+    400×300×140), Szamamm Żurek 380 г (`szamamm-zurek`, 400×300×180), Szamamm Mini pancakes a'la babka
+    cytrynowa (`szamamm-mini-pancakes-cytrynowe`, 400×300×140), Szamamm Grilowany filet z kurczaka
+    High Protein 400 г (`szamamm-high-protein`, 600×400×250); базовые якоря: `zabka-tray`,
+    `dobra-karma`, `foodini`, `wycisk`.
+  - `seasonal_summer.json` — Good Mood Smoothie 250 мл (`good-mood-smoothie`, 600×400×175), Good Mood
+    Lody Plombir 150 мл (`good-mood-lody-plombir`, 400×300×180), Good Mood Kulki Ryżowe 100 г
+    (`good-mood-kulki-ryzowe`, 400×300×140), Good Mood Deser 100 г (`good-mood-deser`, 400×300×250);
+    базовые якоря: `zabka-tray`, `wycisk`, `foodini-750`, `dobra-karma`.
+  - `seasonal_autumn.json` — Szamamm Makaron Korean Chicken 410 г (`szamamm-korean-chicken`,
+    600×400×250), Szamamm Zupa w stylu hiszpańskim z chorizo 450 г (`szamamm-zupa-hiszpanska`,
+    400×300×180), Szamamm Pancakes Marcińskie 180 г (`szamamm-pancakes-marcinskie`, 400×300×140),
+    Foodini Odporność 250 мл (`foodini-odpornosc`, 600×400×175); базовые якоря: `zabka-tray`,
+    `szamamm`, `dobra-karma`, `tomcio-bagietka`.
 
 В `itemTypes` есть справочное поле `weightGrams` (вес нетто пака); оно показывается в HUD и не
-используется в проверках/правилах. Обоснование, источники, состав сезонов и расчёт содержимого — в
-[`docs/PACK_SIZES.md`](../../docs/PACK_SIZES.md). У всех типов снято ограничение
+используется в проверках/правилах. Обоснование, источники, состав сезонов, уникальные SKU и расчёт
+содержимого — в [`docs/PACK_SIZES.md`](../../docs/PACK_SIZES.md). У всех типов снято ограничение
 `allowedOrientations` (все 6 ориентаций доступны), чтобы `Q/E` и `Shift+Q/E` вращали каждый предмет.
 Ограничения ориентаций по-прежнему поддерживаются парсером и хостом: для такого запроса демо выберет
 другую разрешённую ось, если выбранная запрещена или не меняет габариты. Примеры JSON-запросов в
