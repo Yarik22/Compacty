@@ -19,7 +19,6 @@ const DIFF_POSITION_TOLERANCE_MM := 20
 const DEFAULT_REQUEST_PATH := "res://data/sample_request.json"
 const DEMO_RECORD_KEY := "demo"
 const AUTO_COMPARE_SPEC := "beam:4"
-const AUTO_COMPARE_LABEL := "Beam Search (4)"
 const GHOST_MOVE_SPEED := 18.0
 const GHOST_ROTATE_SPEED := 18.0
 
@@ -38,6 +37,7 @@ var _root_3d: Node3D
 var _hud_panel: PanelContainer
 var _legend_panel: PanelContainer
 var _finish_panel: PanelContainer
+var _restart_confirm_layer: Control
 var _restart_confirm_panel: PanelContainer
 var _restart_confirm_title_label: Label
 var _restart_confirm_text_label: Label
@@ -48,20 +48,10 @@ var _time_label: Label
 var _placed_label: Label
 var _record_label: Label
 var _message_label: Label
-var _finish_title_label: Label
-var _finish_compact_label: Label
 var _finish_score_label: Label
-var _finish_result_label: Label
-var _finish_details_label: Label
-var _finish_record_label: Label
-var _finish_auto_label: Label
-var _finish_diff_label: Label
 var _layout_toggle_button: Button
 var _diff_toggle_button: CheckButton
-var _finish_collapse_button: Button
 var _play_again_button: Button
-var _finish_collapsed := false
-var _finish_collapsed_auto := false
 var _game_manual_layout_response: Dictionary = {}
 var _game_auto_layout_response: Dictionary = {}
 var _showing_auto_layout := false
@@ -120,7 +110,6 @@ var _game_final_elapsed_ms := 0
 var _game_last_timer_tenth := -1
 var _game_pending_candidate: Dictionary = {}
 var _game_finish_score := 0
-var _game_compare_started_ms := 0
 var _autotest := false
 
 func _build_scene() -> void:
@@ -1190,53 +1179,20 @@ func _build_finish_card(canvas: CanvasLayer) -> void:
 	_finish_panel.visible = false
 	canvas.add_child(_finish_panel)
 	var finish_margin := MarginContainer.new()
-	finish_margin.add_theme_constant_override("margin_left", 20)
-	finish_margin.add_theme_constant_override("margin_right", 20)
-	finish_margin.add_theme_constant_override("margin_top", 18)
-	finish_margin.add_theme_constant_override("margin_bottom", 18)
+	finish_margin.add_theme_constant_override("margin_left", 18)
+	finish_margin.add_theme_constant_override("margin_right", 18)
+	finish_margin.add_theme_constant_override("margin_top", 12)
+	finish_margin.add_theme_constant_override("margin_bottom", 12)
 	_finish_panel.add_child(finish_margin)
 	var finish_vbox := VBoxContainer.new()
 	finish_vbox.add_theme_constant_override("separation", 8)
 	finish_margin.add_child(finish_vbox)
 
-	_finish_compact_label = Label.new()
-	_finish_compact_label.add_theme_font_size_override("font_size", 18)
-	_finish_compact_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_finish_compact_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_finish_compact_label.visible = false
-	finish_vbox.add_child(_finish_compact_label)
-	_finish_title_label = Label.new()
-	_finish_title_label.add_theme_font_size_override("font_size", 22)
-	_finish_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_finish_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	finish_vbox.add_child(_finish_title_label)
 	_finish_score_label = Label.new()
-	_finish_score_label.add_theme_font_size_override("font_size", 28)
+	_finish_score_label.add_theme_font_size_override("font_size", 24)
 	_finish_score_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_finish_score_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	finish_vbox.add_child(_finish_score_label)
-	_finish_result_label = Label.new()
-	_finish_result_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_finish_result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	finish_vbox.add_child(_finish_result_label)
-	_finish_details_label = Label.new()
-	_finish_details_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_finish_details_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	finish_vbox.add_child(_finish_details_label)
-	_finish_record_label = Label.new()
-	_finish_record_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_finish_record_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	finish_vbox.add_child(_finish_record_label)
-	_finish_auto_label = Label.new()
-	_finish_auto_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_finish_auto_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	finish_vbox.add_child(_finish_auto_label)
-	_finish_diff_label = Label.new()
-	_finish_diff_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_finish_diff_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_finish_diff_label.add_theme_font_size_override("font_size", 14)
-	_finish_diff_label.visible = false
-	finish_vbox.add_child(_finish_diff_label)
 
 	var finish_buttons := HFlowContainer.new()
 	finish_buttons.alignment = FlowContainer.ALIGNMENT_CENTER
@@ -1251,24 +1207,29 @@ func _build_finish_card(canvas: CanvasLayer) -> void:
 	finish_buttons.add_child(_diff_toggle_button)
 	_layout_toggle_button = Button.new()
 	_layout_toggle_button.text = "Показать авторасчёт"
-	_layout_toggle_button.tooltip_text = "Переключить 3D-сцену между ручной и автоматической раскладкой"
+	_layout_toggle_button.tooltip_text = "Сменить раскладку: ручная ↔ авторасчёт"
 	_layout_toggle_button.visible = false
 	_layout_toggle_button.pressed.connect(_on_layout_toggle_pressed)
 	finish_buttons.add_child(_layout_toggle_button)
-	_finish_collapse_button = Button.new()
-	_finish_collapse_button.text = "Свернуть"
-	_finish_collapse_button.tooltip_text = "Свернуть карточку, чтобы увидеть раскладку"
-	_finish_collapse_button.pressed.connect(_on_finish_collapse_pressed)
-	finish_buttons.add_child(_finish_collapse_button)
 	_play_again_button = Button.new()
-	_play_again_button.text = "▶ Играть снова"
+	_play_again_button.text = "Начать заново"
 	_play_again_button.pressed.connect(_on_play_again_pressed)
 	finish_buttons.add_child(_play_again_button)
 
 func _build_restart_confirm(canvas: CanvasLayer) -> void:
+	_restart_confirm_layer = Control.new()
+	_restart_confirm_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_restart_confirm_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	_restart_confirm_layer.visible = false
+	canvas.add_child(_restart_confirm_layer)
+	var center := CenterContainer.new()
+	center.set_anchors_preset(Control.PRESET_FULL_RECT)
+	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_restart_confirm_layer.add_child(center)
 	_restart_confirm_panel = PanelContainer.new()
-	_restart_confirm_panel.visible = false
-	canvas.add_child(_restart_confirm_panel)
+	_restart_confirm_panel.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	_restart_confirm_panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	center.add_child(_restart_confirm_panel)
 	var margin := MarginContainer.new()
 	margin.add_theme_constant_override("margin_left", 20)
 	margin.add_theme_constant_override("margin_right", 20)
@@ -1327,33 +1288,20 @@ func _layout_ui() -> void:
 	if _finish_panel != null:
 		var finish_width: float = minf(available_width, 540.0)
 		_finish_panel.custom_minimum_size = Vector2(finish_width, 0)
-		var finish_content_width: float = maxf(1.0, finish_width - 48.0)
-		_finish_compact_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
-		_finish_title_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
+		var finish_content_width: float = maxf(1.0, finish_width - 36.0)
 		_finish_score_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
-		_finish_result_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
-		_finish_details_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
-		_finish_record_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
-		_finish_auto_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
-		_finish_diff_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
 		_finish_panel.reset_size()
 		var finish_size: Vector2 = _finish_panel.get_combined_minimum_size()
 		_finish_panel.size = finish_size
-		var finish_y: float = margin if _finish_collapsed else maxf(margin, (viewport_size.y - finish_size.y) / 2.0)
 		_finish_panel.position = Vector2(
 			maxf(margin, (viewport_size.x - finish_size.x) / 2.0),
-			finish_y)
+			margin)
 	if _restart_confirm_panel != null:
-		var confirm_width: float = minf(available_width, 420.0)
+		var confirm_width: float = minf(available_width, 360.0)
 		_restart_confirm_panel.custom_minimum_size = Vector2(confirm_width, 0)
 		var confirm_content_width: float = maxf(1.0, confirm_width - 40.0)
 		_restart_confirm_title_label.custom_minimum_size = Vector2(confirm_content_width, 0.0)
 		_restart_confirm_text_label.custom_minimum_size = Vector2(confirm_content_width, 0.0)
-		var confirm_size: Vector2 = _restart_confirm_panel.get_combined_minimum_size()
-		_restart_confirm_panel.size = confirm_size
-		_restart_confirm_panel.position = Vector2(
-			maxf(margin, (viewport_size.x - confirm_size.x) / 2.0),
-			maxf(margin, (viewport_size.y - confirm_size.y) / 2.0))
 
 func _set_hud_visible(is_visible: bool) -> void:
 	if _hud_panel != null:
@@ -1361,51 +1309,9 @@ func _set_hud_visible(is_visible: bool) -> void:
 	if _legend_panel != null:
 		_legend_panel.visible = is_visible
 
-func _apply_finish_card_mode() -> void:
-	if _finish_panel == null:
-		return
-	var expanded := not _finish_collapsed
-	_finish_title_label.visible = expanded
-	_finish_score_label.visible = expanded and _finish_score_label.text != ""
-	_finish_result_label.visible = expanded and _finish_result_label.text != ""
-	_finish_details_label.visible = expanded and _finish_details_label.text != ""
-	_finish_record_label.visible = expanded and _finish_record_label.text != ""
-	_finish_auto_label.visible = expanded and _finish_auto_label.text != ""
-	_finish_diff_label.visible = expanded and _finish_diff_label.text != ""
-	_finish_compact_label.visible = _finish_collapsed
-	if _finish_collapse_button != null:
-		_finish_collapse_button.text = "Развернуть" if _finish_collapsed else "Свернуть"
-		_finish_collapse_button.tooltip_text = "Показать подробности финиша" if _finish_collapsed else "Свернуть карточку, чтобы увидеть раскладку"
-
-func _set_finish_collapsed(collapsed: bool) -> void:
-	_finish_collapsed = collapsed
-	_apply_finish_card_mode()
-	if _finish_panel != null and _finish_panel.visible:
-		_layout_ui()
-
-func _on_finish_collapse_pressed() -> void:
-	if _finish_panel == null or not _finish_panel.visible:
-		return
-	_finish_collapsed_auto = false
-	_set_finish_collapsed(not _finish_collapsed)
-
-func _show_finish_card(
-	title_text: String,
-	score_text: String,
-	result_text: String,
-	details_text: String,
-	record_text: String,
-	auto_text: String,
-	buttons_enabled: bool) -> void:
+func _show_finish_card(score_text: String, buttons_enabled: bool) -> void:
 	_finish_panel.visible = true
-	_finish_title_label.text = title_text
 	_finish_score_label.text = score_text
-	_finish_result_label.text = result_text
-	_finish_details_label.text = details_text
-	_finish_record_label.text = record_text
-	_finish_auto_label.text = auto_text
-	_finish_compact_label.text = title_text if score_text == "" else "%s · %s" % [title_text, score_text]
-	_apply_finish_card_mode()
 	_set_finish_buttons_enabled(buttons_enabled)
 	_layout_ui()
 
@@ -1431,36 +1337,12 @@ func _refresh_layout_toggle() -> void:
 func _has_layout_diff() -> bool:
 	return not _game_manual_layout_response.is_empty() and _has_auto_layout()
 
-func _plural_items(count: int) -> String:
-	var last_two := count % 100
-	if last_two >= 11 and last_two <= 14:
-		return "товаров"
-	var last := count % 10
-	if last == 1:
-		return "товар"
-	if last >= 2 and last <= 4:
-		return "товара"
-	return "товаров"
-
 func _refresh_diff_controls() -> void:
 	var has_diff := _has_layout_diff()
 	if _diff_toggle_button != null:
 		_diff_toggle_button.visible = has_diff
 		_diff_toggle_button.disabled = not has_diff or _game_waiting
 		_diff_toggle_button.set_pressed_no_signal(_diff_highlight_enabled)
-	if _finish_diff_label != null:
-		var current_diff_ids := _current_layout_diff_ids()
-		if not has_diff:
-			_finish_diff_label.text = ""
-		elif current_diff_ids.is_empty():
-			_finish_diff_label.text = "Отличия: раскладки совпадают (сдвиг до %d мм не считается отличием)." % DIFF_POSITION_TOLERANCE_MM
-		else:
-			_finish_diff_label.text = "Отличия: подсвечено %d %s розовым — сдвиг больше %d мм, другая ориентация или товар только в одной раскладке." % [
-				current_diff_ids.size(),
-				_plural_items(current_diff_ids.size()),
-				DIFF_POSITION_TOLERANCE_MM,
-			]
-	_apply_finish_card_mode()
 
 func _clear_layout_diff_ids() -> void:
 	_layout_diff_manual_ids = {}
@@ -1667,24 +1549,14 @@ func _on_layout_toggle_pressed() -> void:
 	if _game_manual_layout_response.is_empty() or not _has_auto_layout():
 		return
 	_showing_auto_layout = not _showing_auto_layout
-	if _showing_auto_layout:
-		_render_finish_layout()
-		if not _finish_collapsed:
-			_finish_collapsed_auto = true
-			_set_finish_collapsed(true)
-	else:
-		_render_finish_layout()
-		if _finish_collapsed and _finish_collapsed_auto:
-			_finish_collapsed_auto = false
-			_set_finish_collapsed(false)
+	_render_finish_layout()
 	_refresh_layout_toggle()
 	_refresh_diff_controls()
 	_layout_ui()
 
 func _show_message(text: String) -> void:
 	if _finish_panel != null and _finish_panel.visible:
-		_finish_auto_label.text = text
-		_apply_finish_card_mode()
+		_finish_score_label.text = text
 		_layout_ui()
 		return
 	_game_message = text
@@ -1715,16 +1587,14 @@ func _start_game_from_text(request_text: String, record_key: String) -> bool:
 	_clear_layout_diff_ids()
 	_diff_render_ids = {}
 	_diff_highlight_enabled = true
-	_finish_collapsed = false
-	_finish_collapsed_auto = false
 	_game_finish_score = 0
 	_pending_action = ""
 	_click_candidate = false
 	_dragging = false
 	_rmb_down = false
 	_restart_confirm_open = false
-	if _restart_confirm_panel != null:
-		_restart_confirm_panel.visible = false
+	if _restart_confirm_layer != null:
+		_restart_confirm_layer.visible = false
 	_clear_removal_highlight()
 	_hide_game_ghost()
 	_clear_layout()
@@ -2526,7 +2396,7 @@ func _handle_finish_failure(message: String) -> void:
 	_diff_render_ids = {}
 	_refresh_layout_toggle()
 	_refresh_diff_controls()
-	_show_finish_card("Ошибка подсчёта", "", message, "", "", "", true)
+	_show_finish_card("Ошибка подсчёта", true)
 	if _autotest:
 		_autotest_fail(message)
 
@@ -2589,14 +2459,17 @@ func _finish_game() -> void:
 	_game_manual_layout_response = {}
 	_game_auto_layout_response = {}
 	_showing_auto_layout = false
+	_clear_layout_diff_ids()
+	_diff_render_ids = {}
 	_refresh_layout_toggle()
+	_refresh_diff_controls()
 	_click_candidate = false
 	_dragging = false
 	_rmb_down = false
 	_set_removal_highlight("")
 	_set_game_move_enabled(false)
 	_set_hud_visible(false)
-	_show_finish_card("Подсчёт результата…", "", "", "", "", "", false)
+	_show_finish_card("Подсчёт…", false)
 	var layout_json := _game_layout_json(_game_placements)
 	_send_game_evaluation(layout_json, "game_finish")
 
@@ -2614,7 +2487,7 @@ func _handle_game_finish_response(response: Dictionary) -> void:
 		_diff_render_ids = {}
 		_refresh_layout_toggle()
 		_refresh_diff_controls()
-		_show_finish_card("Ошибка подсчёта", "", msg, "", "", "", true)
+		_show_finish_card("Ошибка подсчёта", true)
 		if _autotest:
 			_autotest_fail(msg)
 		return
@@ -2630,29 +2503,10 @@ func _handle_game_finish_response(response: Dictionary) -> void:
 	var eval_raw = response.get("evaluation", null)
 	var eval: Dictionary = eval_raw if typeof(eval_raw) == TYPE_DICTIONARY else {}
 	var score := _compute_game_score(eval, _game_final_elapsed_ms)
-	var is_new_record := _save_game_record(_game_record_key, score, eval, _game_final_elapsed_ms)
+	_save_game_record(_game_record_key, score, eval, _game_final_elapsed_ms)
 	_game_finish_score = score
 	_game_active = false
-	var score_text := "Очки: %d" % score
-	var status := str(eval.get("status", ""))
-	var victory := "Победа: да (Solved)" if status == "Solved" else "Победа: нет (%s)" % status
-	var gates_text := "пройдены" if eval.get("withinToleranceGates", false) == true else "не пройдены"
-	var details := "Время: %.2f с · размещено: %d / %d · ворота: %s" % [
-		float(_game_final_elapsed_ms) / 1000.0,
-		int(eval.get("placedCount", 0)),
-		int(eval.get("totalItemCount", 0)),
-		gates_text,
-	]
-	var record_suffix := " — новый рекорд!" if is_new_record else ""
-	var record_text := "Рекорд: %s%s" % [_record_text_for(_game_record_key), record_suffix]
-	_show_finish_card(
-		"Игра завершена",
-		score_text,
-		victory,
-		details,
-		record_text,
-		"Авторасчёт: считаю…",
-		false)
+	_show_finish_card("Очки: %d" % score, false)
 	_launch_game_auto_compare()
 
 func _launch_game_auto_compare() -> void:
@@ -2663,12 +2517,10 @@ func _launch_game_auto_compare() -> void:
 		_clear_layout_diff_ids()
 		_refresh_layout_toggle()
 		_refresh_diff_controls()
-		_finish_auto_label.text = "Авторасчёт: недоступен (хост не найден)"
 		_set_finish_buttons_enabled(true)
 		_layout_ui()
 		return
 	_pending_action = "game_compare"
-	_game_compare_started_ms = Time.get_ticks_msec()
 	var ok: bool = _client.solve(_game_request_text, host_path, 15.0, AUTO_COMPARE_SPEC)
 	if not ok and _pending_action == "game_compare":
 		_pending_action = ""
@@ -2677,23 +2529,18 @@ func _launch_game_auto_compare() -> void:
 		_clear_layout_diff_ids()
 		_refresh_layout_toggle()
 		_refresh_diff_controls()
-		_finish_auto_label.text = "Авторасчёт: ошибка запуска"
 		_set_finish_buttons_enabled(true)
 		_layout_ui()
 
 func _handle_game_compare_response(response: Dictionary) -> void:
-	var elapsed_ms := maxi(0, Time.get_ticks_msec() - _game_compare_started_ms)
 	_set_finish_buttons_enabled(true)
 	if response.get("ok", false) != true:
-		var err = response.get("error", {})
-		var msg := str(err.get("message", "Unknown host error")) if typeof(err) == TYPE_DICTIONARY else "Unknown host error"
 		_game_auto_layout_response = {}
 		_showing_auto_layout = false
 		_clear_layout_diff_ids()
 		_diff_render_ids = {}
 		_refresh_layout_toggle()
 		_refresh_diff_controls()
-		_finish_auto_label.text = "Авторасчёт: ошибка — %s" % msg
 		_layout_ui()
 		return
 	_game_auto_layout_response = response
@@ -2702,29 +2549,6 @@ func _handle_game_compare_response(response: Dictionary) -> void:
 	_refresh_layout_toggle()
 	_refresh_diff_controls()
 	_render_finish_layout()
-	var eval_raw = response.get("evaluation", null)
-	var eval: Dictionary = eval_raw if typeof(eval_raw) == TYPE_DICTIONARY else {}
-	var auto_score := _compute_game_score(eval, elapsed_ms)
-	var status := str(eval.get("status", ""))
-	var placed := int(eval.get("placedCount", 0))
-	var total := int(eval.get("totalItemCount", 0))
-	var diff: int = _game_finish_score - auto_score
-	var compare_text := ""
-	if diff > 0:
-		compare_text = "Разница: +%d — ручная укладка лучше авторасчёта" % diff
-	elif diff < 0:
-		compare_text = "Разница: %d — авторасчёт лучше на %d" % [diff, -diff]
-	else:
-		compare_text = "Разница: 0 — ничья с авторасчётом"
-	_finish_auto_label.text = "Авторасчёт [%s]: %d очков · %s · %d/%d\n%s" % [
-		AUTO_COMPARE_LABEL,
-		auto_score,
-		status,
-		placed,
-		total,
-		compare_text,
-	]
-	_apply_finish_card_mode()
 	_layout_ui()
 
 func _update_hud() -> void:
@@ -2822,7 +2646,6 @@ func _on_solve_failed(message: String) -> void:
 		_diff_render_ids = {}
 		_refresh_layout_toggle()
 		_refresh_diff_controls()
-		_finish_auto_label.text = "Авторасчёт: ошибка — %s" % message
 		_set_finish_buttons_enabled(true)
 		_layout_ui()
 
@@ -2845,7 +2668,7 @@ func _on_restart_pressed() -> void:
 		_load_initial_game()
 
 func _open_restart_confirmation() -> void:
-	if _restart_confirm_panel == null or _restart_confirm_open:
+	if _restart_confirm_layer == null or _restart_confirm_open:
 		return
 	if not _game_active or _game_waiting or _game_finished or _client.is_running():
 		return
@@ -2855,15 +2678,15 @@ func _open_restart_confirmation() -> void:
 	_click_candidate = false
 	_dragging = false
 	_hide_game_ghost()
-	_restart_confirm_panel.visible = true
 	_layout_ui()
+	_restart_confirm_layer.visible = true
 
 func _close_restart_confirmation() -> void:
 	if not _restart_confirm_open:
 		return
 	_restart_confirm_open = false
-	if _restart_confirm_panel != null:
-		_restart_confirm_panel.visible = false
+	if _restart_confirm_layer != null:
+		_restart_confirm_layer.visible = false
 	_layout_ui()
 
 func _cancel_restart_confirmation() -> void:
@@ -3006,7 +2829,7 @@ func _is_mouse_over_ui(mouse_pos: Vector2) -> bool:
 		return true
 	if _finish_panel != null and _finish_panel.visible and _finish_panel.get_global_rect().has_point(mouse_pos):
 		return true
-	if _restart_confirm_panel != null and _restart_confirm_panel.visible and _restart_confirm_panel.get_global_rect().has_point(mouse_pos):
+	if _restart_confirm_layer != null and _restart_confirm_layer.visible and _restart_confirm_panel != null and _restart_confirm_panel.get_global_rect().has_point(mouse_pos):
 		return true
 	return false
 
