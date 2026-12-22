@@ -1578,6 +1578,20 @@ func _orientation_axis_target(axis: String) -> String:
 				return "HDW"
 			"HDW":
 				return "DHW"
+	elif axis == "roll":
+		match name:
+			"WDH":
+				return "HDW"
+			"HDW":
+				return "WDH"
+			"DWH":
+				return "HWD"
+			"HWD":
+				return "DWH"
+			"WHD":
+				return "DHW"
+			"DHW":
+				return "WHD"
 	else:
 		match name:
 			"WDH":
@@ -1601,18 +1615,52 @@ func _orientation_index_for(orientation_name: String) -> int:
 			return i
 	return -1
 
+func _orientation_axis_delta(axis: String, direction: int) -> Quaternion:
+	if axis == "yaw":
+		return Quaternion(Vector3.UP, float(direction) * PI / 2.0)
+	if axis == "roll":
+		return Quaternion(Vector3.BACK, float(direction) * PI / 2.0)
+	return Quaternion(Vector3.RIGHT, float(direction) * PI / 2.0)
+
+func _rotation_candidate_axes(primary_axis: String) -> Array:
+	if primary_axis == "yaw":
+		return ["yaw", "tilt", "roll"]
+	return ["tilt", "roll", "yaw"]
+
+func _choose_orientation_rotation(primary_axis: String) -> Dictionary:
+	var current_size := _current_item_oriented_size()
+	var fallback: Dictionary = {}
+	for raw_axis in _rotation_candidate_axes(primary_axis):
+		var axis_name := str(raw_axis)
+		var target_name := _orientation_axis_target(axis_name)
+		if target_name == "":
+			continue
+		var target_index := _orientation_index_for(target_name)
+		if target_index < 0:
+			continue
+		var entry: Dictionary = _game_orientations[target_index]
+		var target_size: Vector3i = entry.get("size", Vector3i.ZERO)
+		var candidate := {
+			"axis": axis_name,
+			"index": target_index,
+			"target": target_name,
+			"changes_size": target_size != current_size,
+		}
+		if bool(candidate["changes_size"]):
+			return candidate
+		if fallback.is_empty():
+			fallback = candidate
+	return fallback
+
 func _rotate_orientation_axis(axis: String, direction: int = 1) -> void:
 	if not _game_active or _game_waiting or _restart_confirm_open or _game_orientations.is_empty() or _current_game_item_id() == "":
 		return
-	var target_index := _orientation_index_for(_orientation_axis_target(axis))
-	if target_index < 0:
+	var choice := _choose_orientation_rotation(axis)
+	if choice.is_empty():
 		return
-	_game_orientation_index = target_index
-	var delta_q: Quaternion
-	if axis == "yaw":
-		delta_q = Quaternion(Vector3.UP, float(direction) * PI / 2.0)
-	else:
-		delta_q = Quaternion(Vector3.RIGHT, float(direction) * PI / 2.0)
+	var chosen_axis := str(choice.get("axis", axis))
+	_game_orientation_index = int(choice.get("index", 0))
+	var delta_q := _orientation_axis_delta(chosen_axis, direction)
 	_ghost_orientation_quat = (delta_q * _ghost_orientation_quat).normalized()
 	_game_message = ""
 	_update_hud()

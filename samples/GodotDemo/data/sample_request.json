@@ -5,7 +5,7 @@
   ],
   "itemTypes": [
     { "id": "standard", "size": { "width": 600, "depth": 400, "height": 500 } },
-    { "id": "upright", "size": { "width": 500, "depth": 300, "height": 400 }, "allowedOrientations": ["WDH", "DWH"] },
+    { "id": "upright", "size": { "width": 500, "depth": 300, "height": 400 } },
     { "id": "padded", "size": { "width": 400, "depth": 300, "height": 300 }, "tags": ["needs-pad"] }
   ],
   "items": [
