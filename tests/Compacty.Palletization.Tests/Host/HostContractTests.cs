@@ -2,6 +2,7 @@ using System.Text.Json;
 using Compacty.Palletization.Api;
 using Compacty.Palletization.Domain;
 using Compacty.Palletization.Host;
+using Compacty.Palletization.Optimization;
 
 namespace Compacty.Palletization.Tests.Host;
 
@@ -258,5 +259,125 @@ public sealed class HostContractTests
         Assert.Equal(Ratio.Create(1, 4), settings.Gates.TopDeviationMax);
         Assert.Equal(50, settings.Gates.TopEpsilonMm);
         Assert.Equal(200_000_000L, settings.Chunk.MaxChunkVolumeMm3);
+    }
+
+    [Theory]
+    [InlineData("beam", "beam-search", 4)]
+    [InlineData("beam:8", "beam-search", 8)]
+    [InlineData("beam-search:2", "beam-search", 2)]
+    [InlineData("greedy", "greedy-extreme-points", null)]
+    [InlineData("layer", "layer-based", null)]
+    public void TryCreateOptimizer_ParsesSupportedSpecs(string spec, string expectedId, int? expectedWidth)
+    {
+        Assert.True(HostContract.TryCreateOptimizer(spec, out var optimizer, out var error));
+        Assert.Equal(string.Empty, error);
+        Assert.NotNull(optimizer);
+        Assert.Equal(expectedId, optimizer!.Id);
+        if (expectedWidth is null)
+        {
+            Assert.Null(optimizer as BeamSearchOptimizer);
+        }
+        else
+        {
+            Assert.Equal(expectedWidth.Value, Assert.IsType<BeamSearchOptimizer>(optimizer).BeamWidth);
+        }
+    }
+
+    [Theory]
+    [InlineData("beam:0")]
+    [InlineData("beam:-1")]
+    [InlineData("beam:x")]
+    [InlineData("greedy:2")]
+    [InlineData("unknown")]
+    public void TryCreateOptimizer_RejectsInvalidSpecs(string spec)
+    {
+        Assert.False(HostContract.TryCreateOptimizer(spec, out var optimizer, out var error));
+        Assert.Null(optimizer);
+        Assert.NotEqual(string.Empty, error);
+    }
+
+    [Fact]
+    public void SolveToJson_ReportsAndUsesSelectedOptimizer()
+    {
+        var pallets = new[]
+        {
+            TestHelpers.Pallet("p1", 120, 100, 120),
+            TestHelpers.Pallet("p2", 100, 100, 100),
+        };
+        var types = new[]
+        {
+            TestHelpers.Type("t1", 40, 30, 25),
+            TestHelpers.Type("t2", 35, 35, 40),
+            TestHelpers.Type("t3", 50, 20, 30),
+            TestHelpers.Type("t4", 25, 25, 25),
+        };
+        var items = Enumerable.Range(0, 18)
+            .Select(i => TestHelpers.Item($"i{i + 1}", types[i % types.Length].Id.Value))
+            .ToArray();
+        var request = TestHelpers.Request(
+            types,
+            items,
+            settings: TestHelpers.DefaultSettings(
+                minSupportRatio: TestHelpers.R(4, 5),
+                supportTolerance: TestHelpers.R(1, 20)),
+            pallets: pallets);
+        var json = HostContract.SerializeRequest(request);
+        var distinctKeys = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (var spec in new[] { "greedy", "beam:2", "beam:4", "layer" })
+        {
+            Assert.True(HostContract.TryCreateOptimizer(spec, out var optimizer, out _));
+            Assert.NotNull(optimizer);
+
+            using var doc = JsonDocument.Parse(HostContract.SolveToJson(json, optimizer: optimizer));
+            var root = doc.RootElement;
+            Assert.True(root.GetProperty("ok").GetBoolean());
+
+            var metadata = root.GetProperty("optimizer");
+            Assert.Equal(optimizer!.Id, metadata.GetProperty("id").GetString());
+            if (optimizer is BeamSearchOptimizer beam)
+            {
+                Assert.Equal(beam.BeamWidth, metadata.GetProperty("beamWidth").GetInt32());
+            }
+            else
+            {
+                Assert.Equal(JsonValueKind.Null, metadata.GetProperty("beamWidth").ValueKind);
+            }
+
+            var expected = new PalletizationEngine(optimizer).Solve(HostContract.BuildRequest(json));
+            var tieBreakKey = root.GetProperty("evaluation").GetProperty("tieBreakKey").GetString();
+            Assert.Equal(expected.Evaluation!.TieBreakKey, tieBreakKey);
+            distinctKeys.Add(tieBreakKey!);
+        }
+
+        Assert.True(distinctKeys.Count > 1, "Selected optimizers should produce different layouts for this request.");
+    }
+
+    [Fact]
+    public void HostCli_ParsesOptimizerAndPositionals()
+    {
+        Assert.True(HostCli.TryParse(
+            new[] { "request.json", "response.json", "--pretty", "--optimizer", "beam:8" },
+            out var options,
+            out var error));
+        Assert.Equal(string.Empty, error);
+        Assert.True(options.Pretty);
+        Assert.False(options.Stdio);
+        Assert.Equal("beam:8", options.OptimizerSpec);
+        Assert.Equal(new[] { "request.json", "response.json" }, options.Positionals);
+
+        Assert.True(HostCli.TryParse(new[] { "--stdio", "--optimizer=layer" }, out var stdio, out _));
+        Assert.True(stdio.Stdio);
+        Assert.Equal("layer", stdio.OptimizerSpec);
+        Assert.Empty(stdio.Positionals);
+    }
+
+    [Theory]
+    [InlineData("--optimizer")]
+    [InlineData("--bogus")]
+    public void HostCli_RejectsMalformedOptions(string arg)
+    {
+        Assert.False(HostCli.TryParse(new[] { arg }, out _, out var error));
+        Assert.NotEqual(string.Empty, error);
     }
 }

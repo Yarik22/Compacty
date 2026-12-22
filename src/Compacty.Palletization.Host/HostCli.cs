@@ -1,0 +1,63 @@
+namespace Compacty.Palletization.Host;
+
+/// <summary>Parsed command-line options of the sidecar host.</summary>
+public sealed record HostCliOptions(
+    bool Pretty,
+    bool Stdio,
+    string? OptimizerSpec,
+    IReadOnlyList<string> Positionals);
+
+public static class HostCli
+{
+    public static bool TryParse(string[] args, out HostCliOptions options, out string error)
+    {
+        ArgumentNullException.ThrowIfNull(args);
+
+        var pretty = false;
+        var stdio = false;
+        string? optimizerSpec = null;
+        var positionals = new List<string>();
+
+        for (var i = 0; i < args.Length; i++)
+        {
+            var arg = args[i];
+            if (string.Equals(arg, "--pretty", StringComparison.OrdinalIgnoreCase))
+            {
+                pretty = true;
+            }
+            else if (string.Equals(arg, "--stdio", StringComparison.OrdinalIgnoreCase))
+            {
+                stdio = true;
+            }
+            else if (string.Equals(arg, "--optimizer", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= args.Length)
+                {
+                    options = null!;
+                    error = "Missing value for --optimizer.";
+                    return false;
+                }
+
+                optimizerSpec = args[++i];
+            }
+            else if (arg.StartsWith("--optimizer=", StringComparison.OrdinalIgnoreCase))
+            {
+                optimizerSpec = arg["--optimizer=".Length..];
+            }
+            else if (arg.StartsWith("--", StringComparison.Ordinal))
+            {
+                options = null!;
+                error = $"Unknown option '{arg}'.";
+                return false;
+            }
+            else
+            {
+                positionals.Add(arg);
+            }
+        }
+
+        options = new HostCliOptions(pretty, stdio, optimizerSpec, positionals.AsReadOnly());
+        error = string.Empty;
+        return true;
+    }
+}

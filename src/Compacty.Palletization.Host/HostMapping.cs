@@ -11,13 +11,17 @@ namespace Compacty.Palletization.Host;
 
 public static partial class HostContract
 {
-    private static object MapResult(PalletizationResult result, Dictionary<string, (string TypeId, Size3 Size)> lookup)
+    private static object MapResult(
+        PalletizationResult result,
+        Dictionary<string, (string TypeId, Size3 Size)> lookup,
+        IPlacementOptimizer optimizer)
     {
         return new
         {
             ok = true,
             error = (object?)null,
             status = result.Status.ToString(),
+            optimizer = MapOptimizer(optimizer),
             finalLayout = MapLayout(result.FinalLayout, lookup),
             evaluation = MapEvaluation(result.Evaluation),
             unplaced = result.Unplaced.Select(MapUnplaced).ToList(),
@@ -26,6 +30,12 @@ public static partial class HostContract
             pickingPlan = MapPickingPlan(result.PickingPlan, lookup),
         };
     }
+
+    private static object MapOptimizer(IPlacementOptimizer optimizer) => optimizer switch
+    {
+        BeamSearchOptimizer beam => new { id = beam.Id, beamWidth = (int?)beam.BeamWidth },
+        _ => new { id = optimizer.Id, beamWidth = (int?)null },
+    };
 
     private static object? MapLayout(FinalLayout? layout, Dictionary<string, (string TypeId, Size3 Size)> lookup)
     {

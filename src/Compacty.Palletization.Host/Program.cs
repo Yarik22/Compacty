@@ -17,26 +17,37 @@ internal static class Program
                 return ExitUsage;
             }
 
-            var pretty = args.Any(a => string.Equals(a, "--pretty", StringComparison.OrdinalIgnoreCase));
-            var stdio = args.Any(a => string.Equals(a, "--stdio", StringComparison.OrdinalIgnoreCase));
-            var positional = args.Where(a => !a.StartsWith("--", StringComparison.Ordinal)).ToArray();
+            if (!HostCli.TryParse(args, out var cli, out var cliError))
+            {
+                Console.Error.WriteLine(cliError);
+                PrintUsage();
+                return ExitUsage;
+            }
 
-            if (stdio)
+            if (!HostContract.TryCreateOptimizer(cli.OptimizerSpec, out var optimizer, out var optimizerError) ||
+                optimizer is null)
+            {
+                Console.Error.WriteLine(optimizerError);
+                PrintUsage();
+                return ExitUsage;
+            }
+
+            if (cli.Stdio)
             {
                 var stdioRequestJson = Console.In.ReadToEnd();
-                var stdioResponseJson = HostContract.SolveToJson(stdioRequestJson, pretty);
+                var stdioResponseJson = HostContract.SolveToJson(stdioRequestJson, cli.Pretty, optimizer);
                 Console.Out.Write(stdioResponseJson);
                 return ExitOk;
             }
 
-            if (positional.Length < 1 || positional.Length > 2)
+            if (cli.Positionals.Count < 1 || cli.Positionals.Count > 2)
             {
                 PrintUsage();
                 return ExitUsage;
             }
 
-            var requestPath = positional[0];
-            var responsePath = positional.Length == 2 ? positional[1] : null;
+            var requestPath = cli.Positionals[0];
+            var responsePath = cli.Positionals.Count == 2 ? cli.Positionals[1] : null;
 
             string requestJson;
             try
@@ -45,7 +56,7 @@ internal static class Program
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
-                var err = HostContract.ProtocolErrorJson(HostContract.ErrorInvalidRequest, $"Cannot read request file '{requestPath}': {ex.Message}", pretty);
+                var err = HostContract.ProtocolErrorJson(HostContract.ErrorInvalidRequest, $"Cannot read request file '{requestPath}': {ex.Message}", cli.Pretty);
                 if (responsePath is not null)
                 {
                     TryWrite(responsePath, err);
@@ -58,7 +69,7 @@ internal static class Program
                 return ExitIoError;
             }
 
-            var response = HostContract.SolveToJson(requestJson, pretty);
+            var response = HostContract.SolveToJson(requestJson, cli.Pretty, optimizer);
 
             if (responsePath is null)
             {
@@ -110,7 +121,8 @@ internal static class Program
     private static void PrintUsage()
     {
         Console.Error.WriteLine("Usage:");
-        Console.Error.WriteLine("  Compacty.Palletization.Host <request.json> <response.json> [--pretty]");
-        Console.Error.WriteLine("  Compacty.Palletization.Host --stdio [--pretty] < request.json > response.json");
+        Console.Error.WriteLine("  Compacty.Palletization.Host <request.json> <response.json> [--pretty] [--optimizer <spec>]");
+        Console.Error.WriteLine("  Compacty.Palletization.Host --stdio [--pretty] [--optimizer <spec>] < request.json > response.json");
+        Console.Error.WriteLine("  optimizer spec: beam[:N] (default beam:4), greedy, layer");
     }
 }

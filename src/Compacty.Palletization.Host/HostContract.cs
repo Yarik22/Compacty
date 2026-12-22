@@ -3,6 +3,7 @@ using System.Text.Json;
 using Compacty.Palletization.Api;
 using Compacty.Palletization.Domain;
 using Compacty.Palletization.Geometry;
+using Compacty.Palletization.Optimization;
 using Compacty.Palletization.Rules;
 
 namespace Compacty.Palletization.Host;
@@ -53,15 +54,21 @@ public static partial class HostContract
         }
     }
 
-    public static string SolveToJson(string requestJson, bool indented = false)
+    public static string SolveToJson(
+        string requestJson,
+        bool indented = false,
+        IPlacementOptimizer? optimizer = null)
     {
+        var selectedOptimizer = optimizer ?? new BeamSearchOptimizer();
         try
         {
             var request = ParseRequest(requestJson);
             var lookup = BuildItemLookup(request);
-            var engine = new PalletizationEngine();
+            var engine = new PalletizationEngine(selectedOptimizer);
             var result = engine.Solve(request);
-            return JsonSerializer.Serialize(MapResult(result, lookup), indented ? PrettyOutputOptions : OutputOptions);
+            return JsonSerializer.Serialize(
+                MapResult(result, lookup, selectedOptimizer),
+                indented ? PrettyOutputOptions : OutputOptions);
         }
         catch (HostProtocolException ex)
         {
