@@ -44,10 +44,10 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
         var supportThreshold = settings.Support.EffectiveThreshold;
         var hasSupportThreshold = supportThreshold.Numerator > 0;
 
-        var states = new PalletState[pallets.Count];
+        var states = new PalletSearchState[pallets.Count];
         for (var i = 0; i < pallets.Count; i++)
         {
-            states[i] = new PalletState(pallets[i], overhangTolerance, heightTolerance);
+            states[i] = new PalletSearchState(pallets[i], overhangTolerance, heightTolerance);
         }
 
         // Built-in orientation and support constraints are enforced geometrically below;
@@ -133,7 +133,7 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
             {
                 var state = states[best.PalletIndex];
                 var placement = new Placement(item.Id, state.Pallet.Id, best.Orientation, best.Origin);
-                state.Add(placement, new PlacedBox(item.Id, best.Box));
+                state.Add(new PlacedBox(item.Id, best.Box));
                 allPlacements.Add(placement);
                 candidatesAccepted++;
                 continue;
@@ -300,7 +300,7 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
     /// Every pallet participates (an empty pallet has share 0), so the local heuristic spreads items
     /// across pallets and uses all passed pallets. The final evaluation still excludes empty pallets.
     /// </summary>
-    private static ImbalanceKey ComputeImbalanceAfter(int chosenIndex, long addedVolume, PalletState[] states)
+    private static ImbalanceKey ComputeImbalanceAfter(int chosenIndex, long addedVolume, PalletSearchState[] states)
     {
         var firstVolume = states[0].OccupiedVolume + (chosenIndex == 0 ? addedVolume : 0);
         var firstPalletVolume = states[0].Pallet.PalletVolume;
@@ -363,11 +363,11 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
     private sealed class SearchView : ILayoutView
     {
         private readonly List<Placement> _placements;
-        private readonly PalletState[] _states;
+        private readonly PalletSearchState[] _states;
 
         public IReadOnlyList<Placement> Placements => _placements;
 
-        public SearchView(List<Placement> placements, PalletState[] states)
+        public SearchView(List<Placement> placements, PalletSearchState[] states)
         {
             _placements = placements;
             _states = states;
@@ -387,93 +387,4 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
         }
     }
 
-    /// <summary>Incremental state of one pallet during the greedy search.</summary>
-    private sealed class PalletState
-    {
-        private readonly int _overhangTolerance;
-        private readonly int _heightTolerance;
-
-        public PalletSpec Pallet { get; }
-        public List<PlacedBox> Boxes { get; } = new();
-        public List<Vec3> ExtremePoints { get; } = new() { Vec3.Zero };
-        public HashSet<Vec3> ExtremePointSet { get; } = new() { Vec3.Zero };
-        public Dictionary<int, List<Box3>> BoxesByTop { get; } = new();
-        public SortedSet<int> ZLevels { get; } = new() { 0 };
-
-        public long OccupiedVolume { get; private set; }
-
-        public PalletState(PalletSpec pallet, int overhangTolerance, int heightTolerance)
-        {
-            Pallet = pallet;
-            _overhangTolerance = overhangTolerance;
-            _heightTolerance = heightTolerance;
-        }
-
-        public void Add(Placement placement, PlacedBox placedBox)
-        {
-            Boxes.Add(placedBox);
-            var box = placedBox.Box;
-            OccupiedVolume += ((long)box.Width * box.Depth) * box.Height;
-
-            if (!BoxesByTop.TryGetValue(box.MaxZ, out var levelBoxes))
-            {
-                levelBoxes = new List<Box3>();
-                BoxesByTop[box.MaxZ] = levelBoxes;
-            }
-
-            levelBoxes.Add(box);
-            ZLevels.Add(box.MaxZ);
-
-            // Only the newly placed box can turn a previously valid extreme point into an interior point.
-            for (var i = ExtremePoints.Count - 1; i >= 0; i--)
-            {
-                var point = ExtremePoints[i];
-                if (IsStrictlyInside(point, box))
-                {
-                    ExtremePoints.RemoveAt(i);
-                    ExtremePointSet.Remove(point);
-                }
-            }
-
-            AddExtremePoint(new Vec3(box.MaxX, box.MinY, box.MinZ));
-            AddExtremePoint(new Vec3(box.MinX, box.MaxY, box.MinZ));
-            AddExtremePoint(new Vec3(box.MinX, box.MinY, box.MaxZ));
-        }
-
-        private void AddExtremePoint(Vec3 point)
-        {
-            if (point.X < -_overhangTolerance || point.X > Pallet.Width + _overhangTolerance)
-            {
-                return;
-            }
-
-            if (point.Y < -_overhangTolerance || point.Y > Pallet.Depth + _overhangTolerance)
-            {
-                return;
-            }
-
-            if (point.Z < 0 || point.Z > Pallet.MaxHeight + _heightTolerance)
-            {
-                return;
-            }
-
-            foreach (var placedBox in Boxes)
-            {
-                if (IsStrictlyInside(point, placedBox.Box))
-                {
-                    return;
-                }
-            }
-
-            if (ExtremePointSet.Add(point))
-            {
-                ExtremePoints.Add(point);
-            }
-        }
-
-        private static bool IsStrictlyInside(Vec3 point, Box3 box) =>
-            box.Min.X < point.X && point.X < box.Max.X &&
-            box.Min.Y < point.Y && point.Y < box.Max.Y &&
-            box.Min.Z < point.Z && point.Z < box.Max.Z;
-    }
 }
