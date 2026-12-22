@@ -292,6 +292,37 @@ public sealed class HostContractTests
         Assert.Empty(root.GetProperty("evaluation").GetProperty("violations").EnumerateArray());
     }
 
+    [Fact]
+    public void Solve_IncompatibleTags_BlockStackingOnTaggedItem()
+    {
+        var json = """
+        {
+          "pallets":[{"id":"p1","width":100,"depth":100,"maxHeight":100}],
+          "itemTypes":[
+            {"id":"water","size":{"width":100,"depth":100,"height":20},"allowedOrientations":["WDH"],"tags":["water"]},
+            {"id":"food","size":{"width":50,"depth":50,"height":20},"allowedOrientations":["WDH"],"tags":["incompatible:water"]}
+          ],
+          "items":[{"id":"water-1","typeId":"water"},{"id":"food-1","typeId":"food"}],
+          "settings":{
+            "support":{"minSupportRatio":"1","supportTolerance":"0"},
+            "boundaries":{"overhangToleranceMm":0,"heightToleranceMm":0},
+            "gates":{"perimeterMax":null,"topDeviationMax":null,"topEpsilonMm":0},
+            "chunk":{"maxChunkVolumeMm3":1000000000}
+          }
+        }
+        """;
+
+        using var doc = JsonDocument.Parse(HostContract.SolveToJson(json));
+        var root = doc.RootElement;
+        Assert.True(root.GetProperty("ok").GetBoolean());
+        Assert.Equal("PartiallyPlaced", root.GetProperty("status").GetString());
+        Assert.Equal(1, root.GetProperty("evaluation").GetProperty("placedCount").GetInt32());
+        var unplaced = Assert.Single(root.GetProperty("unplaced").EnumerateArray());
+        Assert.Equal("food-1", unplaced.GetProperty("itemId").GetString());
+        Assert.True(unplaced.GetProperty("rejectionCounts").GetProperty("rule").GetInt32() > 0);
+        Assert.Empty(root.GetProperty("evaluation").GetProperty("violations").EnumerateArray());
+    }
+
     [Theory]
     [InlineData("beam", "beam-search", 4)]
     [InlineData("beam:8", "beam-search", 8)]

@@ -147,6 +147,118 @@ public sealed class NoStackOnTaggedRule : IPlacementRule
 }
 
 /// <summary>
+/// Rejects stacking an item on top of an incompatible item. Incompatibility is declared by tags:
+/// <c>incompatible:&lt;tag&gt;</c> on one item conflicts with the plain tag <c>&lt;tag&gt;</c> on the
+/// other item (in either direction). Only direct top/bottom contact with positive X/Y overlap is
+/// checked; side contact and edge-only touching remain allowed.
+/// </summary>
+public sealed class TagCompatibilityRule : IPlacementRule
+{
+    public const string RuleId = "tag-compatibility";
+    public const string FailureCode = "IncompatibleTags";
+    public const string DefaultIncompatiblePrefix = "incompatible:";
+
+    private readonly string _prefix;
+
+    public string Id => RuleId;
+    public string IncompatiblePrefix => _prefix;
+
+    public TagCompatibilityRule(string incompatiblePrefix = DefaultIncompatiblePrefix)
+    {
+        if (string.IsNullOrWhiteSpace(incompatiblePrefix))
+        {
+            throw new ArgumentException("Incompatible tag prefix must not be empty.", nameof(incompatiblePrefix));
+        }
+
+        _prefix = incompatiblePrefix;
+    }
+
+    public RuleResult Evaluate(PlacementProposal proposal, ILayoutView layout, IRuleContext context)
+    {
+        ArgumentNullException.ThrowIfNull(proposal);
+        ArgumentNullException.ThrowIfNull(layout);
+        ArgumentNullException.ThrowIfNull(context);
+
+        var size = context.Catalog.GetSize(proposal.ItemId);
+        var baseBox = OrientationGeometry.Place(size, proposal.Orientation, proposal.Origin);
+        var proposalTags = GetTags(proposal.ItemId, context);
+
+        foreach (var placed in layout.GetPlacedBoxes(proposal.PalletId))
+        {
+            if (placed.ItemId == proposal.ItemId)
+            {
+                continue;
+            }
+
+            var box = placed.Box;
+            if (box.Max.Z != baseBox.Min.Z)
+            {
+                continue;
+            }
+
+            var overlapX = Math.Min(baseBox.Max.X, box.Max.X) - Math.Max(baseBox.Min.X, box.Min.X);
+            var overlapY = Math.Min(baseBox.Max.Y, box.Max.Y) - Math.Max(baseBox.Min.Y, box.Min.Y);
+            if (overlapX <= 0 || overlapY <= 0)
+            {
+                continue;
+            }
+
+            var conflict = FindConflict(proposalTags, GetTags(placed.ItemId, context));
+            if (conflict is not null)
+            {
+                return RuleResult.Fail(
+                    FailureCode,
+                    $"Item '{proposal.ItemId}' cannot be stacked with incompatible item '{placed.ItemId}' ({conflict}).");
+            }
+        }
+
+        return RuleResult.Ok;
+    }
+
+    private HashSet<string> GetTags(ItemId itemId, IRuleContext context)
+    {
+        var item = context.Catalog.GetItem(itemId);
+        var type = context.Catalog.GetType(item.TypeId);
+        var tags = new HashSet<string>(type.Tags, StringComparer.Ordinal);
+        foreach (var tag in item.ExtraTags)
+        {
+            tags.Add(tag);
+        }
+
+        return tags;
+    }
+
+    private string? FindConflict(HashSet<string> first, HashSet<string> second)
+    {
+        foreach (var tag in first)
+        {
+            if (tag.StartsWith(_prefix, StringComparison.Ordinal))
+            {
+                var target = tag[_prefix.Length..];
+                if (target.Length > 0 && second.Contains(target))
+                {
+                    return $"{tag} conflicts with {target}";
+                }
+            }
+        }
+
+        foreach (var tag in second)
+        {
+            if (tag.StartsWith(_prefix, StringComparison.Ordinal))
+            {
+                var target = tag[_prefix.Length..];
+                if (target.Length > 0 && first.Contains(target))
+                {
+                    return $"{tag} conflicts with {target}";
+                }
+            }
+        }
+
+        return null;
+    }
+}
+
+/// <summary>
 /// Generates an informational "pad" note for every placed item whose type or instance has the configured tag.
 /// The note has no geometry and does not affect admissibility or metrics.
 /// </summary>
