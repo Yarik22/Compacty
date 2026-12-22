@@ -2,11 +2,11 @@
 
 Независимое от Godot и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-22, итерация 6). Библиотека `Compacty.Palletization`
-> (`net11.0`, без внешних зависимостей) и 100 тестов готовы и проходят в Debug и Release. Интеграция со
+> **Статус:** MVP реализован (обновлено 2026-12-22, итерация 7). Библиотека `Compacty.Palletization`
+> (`net11.0`, без внешних зависимостей) и 104 теста готовы и проходят в Debug и Release. Интеграция со
 > стандартным Godot через sidecar-хост `Compacty.Palletization.Host` (JSON-контракт) и демо на чистом
 > GDScript (`samples/GodotDemo`). Бенчмарк-инфраструктура (`benchmarks/`, Baseline-отчёт M-01…M-09, время
-> ≤ 10 с) готова. Следующий этап — сравнение стратегий (Beam Search, Layer-Based);
+> ≤ 10 с) готова. В Phase 4 выделен `ICandidateGenerator`; следующий этап — Beam Search и сравнение стратегий;
 > см. [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Назначение
@@ -134,6 +134,21 @@ dotnet run --project benchmarks/Compacty.Palletization.Benchmarks -c Release -- 
 
 Baseline-результаты воспроизводимы и сравнимы между запусками и стратегиями (Phase 4).
 
+## Разработка Phase 4
+
+Кандидатные координаты вынесены в `ICandidateGenerator` с реализацией
+`ExtremePointCandidateGenerator`; Greedy+EP использует её по умолчанию. Генератор заполняет
+переиспользуемый список координат, сохраняет порядок перебора и не отвечает за допустимость —
+проверки границ, высоты, опоры и пересечений остаются в оптимизаторе.
+
+Проверка рефакторинга:
+
+```powershell
+dotnet test Compacty.slnx -c Debug
+dotnet test Compacty.slnx -c Release
+dotnet run --project benchmarks/Compacty.Palletization.Benchmarks -c Release -- --baseline
+```
+
 ## Структура репозитория
 
 ```text
@@ -155,7 +170,7 @@ Compacty/
 │   │   ├── Geometry/                    # Box3, BoxGeometry, OrientationGeometry, SupportGeometry, HeightField
 │   │   ├── Rules/                       # IPlacementRule/IFinalLayoutRule/INoteRule, RuleSet,
 │   │   │                                # OrientationRule, SupportRule, PadNoteRule
-│   │   ├── Optimization/                # IPlacementOptimizer, GreedyExtremePointsOptimizer,
+│   │   ├── Optimization/                # IPlacementOptimizer, ICandidateGenerator, GreedyExtremePointsOptimizer,
 │   │   │                                # PlacementSolution, UnplacedItem, диагностика
 │   │   ├── Analysis/                    # LayoutAnalyzer: Free Space, Perimeter, Top Surface, баланс
 │   │   ├── Scoring/                     # EvaluationPolicy, SolutionComparer, ворота, статусы
@@ -196,9 +211,10 @@ Compacty/
 - **Бенчмарки (MVP-11):** `benchmarks/Compacty.Palletization.Benchmarks` — BenchmarkDotNet и
   `--baseline`-отчёт (M-01…M-09) по 7 детерминированным наборам; время — единицы–десятки мс (запас до
   10 с), нарушений жёстких ограничений 0.
-- **Тесты:** 100/100 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
-- **Не реализовано:** альтернативные стратегии поиска (Beam Search, Layer-Based, EMS) и сравнение
-  стратегий (Phase 4), игровой слой поверх движка (Phase 6; интеграция выполнена через sidecar,
+- **Тесты:** 104/104 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
+- **Phase 4:** контракт генерации кандидатов выделен и покрыт тестами; Beam Search, Layer-Based, EMS и
+  сравнение стратегий ещё не реализованы.
+- **Phase 6:** игровой слой поверх движка (интеграция с Godot уже выполнена через sidecar,
   Godot .NET edition не требуется).
 - Локальная эвристика оптимизатора: доля опоры ↓ больше → `z` меньше → дисбаланс после установки
   (по всем палетам) меньше → индекс палеты → `y` → `x` → ориентация; причины отказа и счётчики

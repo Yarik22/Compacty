@@ -1,6 +1,6 @@
 # Architecture
 
-> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-22, итерация 6). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). В итерациях 5–6 добавлены интеграция со стандартным Godot через sidecar-хост (§15, ADR-015) и бенчмарк-инфраструктура MVP-11 (§14, `benchmarks/`).
+> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-22, итерация 7). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). В итерациях 5–6 добавлены интеграция со стандартным Godot через sidecar-хост (§15, ADR-015) и бенчмарк-инфраструктура MVP-11 (§14, `benchmarks/`); в итерации 7 координаты-кандидаты вынесены в `ICandidateGenerator`.
 > Язык и технологическая основа утверждены (C# / .NET, Q-01). Контракты в разделах 5, 7–11 соответствуют коду `src/Compacty.Palletization`; расширения, помеченные «план», в MVP не реализованы.
 
 ## 1. Принципы
@@ -71,7 +71,7 @@
 
 Правила зависимости:
 
-- `Optimization` зависит от `Domain`, `Geometry`, `Rules`. Для Beam Search допускается зависимость от нейтрального интерфейса сравнения (Scoring или контрактный модуль); обратной зависимости нет, сейчас `Optimization` от `Scoring` не зависит.
+- `Optimization` зависит от `Domain`, `Geometry`, `Rules`; генерация координат отделена контрактом `ICandidateGenerator`. Для Beam Search допускается зависимость от нейтрального интерфейса сравнения (Scoring или контрактный модуль); обратной зависимости нет, сейчас `Optimization` от `Scoring` не зависит.
 - `Analysis` зависит от `Domain` и `Geometry`, но не от `Rules` и не от `Optimization`.
 - `Scoring` зависит от `Analysis` (типы метрик), `Domain` и `Validation` (тип `ValidationResult`); не зависит от `Optimization`.
 - `Picking` зависит от `Domain` (финальная раскладка, настройки и фиксированная последовательность).
@@ -359,17 +359,17 @@ public interface IPlacementOptimizer
 }
 ```
 
-- Встроенная стратегия — `GreedyExtremePointsOptimizer` (`Id = "greedy-extreme-points"`); `PalletizationEngine(IPlacementOptimizer? optimizer = null)` позволяет подставить свою реализацию (по умолчанию — жадный оптимизатор). Правила в `Domain` не входят и передаются оптимизатору отдельным аргументом `rules`.
+- Встроенная стратегия — `GreedyExtremePointsOptimizer` (`Id = "greedy-extreme-points"`); `PalletizationEngine(IPlacementOptimizer? optimizer = null)` позволяет подставить свою реализацию (по умолчанию — жадный оптимизатор). `GreedyExtremePointsOptimizer(ICandidateGenerator? candidateGenerator = null)` принимает генератор кандидатов (по умолчанию — `ExtremePointCandidateGenerator`). Правила в `Domain` не входят и передаются оптимизатору отдельным аргументом `rules`.
 - Оптимизатор возвращает решения, которые **не считаются валидными по определению**; валидация — отдельный шаг. Оптимизатор сам не читает `RuleSet.NoteRules` и `FinalLayoutRules`.
 - Отдельных `OptimizationSettings`/`TimeLimit`/seed в MVP нет: стратегия детерминирована, ориентир по времени — 100–300 товаров за ≤ 10 с (Q-11), отмена — только через `CancellationToken` (проверяется на каждом товаре и палете; `OperationCanceledException` превращается движком в статус `Cancelled`).
 - Результат (`PlacementSolution`): размещения (`Placement` с палетой, ориентацией и началом) + `Unplaced` (`UnplacedItem` с кодом, сообщением и `RejectionCounts`) + `OptimizationDiagnostics(CandidatesEvaluated, CandidatesAccepted, ItemsProcessed)`.
 
 ### 8.2. Состояние раскладки
 
-В MVP состояние раскладки инкапсулировано в `GreedyExtremePointsOptimizer` как приватный класс `PalletState` (отдельный общий `LayoutState` и `ICandidateGenerator` — план для Phase 4):
+Состояние раскладки инкапсулировано в `GreedyExtremePointsOptimizer` как приватный класс `PalletState`; общий копируемый `LayoutState` для Beam Search остаётся следующим шагом Phase 4. Генерация позиций уже выделена в `ICandidateGenerator` / `ExtremePointCandidateGenerator`:
 
 - размещённые боксы палеты (`Boxes`, `PlacedBox`), занятый объём (`OccupiedVolume`);
-- точки EP (`ExtremePoints` + `HashSet` для дубликатов), `ZLevels` (0 и все `top`), `BoxesByTop` (индекс боксов по высоте верха для проверки опоры);
+- точки EP (`ExtremePoints` + `HashSet` для дубликатов), `ZLevels` (0 и все `top`), `BoxesByTop` (индекс боксов по высоте верха для проверки опоры); `ExtremePointCandidateGenerator` добавляет к EP стеновые якоря в детерминированном порядке, исключая уже имеющиеся точки;
 - фильтрация кандидата: пересечения — линейный перебор боксов палеты; границы/высота — `BoxGeometry`; опора — `SupportGeometry` + `EffectiveThreshold`; правила — `customRules` через `Evaluate`;
 - фиксация без отката: `PalletState.Add` обновляет боксы, объём, `BoxesByTop`, `ZLevels` и EP;
 - локальная эвристика — приватный `IsBetter` (см. 8.3).
@@ -560,7 +560,7 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
 | Новые свойства товара | `ItemType.Tags/Properties`, `Item.ExtraTags` + правило, интерпретирующее их |
 | Новые ограничения палеты | `PalletSpec.Extensions` + правило (пока без встроенной интерпретации) |
 | Новая метрика / анализатор | план: выделение `ILayoutAnalyzer`; сейчас метрики в `LayoutAnalyzer` |
-| Новый способ порождения позиций | план: `ICandidateGenerator`; сейчас EP и якоря внутри жадного оптимизатора |
+| Новый способ порождения позиций | Реализовать `ICandidateGenerator`; встроенная реализация — `ExtremePointCandidateGenerator` (EP + стеновые якоря); подключается через `GreedyExtremePointsOptimizer` |
 | Новый порядок комплектации | план: `IPickingPlanner`; сейчас один `PickingPlanner` |
 | Другая политика сравнения | план: интерфейс политики; сейчас `EvaluationPolicy` + `SolutionComparer.Instance` |
 
@@ -586,7 +586,7 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
 | Performance | `PerformanceTests`: смешанный набор 100 и 300 товаров на 3 палетах 1200×800×1800, 8 типов, порог 10 с; в Debug — порядка 0,14 с и 0,36 с |
 | Property / Benchmark | BenchmarkDotNet 0.16.0-preview.2 (поддержка `net11.0`) в `benchmarks/`: `EngineBenchmarks` (время по 7 наборам); отдельный `--baseline`-режим пишет отчёт M-01…M-09 (Markdown+JSON) и проверяет цель ≤ 10 с. Property-тестов (Fuzz/Property-библиотека) нет — план |
 
-Всего 100 тестов (xUnit 2.9.3, анализаторы xUnit включены как ошибки сборки); проходят в Debug и Release.
+Всего 104 теста (xUnit 2.9.3, анализаторы xUnit включены как ошибки сборки); проходят в Debug и Release. Тесты `CandidateGeneratorTests` фиксируют порядок и уникальность кандидатов, якоря при допуске нависания, контракт переиспользуемого выходного списка и подключение пользовательского генератора к Greedy-оптимизатору.
 В их числе `Host/HostContractTests` — контракт JSON sidecar (решение, пометки, неразмещённые, ошибки
 протокола, `InvalidInput`, форматы `Ratio`, несколько палет, пустое множество ориентаций, round-trip
 `SerializeRequest` → `BuildRequest`). Тестовые данные — код (фабрики в `TestHelpers`); наборы данных
@@ -631,7 +631,7 @@ src/Compacty.Palletization/              # class library net11.0, без NuGet-�
   Rules/         IPlacementRule, IFinalLayoutRule, INoteRule, RuleSet, RuleContext, LayoutView,
                  OrientationRule, SupportRule, PadNoteRule
   Optimization/  IPlacementOptimizer, PlacementSolution, UnplacedItem, OptimizationDiagnostics,
-                 GreedyExtremePointsOptimizer
+                  ICandidateGenerator, ExtremePointCandidateGenerator, GreedyExtremePointsOptimizer
   Analysis/      LayoutAnalyzer, LayoutMeasurements, PalletMetrics, AggregateMetrics,
                  PerimeterMeasurement, TopSurfaceMeasurement
   Scoring/       EvaluationPolicy, SolutionEvaluation, SolutionComparer, GateViolation, GateNames
