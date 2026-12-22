@@ -155,17 +155,19 @@ public sealed class RuleSet
     }
 
     /// <summary>
-    /// Built-in rules: allowed orientations, support, stacking restriction on tagged items
-    /// (<c>fragile</c> by default), tag compatibility (<c>incompatible:</c> prefix), and the
-    /// informational pad note rule.
+    /// Built-in rules: allowed orientations, support, nothing on top of food
+    /// (<c>NoStackOnTaggedRule("food")</c>), no same-tag stacking of water packs
+    /// (<c>NoStackOnSameTagRule("water")</c>), upright-only fragile items
+    /// (<c>UprightTaggedOrientationRule("fragile")</c>), and the informational pad note rule.
     /// </summary>
     public static RuleSet Default { get; } = new(
         new IPlacementRule[]
         {
             new OrientationRule(),
             new SupportRule(),
-            new NoStackOnTaggedRule(),
-            new TagCompatibilityRule(),
+            new NoStackOnTaggedRule("food"),
+            new NoStackOnSameTagRule("water"),
+            new UprightTaggedOrientationRule("fragile"),
         },
         Array.Empty<IFinalLayoutRule>(),
         new INoteRule[] { new PadNoteRule() });

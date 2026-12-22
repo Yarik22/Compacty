@@ -14,7 +14,7 @@ public sealed class NoStackOnTaggedRuleTests
         var pallet = TestHelpers.Pallet("p1", 100, 100, 100);
         var types = new[]
         {
-            TestHelpers.Type("glass", 60, 40, 20, Orientation.WDH, tags: new[] { "fragile" }),
+            TestHelpers.Type("glass", 60, 40, 20, Orientation.WDH, tags: new[] { "food" }),
             TestHelpers.Type("box", 30, 30, 10, Orientation.WDH),
         };
         var items = new[]
@@ -48,7 +48,7 @@ public sealed class NoStackOnTaggedRuleTests
         var pallet = TestHelpers.Pallet("p1", 100, 100, 100);
         var types = new[]
         {
-            TestHelpers.Type("glass", 60, 40, 20, Orientation.WDH, tags: new[] { "fragile" }),
+            TestHelpers.Type("glass", 60, 40, 20, Orientation.WDH, tags: new[] { "food" }),
             TestHelpers.Type("box", 30, 30, 10, Orientation.WDH),
         };
         var items = new[]
@@ -85,7 +85,7 @@ public sealed class NoStackOnTaggedRuleTests
             new[] { TestHelpers.Type("plain", 60, 40, 20, Orientation.WDH) },
             new[]
             {
-                TestHelpers.Item("a", "plain", tags: new[] { "fragile" }),
+                TestHelpers.Item("a", "plain", tags: new[] { "food" }),
                 TestHelpers.Item("b", "plain"),
             });
         var extraLayout = new LayoutView(
@@ -123,7 +123,7 @@ public sealed class NoStackOnTaggedRuleTests
         var pallet = TestHelpers.Pallet("p1", 100, 100, 100);
         var types = new[]
         {
-            TestHelpers.Type("glass", 60, 40, 20, Orientation.WDH, tags: new[] { "fragile" }),
+            TestHelpers.Type("glass", 60, 40, 20, Orientation.WDH, tags: new[] { "food" }),
         };
         var items = new[] { TestHelpers.Item("glass-1", "glass") };
         var problem = TestHelpers.Problem(new[] { pallet }, types, items);
@@ -138,12 +138,12 @@ public sealed class NoStackOnTaggedRuleTests
     }
 
     [Fact]
-    public void Validator_ReportsViolationForStackingOnFragile()
+    public void Validator_ReportsViolationForStackingOnFood()
     {
         var pallet = TestHelpers.Pallet("p1", 100, 100, 100);
         var types = new[]
         {
-            TestHelpers.Type("glass", 60, 40, 20, Orientation.WDH, tags: new[] { "fragile" }),
+            TestHelpers.Type("glass", 60, 40, 20, Orientation.WDH, tags: new[] { "food" }),
             TestHelpers.Type("box", 30, 30, 10, Orientation.WDH),
         };
         var items = new[]
@@ -175,12 +175,12 @@ public sealed class NoStackOnTaggedRuleTests
     }
 
     [Fact]
-    public void Engine_DefaultRuleSetBlocksStackingOnFragileItem()
+    public void Engine_DefaultRuleSetBlocksStackingOnFoodItem()
     {
         var pallet = TestHelpers.Pallet("p1", 100, 100, 100);
         var types = new[]
         {
-            TestHelpers.Type("glass", 100, 100, 20, Orientation.WDH, tags: new[] { "fragile" }),
+            TestHelpers.Type("glass", 100, 100, 20, Orientation.WDH, tags: new[] { "food" }),
             TestHelpers.Type("box", 50, 50, 20, Orientation.WDH),
         };
         var items = new[]

@@ -72,8 +72,31 @@ public sealed class SupportRule : IPlacementRule
     }
 }
 
+internal static class TaggedRuleHelpers
+{
+    public static bool HasTag(ItemId itemId, string tag, IRuleContext context)
+    {
+        var item = context.Catalog.GetItem(itemId);
+        var type = context.Catalog.GetType(item.TypeId);
+        return type.HasTag(tag) || item.ExtraTags.Contains(tag);
+    }
+
+    public static bool HasDirectTopOverlap(Box3 baseBox, Box3 supportBox)
+    {
+        if (supportBox.Max.Z != baseBox.Min.Z)
+        {
+            return false;
+        }
+
+        var overlapX = Math.Min(baseBox.Max.X, supportBox.Max.X) - Math.Max(baseBox.Min.X, supportBox.Min.X);
+        var overlapY = Math.Min(baseBox.Max.Y, supportBox.Max.Y) - Math.Max(baseBox.Min.Y, supportBox.Min.Y);
+        return overlapX > 0 && overlapY > 0;
+    }
+}
+
 /// <summary>
-/// Rejects placing an item on top of any item that has the configured tag on its type or instance.
+/// Rejects placing an item on top of any item that has the configured tag on its type or instance
+/// (for example, food must stay on top: nothing can be stacked above it).
 /// The proposed base must not overlap in X/Y with the top face of a tagged box at the same z;
 /// side contact and edge-only touching remain allowed.
 /// </summary>
@@ -81,7 +104,7 @@ public sealed class NoStackOnTaggedRule : IPlacementRule
 {
     public const string RuleId = "no-stack-on-tagged";
     public const string FailureCode = "StackOnTaggedItem";
-    public const string DefaultTag = "fragile";
+    public const string DefaultTag = "food";
 
     private readonly string _tag;
 
@@ -114,20 +137,12 @@ public sealed class NoStackOnTaggedRule : IPlacementRule
                 continue;
             }
 
-            var box = placed.Box;
-            if (box.Max.Z != baseBox.Min.Z)
+            if (!TaggedRuleHelpers.HasTag(placed.ItemId, _tag, context))
             {
                 continue;
             }
 
-            if (!HasTag(placed.ItemId, context))
-            {
-                continue;
-            }
-
-            var overlapX = Math.Min(baseBox.Max.X, box.Max.X) - Math.Max(baseBox.Min.X, box.Min.X);
-            var overlapY = Math.Min(baseBox.Max.Y, box.Max.Y) - Math.Max(baseBox.Min.Y, box.Min.Y);
-            if (overlapX > 0 && overlapY > 0)
+            if (TaggedRuleHelpers.HasDirectTopOverlap(baseBox, placed.Box))
             {
                 return RuleResult.Fail(
                     FailureCode,
@@ -137,40 +152,32 @@ public sealed class NoStackOnTaggedRule : IPlacementRule
 
         return RuleResult.Ok;
     }
-
-    private bool HasTag(ItemId itemId, IRuleContext context)
-    {
-        var item = context.Catalog.GetItem(itemId);
-        var type = context.Catalog.GetType(item.TypeId);
-        return type.HasTag(_tag) || item.ExtraTags.Contains(_tag);
-    }
 }
 
 /// <summary>
-/// Rejects stacking an item on top of an incompatible item. Incompatibility is declared by tags:
-/// <c>incompatible:&lt;tag&gt;</c> on one item conflicts with the plain tag <c>&lt;tag&gt;</c> on the
-/// other item (in either direction). Only direct top/bottom contact with positive X/Y overlap is
-/// checked; side contact and edge-only touching remain allowed.
+/// Rejects stacking an item on top of another item with the same configured tag
+/// (for example, a water pack cannot be stacked on another water pack). Other items may still be
+/// placed on top of tagged items. Only direct top/bottom contact with positive X/Y overlap is checked.
 /// </summary>
-public sealed class TagCompatibilityRule : IPlacementRule
+public sealed class NoStackOnSameTagRule : IPlacementRule
 {
-    public const string RuleId = "tag-compatibility";
-    public const string FailureCode = "IncompatibleTags";
-    public const string DefaultIncompatiblePrefix = "incompatible:";
+    public const string RuleId = "no-stack-on-same-tag";
+    public const string FailureCode = "StackOnSameTag";
+    public const string DefaultTag = "water";
 
-    private readonly string _prefix;
+    private readonly string _tag;
 
     public string Id => RuleId;
-    public string IncompatiblePrefix => _prefix;
+    public string RequiredTag => _tag;
 
-    public TagCompatibilityRule(string incompatiblePrefix = DefaultIncompatiblePrefix)
+    public NoStackOnSameTagRule(string requiredTag = DefaultTag)
     {
-        if (string.IsNullOrWhiteSpace(incompatiblePrefix))
+        if (string.IsNullOrWhiteSpace(requiredTag))
         {
-            throw new ArgumentException("Incompatible tag prefix must not be empty.", nameof(incompatiblePrefix));
+            throw new ArgumentException("Required tag must not be empty.", nameof(requiredTag));
         }
 
-        _prefix = incompatiblePrefix;
+        _tag = requiredTag;
     }
 
     public RuleResult Evaluate(PlacementProposal proposal, ILayoutView layout, IRuleContext context)
@@ -179,9 +186,13 @@ public sealed class TagCompatibilityRule : IPlacementRule
         ArgumentNullException.ThrowIfNull(layout);
         ArgumentNullException.ThrowIfNull(context);
 
+        if (!TaggedRuleHelpers.HasTag(proposal.ItemId, _tag, context))
+        {
+            return RuleResult.Ok;
+        }
+
         var size = context.Catalog.GetSize(proposal.ItemId);
         var baseBox = OrientationGeometry.Place(size, proposal.Orientation, proposal.Origin);
-        var proposalTags = GetTags(proposal.ItemId, context);
 
         foreach (var placed in layout.GetPlacedBoxes(proposal.PalletId))
         {
@@ -190,71 +201,68 @@ public sealed class TagCompatibilityRule : IPlacementRule
                 continue;
             }
 
-            var box = placed.Box;
-            if (box.Max.Z != baseBox.Min.Z)
+            if (!TaggedRuleHelpers.HasTag(placed.ItemId, _tag, context))
             {
                 continue;
             }
 
-            var overlapX = Math.Min(baseBox.Max.X, box.Max.X) - Math.Max(baseBox.Min.X, box.Min.X);
-            var overlapY = Math.Min(baseBox.Max.Y, box.Max.Y) - Math.Max(baseBox.Min.Y, box.Min.Y);
-            if (overlapX <= 0 || overlapY <= 0)
-            {
-                continue;
-            }
-
-            var conflict = FindConflict(proposalTags, GetTags(placed.ItemId, context));
-            if (conflict is not null)
+            if (TaggedRuleHelpers.HasDirectTopOverlap(baseBox, placed.Box))
             {
                 return RuleResult.Fail(
                     FailureCode,
-                    $"Item '{proposal.ItemId}' cannot be stacked with incompatible item '{placed.ItemId}' ({conflict}).");
+                    $"Item '{proposal.ItemId}' cannot be stacked on another item with tag '{_tag}' ('{placed.ItemId}').");
             }
         }
 
         return RuleResult.Ok;
     }
+}
 
-    private HashSet<string> GetTags(ItemId itemId, IRuleContext context)
+/// <summary>
+/// Rejects non-upright orientations for items carrying the configured tag (for example, fragile
+/// items may only stay upright and rotate in the horizontal plane: WDH or DWH).
+/// </summary>
+public sealed class UprightTaggedOrientationRule : IPlacementRule
+{
+    public const string RuleId = "upright-tagged";
+    public const string FailureCode = "OrientationNotUpright";
+    public const string DefaultTag = "fragile";
+
+    private readonly string _tag;
+
+    public string Id => RuleId;
+    public string RequiredTag => _tag;
+
+    public UprightTaggedOrientationRule(string requiredTag = DefaultTag)
     {
-        var item = context.Catalog.GetItem(itemId);
-        var type = context.Catalog.GetType(item.TypeId);
-        var tags = new HashSet<string>(type.Tags, StringComparer.Ordinal);
-        foreach (var tag in item.ExtraTags)
+        if (string.IsNullOrWhiteSpace(requiredTag))
         {
-            tags.Add(tag);
+            throw new ArgumentException("Required tag must not be empty.", nameof(requiredTag));
         }
 
-        return tags;
+        _tag = requiredTag;
     }
 
-    private string? FindConflict(HashSet<string> first, HashSet<string> second)
+    public RuleResult Evaluate(PlacementProposal proposal, ILayoutView layout, IRuleContext context)
     {
-        foreach (var tag in first)
+        ArgumentNullException.ThrowIfNull(proposal);
+        ArgumentNullException.ThrowIfNull(layout);
+        ArgumentNullException.ThrowIfNull(context);
+
+        if (!TaggedRuleHelpers.HasTag(proposal.ItemId, _tag, context))
         {
-            if (tag.StartsWith(_prefix, StringComparison.Ordinal))
-            {
-                var target = tag[_prefix.Length..];
-                if (target.Length > 0 && second.Contains(target))
-                {
-                    return $"{tag} conflicts with {target}";
-                }
-            }
+            return RuleResult.Ok;
         }
 
-        foreach (var tag in second)
+        if (proposal.Orientation is Orientation.WDH or Orientation.DWH)
         {
-            if (tag.StartsWith(_prefix, StringComparison.Ordinal))
-            {
-                var target = tag[_prefix.Length..];
-                if (target.Length > 0 && first.Contains(target))
-                {
-                    return $"{tag} conflicts with {target}";
-                }
-            }
+            return RuleResult.Ok;
         }
 
-        return null;
+        return RuleResult.Fail(
+            FailureCode,
+            $"Item '{proposal.ItemId}' with tag '{_tag}' must stay upright (WDH or DWH); " +
+            $"orientation {proposal.Orientation} is not allowed.");
     }
 }
 

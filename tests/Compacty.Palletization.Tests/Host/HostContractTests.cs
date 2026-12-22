@@ -262,16 +262,16 @@ public sealed class HostContractTests
     }
 
     [Fact]
-    public void Solve_FragileTag_BlocksStackingOnTaggedItem()
+    public void Solve_FoodTag_BlocksStackingOnTaggedItem()
     {
         var json = """
         {
           "pallets":[{"id":"p1","width":100,"depth":100,"maxHeight":100}],
           "itemTypes":[
-            {"id":"glass","size":{"width":100,"depth":100,"height":20},"allowedOrientations":["WDH"],"tags":["fragile"]},
+            {"id":"food","size":{"width":100,"depth":100,"height":20},"allowedOrientations":["WDH"],"tags":["food"]},
             {"id":"box","size":{"width":50,"depth":50,"height":20},"allowedOrientations":["WDH"]}
           ],
-          "items":[{"id":"glass-1","typeId":"glass"},{"id":"box-1","typeId":"box"}],
+          "items":[{"id":"food-1","typeId":"food"},{"id":"box-1","typeId":"box"}],
           "settings":{
             "support":{"minSupportRatio":"1","supportTolerance":"0"},
             "boundaries":{"overhangToleranceMm":0,"heightToleranceMm":0},
@@ -293,16 +293,15 @@ public sealed class HostContractTests
     }
 
     [Fact]
-    public void Solve_IncompatibleTags_BlockStackingOnTaggedItem()
+    public void Solve_WaterTag_BlocksWaterOnWater()
     {
         var json = """
         {
           "pallets":[{"id":"p1","width":100,"depth":100,"maxHeight":100}],
           "itemTypes":[
-            {"id":"water","size":{"width":100,"depth":100,"height":20},"allowedOrientations":["WDH"],"tags":["water"]},
-            {"id":"food","size":{"width":50,"depth":50,"height":20},"allowedOrientations":["WDH"],"tags":["incompatible:water"]}
+            {"id":"water","size":{"width":100,"depth":100,"height":20},"allowedOrientations":["WDH"],"tags":["water"]}
           ],
-          "items":[{"id":"water-1","typeId":"water"},{"id":"food-1","typeId":"food"}],
+          "items":[{"id":"water-1","typeId":"water"},{"id":"water-2","typeId":"water"}],
           "settings":{
             "support":{"minSupportRatio":"1","supportTolerance":"0"},
             "boundaries":{"overhangToleranceMm":0,"heightToleranceMm":0},
@@ -318,7 +317,37 @@ public sealed class HostContractTests
         Assert.Equal("PartiallyPlaced", root.GetProperty("status").GetString());
         Assert.Equal(1, root.GetProperty("evaluation").GetProperty("placedCount").GetInt32());
         var unplaced = Assert.Single(root.GetProperty("unplaced").EnumerateArray());
-        Assert.Equal("food-1", unplaced.GetProperty("itemId").GetString());
+        Assert.Equal("water-2", unplaced.GetProperty("itemId").GetString());
+        Assert.True(unplaced.GetProperty("rejectionCounts").GetProperty("rule").GetInt32() > 0);
+        Assert.Empty(root.GetProperty("evaluation").GetProperty("violations").EnumerateArray());
+    }
+
+    [Fact]
+    public void Solve_FragileTag_RejectsNonUprightOrientation()
+    {
+        var json = """
+        {
+          "pallets":[{"id":"p1","width":500,"depth":400,"maxHeight":1000}],
+          "itemTypes":[
+            {"id":"fragile","size":{"width":600,"depth":400,"height":300},"tags":["fragile"]}
+          ],
+          "items":[{"id":"fragile-1","typeId":"fragile"}],
+          "settings":{
+            "support":{"minSupportRatio":"1","supportTolerance":"0"},
+            "boundaries":{"overhangToleranceMm":0,"heightToleranceMm":0},
+            "gates":{"perimeterMax":null,"topDeviationMax":null,"topEpsilonMm":0},
+            "chunk":{"maxChunkVolumeMm3":1000000000}
+          }
+        }
+        """;
+
+        using var doc = JsonDocument.Parse(HostContract.SolveToJson(json));
+        var root = doc.RootElement;
+        Assert.True(root.GetProperty("ok").GetBoolean());
+        Assert.Equal("PartiallyPlaced", root.GetProperty("status").GetString());
+        Assert.Equal(0, root.GetProperty("evaluation").GetProperty("placedCount").GetInt32());
+        var unplaced = Assert.Single(root.GetProperty("unplaced").EnumerateArray());
+        Assert.Equal("fragile-1", unplaced.GetProperty("itemId").GetString());
         Assert.True(unplaced.GetProperty("rejectionCounts").GetProperty("rule").GetInt32() > 0);
         Assert.Empty(root.GetProperty("evaluation").GetProperty("violations").EnumerateArray());
     }
