@@ -6,3 +6,5 @@ obj/
 TestResults/
 BenchmarkDotNet.Artifacts/
 artifacts/
+
+.godot/
