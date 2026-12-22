@@ -4,25 +4,34 @@
 
 ## Как это работает
 
-1. Godot-проект читает JSON-запрос из `res://data/sample_request.json`.
+1. Godot-проект читает JSON-запрос выбранного пресета из `res://data/` (`sample_request.json`, `homogeneous.json` или `restricted.json`).
 2. GDScript-клиент (`scripts/palletization_client.gd`) запускает `Compacty.Palletization.Host` как отдельный процесс.
 3. Хост считает раскладку через `Compacty.Palletization` и пишет JSON-ответ.
-4. `scripts/main.gd` рисует палеты/коробки в 3D и показывает отчёт (стратегия, статус, метрики, чанки, пометки, неразмещённые).
+4. `scripts/main.gd` рисует палеты/коробки в 3D и показывает отчёт (набор, стратегия, статус, метрики, чанки, пометки, неразмещённые).
 
 Ядро палетизации при этом не зависит от Godot.
 
-## Выбор стратегии
+## Выбор набора и стратегии
 
-В панели демо есть выпадающий список **«Стратегия»**:
+В панели демо два выпадающих списка:
 
-- `Beam Search (4)` — по умолчанию;
-- `Beam Search (8)`;
-- `Greedy + EP`;
-- `Layer-Based`.
+- **«Набор»**: `Смешанный (18)`, `Однородные (48)`, `Ограниченные ориентации (90)`;
+- **«Стратегия»**: `Beam Search (4)` (по умолчанию), `Beam Search (8)`, `Greedy + EP`, `Layer-Based`.
 
-Смена значения сразу пересчитывает раскладку: клиент передаёт хосту `--optimizer beam:4|beam:8|greedy|layer`,
-а строка **«Стратегия: …»** в отчёте берётся из поля `optimizer` ответа хоста. На `sample_request.json`
-Beam/Greedy дают `Solved` и 18/18, Layer-Based — `PartiallyPlaced` и 13/18 с другой раскладкой.
+Смена любого значения сразу пересчитывает раскладку: клиент передаёт хосту `--optimizer beam:4|beam:8|greedy|layer`,
+а строки **«Набор: …»** и **«Стратегия: …»** в отчёте показывают текущий выбор (стратегия — из поля
+`optimizer` ответа хоста).
+
+Ожидаемые результаты на пресетах:
+
+| Набор | Beam Search (4) | Beam Search (8) | Greedy + EP | Layer-Based |
+|---|---|---|---|---|
+| Смешанный (18) | Solved 18/18 | Solved 18/18 | Solved 18/18 | PartiallyPlaced 13/18 |
+| Однородные (48) | SolvedBelowTolerance 48/48 | SolvedBelowTolerance 48/48 | SolvedBelowTolerance 48/48 | **Solved 48/48** (ровные слои) |
+| Ограниченные ориентации (90) | PartiallyPlacedBelowTolerance 81/90 | **PartiallyPlacedBelowTolerance 82/90** | PartiallyPlacedBelowTolerance 77/90 | PartiallyPlacedBelowTolerance 43/90 |
+
+Пресеты — урезанные копии бенчмарк-профилей `homogeneous-200` (48 товаров) и `restricted-100`
+(90 товаров), с теми же палетами и настройками.
 
 ## Запуск
 

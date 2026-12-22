@@ -18,6 +18,11 @@ const OPTIMIZER_OPTIONS := [
 	{"label": "Greedy + EP", "spec": "greedy"},
 	{"label": "Layer-Based", "spec": "layer"},
 ]
+const PRESET_OPTIONS := [
+	{"label": "Смешанный (18)", "path": "res://data/sample_request.json"},
+	{"label": "Однородные (48)", "path": "res://data/homogeneous.json"},
+	{"label": "Ограниченные ориентации (90)", "path": "res://data/restricted.json"},
+]
 
 @onready var _client = CLIENT_SCRIPT.new()
 
@@ -31,9 +36,11 @@ var _dragging := false
 
 var _root_3d: Node3D
 var _status_label: RichTextLabel
+var _preset_select: OptionButton
 var _optimizer_select: OptionButton
 var _solve_button: Button
 var _cancel_button: Button
+var _active_preset_label := ""
 
 var _last_result: Dictionary = {}
 var _last_error: String = ""
@@ -112,6 +119,20 @@ func _build_ui() -> void:
 	_status_label.text = "Запуск..."
 	vbox.add_child(_status_label)
 
+	var preset_row := HBoxContainer.new()
+	vbox.add_child(preset_row)
+
+	var preset_label := Label.new()
+	preset_label.text = "Набор:"
+	preset_row.add_child(preset_label)
+
+	_preset_select = OptionButton.new()
+	for preset in PRESET_OPTIONS:
+		_preset_select.add_item(str(preset["label"]))
+	_preset_select.selected = 0
+	_preset_select.item_selected.connect(_on_preset_selected)
+	preset_row.add_child(_preset_select)
+
 	var selector_row := HBoxContainer.new()
 	vbox.add_child(selector_row)
 
@@ -145,11 +166,14 @@ func _run_solve() -> void:
 	_clear_layout()
 	_status_label.text = "Расчёт..."
 	_solve_button.disabled = true
+	_preset_select.disabled = true
 	_optimizer_select.disabled = true
+	_active_preset_label = _selected_preset_label()
 
-	var request_text := FileAccess.get_file_as_string("res://data/sample_request.json")
+	var preset_path := _selected_preset_path()
+	var request_text := FileAccess.get_file_as_string(preset_path)
 	if request_text.strip_edges() == "":
-		_on_solve_failed("Не удалось прочитать res://data/sample_request.json")
+		_on_solve_failed("Не удалось прочитать %s" % preset_path)
 		return
 
 	var host_path := _resolve_host_path()
@@ -160,11 +184,28 @@ func _run_solve() -> void:
 	var ok: bool = _client.solve(request_text, host_path, 30.0, _selected_optimizer_spec())
 	if not ok:
 		_solve_button.disabled = false
+		_preset_select.disabled = false
 		_optimizer_select.disabled = false
+
+func _on_preset_selected(_index: int) -> void:
+	if not _client.is_running():
+		_run_solve()
 
 func _on_optimizer_selected(_index: int) -> void:
 	if not _client.is_running():
 		_run_solve()
+
+func _selected_preset_path() -> String:
+	var index := _preset_select.selected
+	if index < 0 or index >= PRESET_OPTIONS.size():
+		return str(PRESET_OPTIONS[0]["path"])
+	return str(PRESET_OPTIONS[index]["path"])
+
+func _selected_preset_label() -> String:
+	var index := _preset_select.selected
+	if index < 0 or index >= PRESET_OPTIONS.size():
+		return str(PRESET_OPTIONS[0]["label"])
+	return str(PRESET_OPTIONS[index]["label"])
 
 func _selected_optimizer_spec() -> String:
 	var index := _optimizer_select.selected
@@ -175,10 +216,12 @@ func _selected_optimizer_spec() -> String:
 func _on_cancel_pressed() -> void:
 	_client.cancel()
 	_solve_button.disabled = false
+	_preset_select.disabled = false
 	_optimizer_select.disabled = false
 
 func _on_solve_succeeded(response: Dictionary) -> void:
 	_solve_button.disabled = false
+	_preset_select.disabled = false
 	_optimizer_select.disabled = false
 	_last_result = response
 	_render_response(response)
@@ -186,6 +229,7 @@ func _on_solve_succeeded(response: Dictionary) -> void:
 
 func _on_solve_failed(message: String) -> void:
 	_solve_button.disabled = false
+	_preset_select.disabled = false
 	_optimizer_select.disabled = false
 	_last_error = message
 	_status_label.text = "[b]Ошибка[/b]\n" + _escape_bb(message)
@@ -339,6 +383,8 @@ func _add_box(parent: Node3D, placement: Dictionary, pallet_w: float, pallet_d: 
 
 func _build_report(response: Dictionary) -> String:
 	var lines: Array[String] = []
+	if _active_preset_label != "":
+		lines.append("[b]Набор:[/b] %s" % _escape_bb(_active_preset_label))
 	var status := str(response.get("status", ""))
 	lines.append("[b]Статус:[/b] %s" % _escape_bb(status))
 
