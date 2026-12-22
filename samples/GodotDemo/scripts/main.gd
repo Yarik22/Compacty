@@ -15,6 +15,7 @@ const TYPE_COLORS := [
 const ORIENTATION_ORDER := ["WDH", "DWH", "WHD", "HWD", "DHW", "HDW"]
 const RECORD_PATH := "user://compacty_game_records.json"
 const MAGNET_RADIUS_MM := 25.0
+const DIFF_POSITION_TOLERANCE_MM := 50
 const DEFAULT_REQUEST_PATH := "res://data/sample_request.json"
 const DEMO_RECORD_KEY := "demo"
 const AUTO_COMPARE_SPEC := "beam:4"
@@ -1450,11 +1451,12 @@ func _refresh_diff_controls() -> void:
 		if not has_diff:
 			_finish_diff_label.text = ""
 		elif _layout_diff_ids.is_empty():
-			_finish_diff_label.text = "Отличия: раскладки совпадают."
+			_finish_diff_label.text = "Отличия: раскладки совпадают (сдвиг до %d мм не считается отличием)." % DIFF_POSITION_TOLERANCE_MM
 		else:
-			_finish_diff_label.text = "Отличия: подсвечено %d %s розовым — размещение или ориентация отличаются от другой раскладки (или товар есть только в одной из них)." % [
+			_finish_diff_label.text = "Отличия: подсвечено %d %s розовым — сдвиг больше %d мм, другая ориентация или товар только в одной раскладке." % [
 				_layout_diff_ids.size(),
 				_plural_items(_layout_diff_ids.size()),
+				DIFF_POSITION_TOLERANCE_MM,
 			]
 	_apply_finish_card_mode()
 
@@ -1497,17 +1499,33 @@ func _placements_by_item_id(response: Dictionary) -> Dictionary:
 			var size_raw = pl.get("size", {})
 			var origin: Dictionary = origin_raw if typeof(origin_raw) == TYPE_DICTIONARY else {}
 			var size: Dictionary = size_raw if typeof(size_raw) == TYPE_DICTIONARY else {}
-			var key := "%s|%d|%d|%d|%d|%d|%d" % [
-				pallet_id,
-				int(round(float(origin.get("x", 0)))),
-				int(round(float(origin.get("y", 0)))),
-				int(round(float(origin.get("z", 0)))),
-				int(round(float(size.get("width", 0)))),
-				int(round(float(size.get("depth", 0)))),
-				int(round(float(size.get("height", 0)))),
-			]
-			result[item_id] = key
+			result[item_id] = {
+				"pallet_id": pallet_id,
+				"x": int(round(float(origin.get("x", 0)))),
+				"y": int(round(float(origin.get("y", 0)))),
+				"z": int(round(float(origin.get("z", 0)))),
+				"width": int(round(float(size.get("width", 0)))),
+				"depth": int(round(float(size.get("depth", 0)))),
+				"height": int(round(float(size.get("height", 0)))),
+			}
 	return result
+
+func _placements_match(first: Dictionary, second: Dictionary) -> bool:
+	if str(first.get("pallet_id", "")) != str(second.get("pallet_id", "")):
+		return false
+	if int(first.get("width", 0)) != int(second.get("width", 0)):
+		return false
+	if int(first.get("depth", 0)) != int(second.get("depth", 0)):
+		return false
+	if int(first.get("height", 0)) != int(second.get("height", 0)):
+		return false
+	if absi(int(first.get("x", 0)) - int(second.get("x", 0))) > DIFF_POSITION_TOLERANCE_MM:
+		return false
+	if absi(int(first.get("y", 0)) - int(second.get("y", 0))) > DIFF_POSITION_TOLERANCE_MM:
+		return false
+	if absi(int(first.get("z", 0)) - int(second.get("z", 0))) > DIFF_POSITION_TOLERANCE_MM:
+		return false
+	return true
 
 func _diff_item_ids_between(first: Dictionary, second: Dictionary) -> Dictionary:
 	var first_map := _placements_by_item_id(first)
@@ -1515,7 +1533,12 @@ func _diff_item_ids_between(first: Dictionary, second: Dictionary) -> Dictionary
 	var diff: Dictionary = {}
 	for raw_id in first_map.keys():
 		var item_id := str(raw_id)
-		if not second_map.has(item_id) or str(first_map[raw_id]) != str(second_map[item_id]):
+		if not second_map.has(item_id):
+			diff[item_id] = true
+			continue
+		var first_pl: Dictionary = first_map[raw_id]
+		var second_pl: Dictionary = second_map[item_id]
+		if not _placements_match(first_pl, second_pl):
 			diff[item_id] = true
 	for raw_id in second_map.keys():
 		var item_id := str(raw_id)
