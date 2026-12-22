@@ -88,6 +88,90 @@ public sealed class PalletizationEngine
         }
     }
 
+    /// <summary>
+    /// Evaluates a caller-supplied layout without running an optimizer. Uses the same independent
+    /// validator, analyzer, evaluation policy, note rules and picking planner as <see cref="Solve"/>.
+    /// Useful for manual placement UIs and external tools.
+    /// </summary>
+    public PalletizationResult EvaluateLayout(
+        PalletizationRequest? request,
+        IEnumerable<Placement>? placements,
+        IEnumerable<ItemId>? unplaced,
+        CancellationToken cancellationToken = default)
+    {
+        var errors = ValidateRequest(request, out var problem, out var rules);
+        if (errors.Count > 0 || problem is null || rules is null)
+        {
+            return PalletizationResult.Invalid(errors);
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return PalletizationResult.Cancelled();
+        }
+
+        var placementList = placements?.ToList() ?? throw new ArgumentNullException(nameof(placements));
+        if (placementList.Any(p => p is null))
+        {
+            throw new ArgumentException("Placement must not be null.", nameof(placements));
+        }
+
+        var unplacedIds = unplaced?.ToList() ?? throw new ArgumentNullException(nameof(unplaced));
+        var placementsByPallet = problem.Pallets.ToDictionary(p => p.Id, _ => new List<Placement>());
+        foreach (var placement in placementList)
+        {
+            if (!placementsByPallet.TryGetValue(placement.PalletId, out var list))
+            {
+                throw new ArgumentException(
+                    $"Placement of item '{placement.ItemId}' references unknown pallet '{placement.PalletId}'.",
+                    nameof(placements));
+            }
+
+            list.Add(placement);
+        }
+
+        var palletLayouts = new List<PalletLayout>(problem.Pallets.Count);
+        foreach (var pallet in problem.Pallets)
+        {
+            palletLayouts.Add(new PalletLayout(pallet, placementsByPallet[pallet.Id]));
+        }
+
+        var baseLayout = new FinalLayout(palletLayouts, unplacedIds);
+        var context = new RuleContext(problem);
+        var notes = new List<InformationalNote>();
+        foreach (var noteRule in rules.NoteRules)
+        {
+            notes.AddRange(noteRule.Generate(baseLayout, context));
+        }
+
+        var finalLayout = notes.Count == 0
+            ? baseLayout
+            : new FinalLayout(palletLayouts, unplacedIds, notes);
+
+        var validation = _validator.Validate(finalLayout, problem, rules);
+        var measurements = _analyzer.Analyze(finalLayout, problem);
+        var evaluation = _policy.Evaluate(finalLayout, validation, measurements, problem);
+        var pickingPlan = _pickingPlanner.Build(finalLayout, problem);
+        var unplacedItems = new List<UnplacedItem>(unplacedIds.Count);
+        foreach (var itemId in unplacedIds)
+        {
+            unplacedItems.Add(new UnplacedItem(
+                itemId,
+                UnplacedReasonCode.NoAdmissiblePosition,
+                $"Item '{itemId}' is not placed in the layout.",
+                new Dictionary<string, int>(StringComparer.Ordinal)));
+        }
+
+        return new PalletizationResult(
+            evaluation.Status,
+            finalLayout,
+            evaluation,
+            pickingPlan,
+            unplacedItems,
+            null,
+            null);
+    }
+
     private static List<InputError> ValidateRequest(
         PalletizationRequest? request,
         out PalletizationProblem? problem,
