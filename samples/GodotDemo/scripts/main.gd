@@ -35,6 +35,8 @@ var _auto_rotate := true
 var _dragging := false
 
 var _root_3d: Node3D
+var _panel: PanelContainer
+var _status_scroll: ScrollContainer
 var _status_label: RichTextLabel
 var _preset_select: OptionButton
 var _optimizer_select: OptionButton
@@ -112,24 +114,32 @@ func _build_ui() -> void:
 	var canvas := CanvasLayer.new()
 	add_child(canvas)
 
-	var panel := PanelContainer.new()
-	panel.position = Vector2(16, 16)
-	panel.size = Vector2(560, 0)
-	canvas.add_child(panel)
+	_panel = PanelContainer.new()
+	_panel.position = Vector2(16, 16)
+	_panel.size = Vector2(560, 0)
+	canvas.add_child(_panel)
 
 	var vbox := VBoxContainer.new()
-	panel.add_child(vbox)
+	_panel.add_child(vbox)
+
+	_status_scroll = ScrollContainer.new()
+	_status_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_status_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_status_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	_status_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	_status_scroll.custom_minimum_size = Vector2(0, 96)
+	vbox.add_child(_status_scroll)
 
 	_status_label = RichTextLabel.new()
 	_status_label.bbcode_enabled = true
 	_status_label.fit_content = true
 	_status_label.scroll_active = false
 	_status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_status_label.custom_minimum_size = Vector2(520, 0)
+	_status_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_status_label.text = "Запуск..."
-	vbox.add_child(_status_label)
+	_status_scroll.add_child(_status_label)
 
-	var preset_row := HBoxContainer.new()
+	var preset_row := HFlowContainer.new()
 	vbox.add_child(preset_row)
 
 	var preset_label := Label.new()
@@ -143,7 +153,7 @@ func _build_ui() -> void:
 	_preset_select.item_selected.connect(_on_preset_selected)
 	preset_row.add_child(_preset_select)
 
-	var selector_row := HBoxContainer.new()
+	var selector_row := HFlowContainer.new()
 	vbox.add_child(selector_row)
 
 	var selector_label := Label.new()
@@ -157,7 +167,7 @@ func _build_ui() -> void:
 	_optimizer_select.item_selected.connect(_on_optimizer_selected)
 	selector_row.add_child(_optimizer_select)
 
-	var picking_row := HBoxContainer.new()
+	var picking_row := HFlowContainer.new()
 	vbox.add_child(picking_row)
 
 	var picking_label := Label.new()
@@ -185,7 +195,7 @@ func _build_ui() -> void:
 	picking_row.add_child(_step_label)
 	_set_picking_controls_enabled(false)
 
-	var buttons := HBoxContainer.new()
+	var buttons := HFlowContainer.new()
 	vbox.add_child(buttons)
 
 	_solve_button = Button.new()
@@ -197,6 +207,23 @@ func _build_ui() -> void:
 	_cancel_button.text = "Отменить"
 	_cancel_button.pressed.connect(_on_cancel_pressed)
 	buttons.add_child(_cancel_button)
+
+	get_viewport().size_changed.connect(_layout_ui)
+	_layout_ui()
+
+func _layout_ui() -> void:
+	if _panel == null:
+		return
+	var viewport_size: Vector2 = get_viewport().get_visible_rect().size
+	var margin: float = 16.0
+	var available_width: float = maxf(240.0, viewport_size.x - margin * 2.0)
+	var available_height: float = maxf(180.0, viewport_size.y - margin * 2.0)
+	var preferred_width: float = clampf(viewport_size.x * 0.42, 360.0, 720.0)
+	var panel_width: float = minf(available_width, preferred_width)
+	_panel.position = Vector2(margin, margin)
+	_panel.size = Vector2(panel_width, available_height)
+	if _status_label != null:
+		_status_label.custom_minimum_size = Vector2(maxf(1.0, panel_width - 36.0), 0.0)
 
 func _run_solve() -> void:
 	_last_error = ""
