@@ -54,7 +54,9 @@ var _finish_result_label: Label
 var _finish_details_label: Label
 var _finish_record_label: Label
 var _finish_auto_label: Label
+var _finish_diff_label: Label
 var _layout_toggle_button: Button
+var _diff_toggle_button: CheckButton
 var _finish_collapse_button: Button
 var _play_again_button: Button
 var _finish_collapsed := false
@@ -62,6 +64,9 @@ var _finish_collapsed_auto := false
 var _game_manual_layout_response: Dictionary = {}
 var _game_auto_layout_response: Dictionary = {}
 var _showing_auto_layout := false
+var _layout_diff_ids: Dictionary = {}
+var _diff_render_ids: Dictionary = {}
+var _diff_highlight_enabled := true
 
 var _game_ghost: MeshInstance3D
 var _game_ghost_material: StandardMaterial3D
@@ -74,6 +79,7 @@ var _pallet_render_info: Dictionary = {}
 var _item_mesh_nodes: Dictionary = {}
 var _item_mesh_materials: Dictionary = {}
 var _removal_highlight_material: StandardMaterial3D
+var _diff_highlight_material: StandardMaterial3D
 var _highlighted_item_id := ""
 var _rmb_down := false
 var _last_mouse_pos := Vector2(-1.0, -1.0)
@@ -177,6 +183,13 @@ func _build_scene() -> void:
 	_removal_highlight_material.emission_enabled = true
 	_removal_highlight_material.emission = Color(1.0, 0.25, 0.10)
 	_removal_highlight_material.emission_energy_multiplier = 0.45
+
+	_diff_highlight_material = StandardMaterial3D.new()
+	_diff_highlight_material.albedo_color = Color(1.0, 0.22, 0.72)
+	_diff_highlight_material.roughness = 0.35
+	_diff_highlight_material.emission_enabled = true
+	_diff_highlight_material.emission = Color(0.95, 0.12, 0.60)
+	_diff_highlight_material.emission_energy_multiplier = 0.55
 
 
 
@@ -947,7 +960,7 @@ func _add_pallet_frame(parent: Node3D, pw: float, pd: float, ph: float) -> void:
 	parent.add_child(mesh_instance)
 
 
-func _add_box(parent: Node3D, placement: Dictionary, pallet_w: float, pallet_d: float, color: Color) -> void:
+func _add_box(parent: Node3D, placement: Dictionary, pallet_w: float, pallet_d: float, color: Color, diff_highlighted: bool = false) -> void:
 	var item_id := str(placement.get("itemId", "item"))
 	var origin: Dictionary = placement.get("origin", {})
 	var size: Dictionary = placement.get("size", {})
@@ -967,6 +980,9 @@ func _add_box(parent: Node3D, placement: Dictionary, pallet_w: float, pallet_d: 
 	mat.albedo_color = color
 	mat.roughness = 0.6
 	mesh_instance.material_override = mat
+	if diff_highlighted and _diff_highlight_material != null:
+		mesh_instance.material_override = _diff_highlight_material
+		_diff_render_ids[item_id] = true
 
 	# Engine: X right, Y depth, Z up. Godot: X right, Y up, Z depth.
 	# Center pallet in X/Z and place base at Y=0.
@@ -1213,11 +1229,24 @@ func _build_finish_card(canvas: CanvasLayer) -> void:
 	_finish_auto_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_finish_auto_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	finish_vbox.add_child(_finish_auto_label)
+	_finish_diff_label = Label.new()
+	_finish_diff_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finish_diff_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_finish_diff_label.add_theme_font_size_override("font_size", 14)
+	_finish_diff_label.visible = false
+	finish_vbox.add_child(_finish_diff_label)
 
 	var finish_buttons := HFlowContainer.new()
 	finish_buttons.alignment = FlowContainer.ALIGNMENT_CENTER
 	finish_buttons.add_theme_constant_override("h_separation", 8)
 	finish_vbox.add_child(finish_buttons)
+	_diff_toggle_button = CheckButton.new()
+	_diff_toggle_button.text = "Подсветить отличия"
+	_diff_toggle_button.tooltip_text = "Подсвечивать розовым товары, размещённые иначе, чем в другой раскладке"
+	_diff_toggle_button.button_pressed = true
+	_diff_toggle_button.visible = false
+	_diff_toggle_button.toggled.connect(_on_diff_toggle_toggled)
+	finish_buttons.add_child(_diff_toggle_button)
 	_layout_toggle_button = Button.new()
 	_layout_toggle_button.text = "Показать авторасчёт"
 	_layout_toggle_button.tooltip_text = "Переключить 3D-сцену между ручной и автоматической раскладкой"
@@ -1304,6 +1333,7 @@ func _layout_ui() -> void:
 		_finish_details_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
 		_finish_record_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
 		_finish_auto_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
+		_finish_diff_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
 		_finish_panel.reset_size()
 		var finish_size: Vector2 = _finish_panel.get_combined_minimum_size()
 		_finish_panel.size = finish_size
@@ -1339,6 +1369,7 @@ func _apply_finish_card_mode() -> void:
 	_finish_details_label.visible = expanded and _finish_details_label.text != ""
 	_finish_record_label.visible = expanded and _finish_record_label.text != ""
 	_finish_auto_label.visible = expanded and _finish_auto_label.text != ""
+	_finish_diff_label.visible = expanded and _finish_diff_label.text != ""
 	_finish_compact_label.visible = _finish_collapsed
 	if _finish_collapse_button != null:
 		_finish_collapse_button.text = "Развернуть" if _finish_collapsed else "Свернуть"
@@ -1395,12 +1426,119 @@ func _refresh_layout_toggle() -> void:
 		_layout_toggle_button.text = "Показать мою раскладку" if _showing_auto_layout else "Показать авторасчёт"
 	_layout_toggle_button.disabled = not available or _game_waiting
 
+func _has_layout_diff() -> bool:
+	return not _game_manual_layout_response.is_empty() and _has_auto_layout()
+
+func _plural_items(count: int) -> String:
+	var last_two := count % 100
+	if last_two >= 11 and last_two <= 14:
+		return "товаров"
+	var last := count % 10
+	if last == 1:
+		return "товар"
+	if last >= 2 and last <= 4:
+		return "товара"
+	return "товаров"
+
+func _refresh_diff_controls() -> void:
+	var has_diff := _has_layout_diff()
+	if _diff_toggle_button != null:
+		_diff_toggle_button.visible = has_diff
+		_diff_toggle_button.disabled = not has_diff or _game_waiting
+		_diff_toggle_button.set_pressed_no_signal(_diff_highlight_enabled)
+	if _finish_diff_label != null:
+		if not has_diff:
+			_finish_diff_label.text = ""
+		elif _layout_diff_ids.is_empty():
+			_finish_diff_label.text = "Отличия: раскладки совпадают."
+		else:
+			_finish_diff_label.text = "Отличия: подсвечено %d %s розовым — размещение или ориентация отличаются от другой раскладки (или товар есть только в одной из них)." % [
+				_layout_diff_ids.size(),
+				_plural_items(_layout_diff_ids.size()),
+			]
+	_apply_finish_card_mode()
+
 func _set_finish_buttons_enabled(enabled: bool) -> void:
 	if _play_again_button != null:
 		_play_again_button.disabled = not enabled
 	_refresh_layout_toggle()
 	if _layout_toggle_button != null and not enabled:
 		_layout_toggle_button.disabled = true
+	_refresh_diff_controls()
+	if _diff_toggle_button != null and not enabled:
+		_diff_toggle_button.disabled = true
+
+func _placements_by_item_id(response: Dictionary) -> Dictionary:
+	var result: Dictionary = {}
+	var layout = response.get("finalLayout", null)
+	if typeof(layout) != TYPE_DICTIONARY:
+		return result
+	var pallets = layout.get("pallets", [])
+	if typeof(pallets) != TYPE_ARRAY:
+		return result
+	for p in pallets:
+		if typeof(p) != TYPE_DICTIONARY:
+			continue
+		var pallet_raw = p.get("pallet", null)
+		var pallet_id := ""
+		if typeof(pallet_raw) == TYPE_DICTIONARY:
+			pallet_id = str((pallet_raw as Dictionary).get("id", ""))
+		var placements = p.get("placements", [])
+		if typeof(placements) != TYPE_ARRAY:
+			continue
+		for raw in placements:
+			if typeof(raw) != TYPE_DICTIONARY:
+				continue
+			var pl: Dictionary = raw
+			var item_id := str(pl.get("itemId", ""))
+			if item_id == "":
+				continue
+			var origin_raw = pl.get("origin", {})
+			var size_raw = pl.get("size", {})
+			var origin: Dictionary = origin_raw if typeof(origin_raw) == TYPE_DICTIONARY else {}
+			var size: Dictionary = size_raw if typeof(size_raw) == TYPE_DICTIONARY else {}
+			var key := "%s|%d|%d|%d|%d|%d|%d" % [
+				pallet_id,
+				int(round(float(origin.get("x", 0)))),
+				int(round(float(origin.get("y", 0)))),
+				int(round(float(origin.get("z", 0)))),
+				int(round(float(size.get("width", 0)))),
+				int(round(float(size.get("depth", 0)))),
+				int(round(float(size.get("height", 0)))),
+			]
+			result[item_id] = key
+	return result
+
+func _diff_item_ids_between(first: Dictionary, second: Dictionary) -> Dictionary:
+	var first_map := _placements_by_item_id(first)
+	var second_map := _placements_by_item_id(second)
+	var diff: Dictionary = {}
+	for raw_id in first_map.keys():
+		var item_id := str(raw_id)
+		if not second_map.has(item_id) or str(first_map[raw_id]) != str(second_map[item_id]):
+			diff[item_id] = true
+	for raw_id in second_map.keys():
+		var item_id := str(raw_id)
+		if not first_map.has(item_id):
+			diff[item_id] = true
+	return diff
+
+func _render_finish_layout() -> void:
+	var response: Dictionary = _game_auto_layout_response if _showing_auto_layout else _game_manual_layout_response
+	if response.is_empty():
+		return
+	var diff_ids: Dictionary = {}
+	if _diff_highlight_enabled and _has_layout_diff():
+		diff_ids = _layout_diff_ids
+	_render_response(response, diff_ids)
+
+func _on_diff_toggle_toggled(pressed: bool) -> void:
+	if not _has_layout_diff():
+		return
+	_diff_highlight_enabled = pressed
+	_render_finish_layout()
+	_refresh_diff_controls()
+	_layout_ui()
 
 func _on_layout_toggle_pressed() -> void:
 	if _finish_panel == null or not _finish_panel.visible:
@@ -1411,16 +1549,17 @@ func _on_layout_toggle_pressed() -> void:
 		return
 	_showing_auto_layout = not _showing_auto_layout
 	if _showing_auto_layout:
-		_render_response(_game_auto_layout_response)
+		_render_finish_layout()
 		if not _finish_collapsed:
 			_finish_collapsed_auto = true
 			_set_finish_collapsed(true)
 	else:
-		_render_response(_game_manual_layout_response)
+		_render_finish_layout()
 		if _finish_collapsed and _finish_collapsed_auto:
 			_finish_collapsed_auto = false
 			_set_finish_collapsed(false)
 	_refresh_layout_toggle()
+	_refresh_diff_controls()
 	_layout_ui()
 
 func _show_message(text: String) -> void:
@@ -1454,6 +1593,9 @@ func _start_game_from_text(request_text: String, record_key: String) -> bool:
 	_game_manual_layout_response = {}
 	_game_auto_layout_response = {}
 	_showing_auto_layout = false
+	_layout_diff_ids = {}
+	_diff_render_ids = {}
+	_diff_highlight_enabled = true
 	_finish_collapsed = false
 	_finish_collapsed_auto = false
 	_game_finish_score = 0
@@ -1469,6 +1611,7 @@ func _start_game_from_text(request_text: String, record_key: String) -> bool:
 	_clear_layout()
 	_finish_panel.visible = false
 	_refresh_layout_toggle()
+	_refresh_diff_controls()
 	_set_hud_visible(true)
 	_populate_game_pallets()
 	_prepare_current_game_item()
@@ -2260,7 +2403,10 @@ func _handle_finish_failure(message: String) -> void:
 	_game_manual_layout_response = {}
 	_game_auto_layout_response = {}
 	_showing_auto_layout = false
+	_layout_diff_ids = {}
+	_diff_render_ids = {}
 	_refresh_layout_toggle()
+	_refresh_diff_controls()
 	_show_finish_card("Ошибка подсчёта", "", message, "", "", "", true)
 	if _autotest:
 		_autotest_fail(message)
@@ -2345,7 +2491,10 @@ func _handle_game_finish_response(response: Dictionary) -> void:
 		_game_manual_layout_response = {}
 		_game_auto_layout_response = {}
 		_showing_auto_layout = false
+		_layout_diff_ids = {}
+		_diff_render_ids = {}
 		_refresh_layout_toggle()
+		_refresh_diff_controls()
 		_show_finish_card("Ошибка подсчёта", "", msg, "", "", "", true)
 		if _autotest:
 			_autotest_fail(msg)
@@ -2354,7 +2503,10 @@ func _handle_game_finish_response(response: Dictionary) -> void:
 	_game_manual_layout_response = response
 	_game_auto_layout_response = {}
 	_showing_auto_layout = false
+	_layout_diff_ids = {}
+	_diff_highlight_enabled = true
 	_refresh_layout_toggle()
+	_refresh_diff_controls()
 	_render_response(response)
 	var eval_raw = response.get("evaluation", null)
 	var eval: Dictionary = eval_raw if typeof(eval_raw) == TYPE_DICTIONARY else {}
@@ -2389,7 +2541,9 @@ func _launch_game_auto_compare() -> void:
 	if host_path == "":
 		_game_auto_layout_response = {}
 		_showing_auto_layout = false
+		_layout_diff_ids = {}
 		_refresh_layout_toggle()
+		_refresh_diff_controls()
 		_finish_auto_label.text = "Авторасчёт: недоступен (хост не найден)"
 		_set_finish_buttons_enabled(true)
 		_layout_ui()
@@ -2401,7 +2555,9 @@ func _launch_game_auto_compare() -> void:
 		_pending_action = ""
 		_game_auto_layout_response = {}
 		_showing_auto_layout = false
+		_layout_diff_ids = {}
 		_refresh_layout_toggle()
+		_refresh_diff_controls()
 		_finish_auto_label.text = "Авторасчёт: ошибка запуска"
 		_set_finish_buttons_enabled(true)
 		_layout_ui()
@@ -2414,13 +2570,19 @@ func _handle_game_compare_response(response: Dictionary) -> void:
 		var msg := str(err.get("message", "Unknown host error")) if typeof(err) == TYPE_DICTIONARY else "Unknown host error"
 		_game_auto_layout_response = {}
 		_showing_auto_layout = false
+		_layout_diff_ids = {}
+		_diff_render_ids = {}
 		_refresh_layout_toggle()
+		_refresh_diff_controls()
 		_finish_auto_label.text = "Авторасчёт: ошибка — %s" % msg
 		_layout_ui()
 		return
 	_game_auto_layout_response = response
 	_showing_auto_layout = false
+	_layout_diff_ids = _diff_item_ids_between(_game_manual_layout_response, response)
 	_refresh_layout_toggle()
+	_refresh_diff_controls()
+	_render_finish_layout()
 	var eval_raw = response.get("evaluation", null)
 	var eval: Dictionary = eval_raw if typeof(eval_raw) == TYPE_DICTIONARY else {}
 	var auto_score := _compute_game_score(eval, elapsed_ms)
@@ -2443,6 +2605,7 @@ func _handle_game_compare_response(response: Dictionary) -> void:
 		total,
 		compare_text,
 	]
+	_apply_finish_card_mode()
 	_layout_ui()
 
 func _update_hud() -> void:
@@ -2536,7 +2699,10 @@ func _on_solve_failed(message: String) -> void:
 	if action == "game_compare":
 		_game_auto_layout_response = {}
 		_showing_auto_layout = false
+		_layout_diff_ids = {}
+		_diff_render_ids = {}
 		_refresh_layout_toggle()
+		_refresh_diff_controls()
 		_finish_auto_label.text = "Авторасчёт: ошибка — %s" % message
 		_set_finish_buttons_enabled(true)
 		_layout_ui()
@@ -2604,8 +2770,9 @@ func _clear_layout() -> void:
 	_pallet_render_info = {}
 	_item_mesh_nodes = {}
 	_item_mesh_materials = {}
+	_diff_render_ids = {}
 
-func _render_response(response: Dictionary) -> void:
+func _render_response(response: Dictionary, diff_ids: Dictionary = {}) -> void:
 	_clear_layout()
 	if response.get("ok", false) != true:
 		var err = response.get("error", {})
@@ -2677,8 +2844,9 @@ func _render_response(response: Dictionary) -> void:
 				type_color_map[type_id] = TYPE_COLORS[next_color % TYPE_COLORS.size()]
 				next_color += 1
 			var color: Color = type_color_map[type_id]
-			_add_box(pallet_node, pl, pw, pd, color)
 			var placement_dict: Dictionary = pl
+			var render_item_id := str(placement_dict.get("itemId", ""))
+			_add_box(pallet_node, pl, pw, pd, color, diff_ids.has(render_item_id))
 			var origin_raw = placement_dict.get("origin", {})
 			var size_raw = placement_dict.get("size", {})
 			if typeof(origin_raw) == TYPE_DICTIONARY and typeof(size_raw) == TYPE_DICTIONARY:
