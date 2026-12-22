@@ -20,6 +20,8 @@ const DEMO_RECORD_KEY := "demo"
 const AUTO_COMPARE_SPEC := "beam:4"
 const AUTO_COMPARE_LABEL := "Beam Search (4)"
 const DEFAULT_SKIP_LIMIT_PERCENT := 10.0
+const GHOST_MOVE_SPEED := 18.0
+const GHOST_ROTATE_SPEED := 18.0
 
 @onready var _client = CLIENT_SCRIPT.new()
 
@@ -56,6 +58,9 @@ var _play_again_button: Button
 var _game_ghost: MeshInstance3D
 var _game_ghost_material: StandardMaterial3D
 var _game_preview_valid := false
+var _ghost_target_position := Vector3.ZERO
+var _ghost_target_quaternion := Quaternion.IDENTITY
+var _ghost_orientation_quat := Quaternion.IDENTITY
 var _pick_surfaces: Array = []
 var _pallet_render_info: Dictionary = {}
 var _game_history: Array = []
@@ -1413,6 +1418,7 @@ func _populate_orientations(item: Dictionary) -> void:
 			"size": Vector3i(int(item.get("width", 0)), int(item.get("depth", 0)), int(item.get("height", 0))),
 		})
 	_game_orientation_index = 0
+	_ghost_orientation_quat = Quaternion.IDENTITY
 	_update_orientation_ui()
 
 func _current_orientation_name() -> String:
@@ -1468,23 +1474,29 @@ func _update_orientation_ui() -> void:
 	if _rotate_right_button != null:
 		_rotate_right_button.disabled = not can_yaw
 
-func _rotate_orientation_axis(axis: String) -> void:
+func _rotate_orientation_axis(axis: String, direction: int = 1) -> void:
 	if not _game_active or _game_waiting or _game_orientations.size() <= 1:
 		return
 	var target_index := _orientation_index_for(_orientation_axis_target(axis))
 	if target_index < 0:
 		return
 	_game_orientation_index = target_index
+	var delta_q: Quaternion
+	if axis == "yaw":
+		delta_q = Quaternion(Vector3.UP, float(direction) * PI / 2.0)
+	else:
+		delta_q = Quaternion(Vector3.RIGHT, float(direction) * PI / 2.0)
+	_ghost_orientation_quat = (delta_q * _ghost_orientation_quat).normalized()
 	_game_message = ""
 	_update_orientation_ui()
 	_update_hud()
 	_update_game_preview()
 
 func _on_rotate_left_pressed() -> void:
-	_rotate_orientation_axis("yaw")
+	_rotate_orientation_axis("yaw", -1)
 
 func _on_rotate_right_pressed() -> void:
-	_rotate_orientation_axis("yaw")
+	_rotate_orientation_axis("yaw", 1)
 
 func _prepare_current_game_item() -> void:
 	if not _game_active:
@@ -1799,15 +1811,22 @@ func _update_game_preview() -> void:
 			_game_ghost_material.albedo_color = Color(0.95, 0.28, 0.24, 0.45)
 	var ghost_box := _game_ghost.mesh as BoxMesh
 	if ghost_box != null:
+		var base_w := float(item.get("width", oriented.x)) * MM
+		var base_h := float(item.get("height", oriented.z)) * MM
+		var base_d := float(item.get("depth", oriented.y)) * MM
 		ghost_box.size = Vector3(
-			maxf(0.001, float(oriented.x) * MM - 0.004),
-			maxf(0.001, float(oriented.z) * MM - 0.004),
-			maxf(0.001, float(oriented.y) * MM - 0.004))
-	_game_ghost.position = Vector3(
+			maxf(0.001, base_w - 0.004),
+			maxf(0.001, base_h - 0.004),
+			maxf(0.001, base_d - 0.004))
+	_ghost_target_position = Vector3(
 		node_x + (float(x) + float(oriented.x) / 2.0 - pallet_width / 2.0) * MM,
 		(float(z) + float(oriented.z) / 2.0) * MM,
 		(float(y) + float(oriented.y) / 2.0 - pallet_depth / 2.0) * MM)
-	_game_ghost.visible = true
+	_ghost_target_quaternion = _ghost_orientation_quat
+	if not _game_ghost.visible:
+		_game_ghost.position = _ghost_target_position
+		_game_ghost.quaternion = _ghost_target_quaternion
+		_game_ghost.visible = true
 
 func _hide_game_ghost() -> void:
 	if _game_ghost != null:
@@ -2328,15 +2347,15 @@ func _unhandled_input(event: InputEvent) -> void:
 		if key_event.pressed and not key_event.echo and _game_active and not _game_waiting:
 			if key_event.keycode == KEY_Q or key_event.physical_keycode == KEY_Q:
 				if key_event.shift_pressed:
-					_rotate_orientation_axis("tilt")
+					_rotate_orientation_axis("tilt", -1)
 				else:
-					_rotate_orientation_axis("yaw")
+					_rotate_orientation_axis("yaw", -1)
 				get_viewport().set_input_as_handled()
 			elif key_event.keycode == KEY_E or key_event.physical_keycode == KEY_E:
 				if key_event.shift_pressed:
-					_rotate_orientation_axis("tilt")
+					_rotate_orientation_axis("tilt", 1)
 				else:
-					_rotate_orientation_axis("yaw")
+					_rotate_orientation_axis("yaw", 1)
 				get_viewport().set_input_as_handled()
 			elif key_event.keycode == KEY_W or key_event.physical_keycode == KEY_W:
 				_on_game_skip_pressed()
@@ -2349,6 +2368,11 @@ func _process(delta: float) -> void:
 	if _auto_rotate and not _dragging and not _is_mouse_over_ui(get_viewport().get_mouse_position()):
 		_orbit_yaw += delta * 0.15
 		_update_camera()
+	if _game_ghost != null and _game_ghost.visible:
+		var pos_alpha := clampf(1.0 - exp(-GHOST_MOVE_SPEED * delta), 0.0, 1.0)
+		_game_ghost.position = _game_ghost.position.lerp(_ghost_target_position, pos_alpha)
+		var rot_alpha := clampf(1.0 - exp(-GHOST_ROTATE_SPEED * delta), 0.0, 1.0)
+		_game_ghost.quaternion = _game_ghost.quaternion.slerp(_ghost_target_quaternion, rot_alpha)
 	if _game_active and _game_timer_started:
 		_game_elapsed_sec += delta
 		var tenth := int(_game_elapsed_sec * 10.0)
