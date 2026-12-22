@@ -44,6 +44,8 @@ var _record_label: Label
 var _message_label: Label
 var _rotate_left_button: Button
 var _rotate_right_button: Button
+var _tilt_left_button: Button
+var _tilt_right_button: Button
 var _game_skip_button: Button
 var _game_undo_button: Button
 var _restart_button: Button
@@ -992,15 +994,25 @@ func _build_ui() -> void:
 	action_row.add_theme_constant_override("h_separation", 8)
 	vbox.add_child(action_row)
 	_rotate_left_button = Button.new()
-	_rotate_left_button.text = "⟲"
-	_rotate_left_button.tooltip_text = "Повернуть коробку (Q)"
+	_rotate_left_button.text = "Поворот ⟲"
+	_rotate_left_button.tooltip_text = "Поворот вокруг вертикальной оси (Q / E)"
 	_rotate_left_button.pressed.connect(_on_rotate_left_pressed)
 	action_row.add_child(_rotate_left_button)
 	_rotate_right_button = Button.new()
-	_rotate_right_button.text = "⟳"
-	_rotate_right_button.tooltip_text = "Повернуть коробку (E)"
+	_rotate_right_button.text = "Поворот ⟳"
+	_rotate_right_button.tooltip_text = "Поворот вокруг вертикальной оси (Q / E)"
 	_rotate_right_button.pressed.connect(_on_rotate_right_pressed)
 	action_row.add_child(_rotate_right_button)
+	_tilt_left_button = Button.new()
+	_tilt_left_button.text = "Наклон ⟲"
+	_tilt_left_button.tooltip_text = "Наклон вокруг горизонтальной оси (Shift+Q / Shift+E)"
+	_tilt_left_button.pressed.connect(_on_tilt_left_pressed)
+	action_row.add_child(_tilt_left_button)
+	_tilt_right_button = Button.new()
+	_tilt_right_button.text = "Наклон ⟳"
+	_tilt_right_button.tooltip_text = "Наклон вокруг горизонтальной оси (Shift+Q / Shift+E)"
+	_tilt_right_button.pressed.connect(_on_tilt_right_pressed)
+	action_row.add_child(_tilt_right_button)
 	_game_skip_button = Button.new()
 	_game_skip_button.text = "Пропустить"
 	_game_skip_button.pressed.connect(_on_game_skip_pressed)
@@ -1027,6 +1039,8 @@ func _build_ui() -> void:
 
 	_rotate_left_button.disabled = true
 	_rotate_right_button.disabled = true
+	_tilt_left_button.disabled = true
+	_tilt_right_button.disabled = true
 	_game_skip_button.disabled = true
 	get_viewport().size_changed.connect(_layout_ui)
 	_layout_ui()
@@ -1048,10 +1062,11 @@ func _build_legend(canvas: CanvasLayer) -> void:
 	legend_title.add_theme_font_size_override("font_size", 16)
 	legend_vbox.add_child(legend_title)
 	_add_legend_line(legend_vbox, "ЛКМ по сцене — поставить товар")
-	_add_legend_line(legend_vbox, "Q / E или ⟲ ⟳ — повернуть коробку")
+	_add_legend_line(legend_vbox, "Q / E — поворот вокруг вертикальной оси")
+	_add_legend_line(legend_vbox, "Shift+Q / Shift+E — наклон вокруг горизонтальной оси")
 	_add_legend_line(legend_vbox, "Перетаскивание ЛКМ — вращать камеру")
 	_add_legend_line(legend_vbox, "Колесо мыши — масштаб")
-	_add_legend_line(legend_vbox, "Кнопки: Пропустить · Назад · Заново")
+	_add_legend_line(legend_vbox, "Кнопки: Поворот ⟲⟳ · Наклон ⟲⟳ · Пропустить · Назад · Заново")
 	_add_legend_line(legend_vbox, "Пропуск — до 10% объёма набора")
 	_add_legend_swatch_line(legend_vbox, Color(0.25, 0.90, 0.50), "зелёный призрак — можно ставить")
 	_add_legend_swatch_line(legend_vbox, Color(0.95, 0.28, 0.24), "красный призрак — сюда нельзя")
@@ -1432,27 +1447,81 @@ func _current_orientation_name() -> String:
 		return str(entry.get("name", "WDH"))
 	return "WDH"
 
-func _update_orientation_ui() -> void:
-	var can_rotate := _game_active and not _game_waiting and _game_orientations.size() > 1
-	if _rotate_left_button != null:
-		_rotate_left_button.disabled = not can_rotate
-	if _rotate_right_button != null:
-		_rotate_right_button.disabled = not can_rotate
+func _orientation_axis_target(axis: String) -> String:
+	var name := _current_orientation_name()
+	if axis == "yaw":
+		match name:
+			"WDH":
+				return "DWH"
+			"DWH":
+				return "WDH"
+			"WHD":
+				return "HWD"
+			"HWD":
+				return "WHD"
+			"DHW":
+				return "HDW"
+			"HDW":
+				return "DHW"
+	else:
+		match name:
+			"WDH":
+				return "WHD"
+			"WHD":
+				return "WDH"
+			"DWH":
+				return "DHW"
+			"DHW":
+				return "DWH"
+			"HWD":
+				return "HDW"
+			"HDW":
+				return "HWD"
+	return ""
 
-func _rotate_orientation(delta: int) -> void:
+func _orientation_index_for(orientation_name: String) -> int:
+	for i in _game_orientations.size():
+		var entry: Dictionary = _game_orientations[i]
+		if str(entry.get("name", "")) == orientation_name:
+			return i
+	return -1
+
+func _update_orientation_ui() -> void:
+	var active := _game_active and not _game_waiting and _game_orientations.size() > 1
+	var can_yaw := active and _orientation_index_for(_orientation_axis_target("yaw")) >= 0
+	var can_tilt := active and _orientation_index_for(_orientation_axis_target("tilt")) >= 0
+	if _rotate_left_button != null:
+		_rotate_left_button.disabled = not can_yaw
+	if _rotate_right_button != null:
+		_rotate_right_button.disabled = not can_yaw
+	if _tilt_left_button != null:
+		_tilt_left_button.disabled = not can_tilt
+	if _tilt_right_button != null:
+		_tilt_right_button.disabled = not can_tilt
+
+func _rotate_orientation_axis(axis: String) -> void:
 	if not _game_active or _game_waiting or _game_orientations.size() <= 1:
 		return
-	_game_orientation_index = posmod(_game_orientation_index + delta, _game_orientations.size())
+	var target_index := _orientation_index_for(_orientation_axis_target(axis))
+	if target_index < 0:
+		return
+	_game_orientation_index = target_index
 	_game_message = ""
 	_update_orientation_ui()
 	_update_hud()
 	_update_game_preview()
 
 func _on_rotate_left_pressed() -> void:
-	_rotate_orientation(-1)
+	_rotate_orientation_axis("yaw")
 
 func _on_rotate_right_pressed() -> void:
-	_rotate_orientation(1)
+	_rotate_orientation_axis("yaw")
+
+func _on_tilt_left_pressed() -> void:
+	_rotate_orientation_axis("tilt")
+
+func _on_tilt_right_pressed() -> void:
+	_rotate_orientation_axis("tilt")
 
 func _prepare_current_game_item() -> void:
 	if not _game_active:
@@ -2302,10 +2371,16 @@ func _unhandled_input(event: InputEvent) -> void:
 		var key_event := event as InputEventKey
 		if key_event.pressed and not key_event.echo and _game_active and not _game_waiting:
 			if key_event.keycode == KEY_Q or key_event.physical_keycode == KEY_Q:
-				_rotate_orientation(-1)
+				if key_event.shift_pressed:
+					_rotate_orientation_axis("tilt")
+				else:
+					_rotate_orientation_axis("yaw")
 				get_viewport().set_input_as_handled()
 			elif key_event.keycode == KEY_E or key_event.physical_keycode == KEY_E:
-				_rotate_orientation(1)
+				if key_event.shift_pressed:
+					_rotate_orientation_axis("tilt")
+				else:
+					_rotate_orientation_axis("yaw")
 				get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
