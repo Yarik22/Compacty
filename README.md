@@ -2,12 +2,12 @@
 
 Независимое от Godot и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-22, итерация 10). Библиотека `Compacty.Palletization`
-> (`net11.0`, без внешних зависимостей) и 118 тестов готовы и проходят в Debug и Release. Интеграция со
+> **Статус:** MVP реализован (обновлено 2026-12-22, итерация 11). Библиотека `Compacty.Palletization`
+> (`net11.0`, без внешних зависимостей) и 119 тестов готовы и проходят в Debug и Release. Интеграция со
 > стандартным Godot через sidecar-хост `Compacty.Palletization.Host` (JSON-контракт) и демо на чистом
 > GDScript (`samples/GodotDemo`). Бенчмарк-инфраструктура (`benchmarks/`, Baseline-отчёт M-01…M-09, время
-> ≤ 10 с), Beam Search и Layer-Based готовы; `--compare` сохраняет отчёт сравнения стратегий. Следующий шаг —
-> решение о стратегии по умолчанию; см. [docs/ROADMAP.md](docs/ROADMAP.md).
+> ≤ 10 с), Beam Search (стратегия по умолчанию, ширина 4) и Layer-Based готовы; `--compare` сохраняет
+> отчёт сравнения стратегий; см. [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Назначение
 
@@ -83,8 +83,8 @@ Console.WriteLine($"{result.Status}: {result.Evaluation?.PlacedCount}/{items.Len
 ```
 
 Публичная точка входа — `PalletizationEngine.Solve(PalletizationRequest?, CancellationToken)`.
-Конвейер: проверка входа → `IPlacementOptimizer` (по умолчанию `GreedyExtremePointsOptimizer`; для
-сравнения доступны `BeamSearchOptimizer` и `LayerBasedOptimizer`) → `FinalLayout` (все палеты, включая пустые)
+Конвейер: проверка входа → `IPlacementOptimizer` (по умолчанию `BeamSearchOptimizer` ширины 4; для
+сравнения и явного выбора доступны `GreedyExtremePointsOptimizer` и `LayerBasedOptimizer`) → `FinalLayout` (все палеты, включая пустые)
 → `INoteRule` → независимый `LayoutValidator` → `LayoutAnalyzer` → `EvaluationPolicy` → `PickingPlanner`.
 Ошибки входа возвращаются как `InvalidInput` с `InputErrors`; отмена — `Cancelled`; ожидаемые ошибки не
 бросаются исключениями. Для расширения можно передать свой `IPlacementOptimizer` в конструктор движка
@@ -142,17 +142,18 @@ Baseline-результаты воспроизводимы и сравнимы �
 ## Разработка Phase 4
 
 Кандидатные координаты вынесены в `ICandidateGenerator` с реализацией
-`ExtremePointCandidateGenerator`; Greedy+EP использует её по умолчанию. Генератор заполняет
+`ExtremePointCandidateGenerator`; все стратегии используют её по умолчанию. Генератор заполняет
 переиспользуемый список координат, сохраняет порядок перебора и не отвечает за допустимость —
 проверки границ, высоты, опоры и пересечений остаются в общем `PlacementEvaluator` и правилах.
 Состояние палеты вынесено в клонируемый `PalletSearchState`, состояние ветки поиска — в `SearchBranch`.
-`BeamSearchOptimizer(beamWidth: 4)` — альтернативная стратегия поверх того же генератора и проверок:
-ширина 1 точно воспроизводит Greedy, жадное продолжение всегда остаётся в луче, поэтому число
+`BeamSearchOptimizer(beamWidth: 4)` — стратегия по умолчанию (ADR-016) поверх того же генератора и
+проверок: ширина 1 точно воспроизводит Greedy, жадное продолжение всегда остаётся в луче, поэтому число
 размещённых товаров не меньше, чем у Greedy. `LayerBasedOptimizer` упаковывает товары в горизонтальные
 слои с одинаковой базовой высотой и высотой слоя не меньше высоты товара; на `homogeneous-200` он
 размещает 200/200 со статусом `Solved`, но на смешанных наборах уступает Greedy по числу товаров.
-`--compare 4` сохраняет сравнение трёх стратегий в `compare.md`/`compare.json`. Стратегия по умолчанию
-в движке пока Greedy; выбор — отдельным решением по отчёту.
+`--compare 4` сохраняет сравнение трёх стратегий в `compare.md`/`compare.json`; `--baseline` и
+`EngineBenchmarks` измеряют стратегию по умолчанию (Beam-4). Greedy остаётся доступным явно:
+`new PalletizationEngine(new GreedyExtremePointsOptimizer())`.
 
 Проверка Phase 4:
 
@@ -219,18 +220,18 @@ Compacty/
 ## Текущее состояние
 
 - **Реализовано (MVP-00…MVP-10):** ядро и публичный API, сценарии TS-01…TS-09, контрактные тесты,
-  тест производительности на 100 и 300 товарах (порог 10 с; в Debug — примерно 0,14 с и 0,36 с).
+  тест производительности на 100 и 300 товарах (порог 10 с; стратегия по умолчанию укладывается с запасом).
 - **Интеграция с Godot (sidecar):** хост `Compacty.Palletization.Host` (JSON-контракт, тесты `Host/`) и
   демо `samples/GodotDemo` на чистом GDScript для стандартного Godot 4.7.2; headless-проверка
   (`COMPACTY_AUTOTEST=1`) завершается статусом `Solved` и кодом 0.
 - **Бенчмарки (MVP-11):** `benchmarks/Compacty.Palletization.Benchmarks` — BenchmarkDotNet и
-  `--baseline`-отчёт (M-01…M-09) по 7 детерминированным наборам; время — единицы–десятки мс (запас до
-  10 с), нарушений жёстких ограничений 0.
-- **Тесты:** 118/118 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
-- **Phase 4:** генерация кандидатов и состояние ветки выделены; `BeamSearchOptimizer` и
-  `LayerBasedOptimizer` реализованы, `--compare` сохраняет отчёт сравнения. EMS и выбор стратегии по
-  умолчанию ещё впереди; по замерам Beam Search не уступает Greedy по числу товаров, а Layer-Based
-  выигрывает на однородных высотах.
+  `--baseline`-отчёт (M-01…M-09) по 7 детерминированным наборам для стратегии по умолчанию; время —
+  десятки–сотни мс (запас до 10 с), нарушений жёстких ограничений 0.
+- **Тесты:** 119/119 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
+- **Phase 4:** генерация кандидатов и состояние ветки выделены; `BeamSearchOptimizer`,
+  `LayerBasedOptimizer` и `--compare` с отчётом готовы. Стратегия по умолчанию — Beam Search ширины 4
+  (ADR-016): не уступает Greedy по числу товаров и укладывается в бюджет; Greedy и Layer-Based доступны
+  явно. EMS не реализован (отложен до подтверждённой нехватки плотности EP).
 - **Phase 6:** игровой слой поверх движка (интеграция с Godot уже выполнена через sidecar,
   Godot .NET edition не требуется).
 - Локальная эвристика оптимизатора: доля опоры ↓ больше → `z` меньше → дисбаланс после установки
