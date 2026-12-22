@@ -20,7 +20,14 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
     public const string SupportRejection = "support";
     public const string RuleRejection = "rule";
 
+    private readonly ICandidateGenerator _candidateGenerator;
+
     public string Id => OptimizerId;
+
+    public GreedyExtremePointsOptimizer(ICandidateGenerator? candidateGenerator = null)
+    {
+        _candidateGenerator = candidateGenerator ?? new ExtremePointCandidateGenerator();
+    }
 
     public PlacementSolution Optimize(
         PalletizationProblem problem,
@@ -58,6 +65,7 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
         var candidatesEvaluated = 0;
         var candidatesAccepted = 0;
         long itemsProcessed = 0;
+        var candidateOrigins = new List<Vec3>();
 
         for (var itemIndex = 0; itemIndex < problem.Items.Count; itemIndex++)
         {
@@ -105,38 +113,18 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
                 {
                     var baseArea = (long)orientedSize.Width * orientedSize.Depth;
 
-                    foreach (var point in state.ExtremePoints)
+                    candidateOrigins.Clear();
+                    _candidateGenerator.Generate(
+                        state.Pallet,
+                        orientedSize,
+                        overhangTolerance,
+                        state.ExtremePoints,
+                        state.ExtremePointSet,
+                        state.ZLevels,
+                        candidateOrigins);
+                    foreach (var point in candidateOrigins)
                     {
                         TryCandidate(palletIndex, orientation, point, orientedSize, baseArea);
-                    }
-
-                    var xAnchors = BuildWallAnchors(state.Pallet.Width, orientedSize.Width, overhangTolerance);
-                    if (xAnchors.Length == 0)
-                    {
-                        continue;
-                    }
-
-                    var yAnchors = BuildWallAnchors(state.Pallet.Depth, orientedSize.Depth, overhangTolerance);
-                    if (yAnchors.Length == 0)
-                    {
-                        continue;
-                    }
-
-                    foreach (var z in state.ZLevels)
-                    {
-                        foreach (var y in yAnchors)
-                        {
-                            foreach (var x in xAnchors)
-                            {
-                                var anchor = new Vec3(x, y, z);
-                                if (state.ExtremePointSet.Contains(anchor))
-                                {
-                                    continue;
-                                }
-
-                                TryCandidate(palletIndex, orientation, anchor, orientedSize, baseArea);
-                            }
-                        }
                     }
                 }
             }
@@ -305,29 +293,6 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
         }
 
         return (int)a.Orientation < (int)b.Orientation;
-    }
-
-    private static int[] BuildWallAnchors(int extent, int size, int tolerance)
-    {
-        var min = -tolerance;
-        var max = extent + tolerance - size;
-        if (min > max)
-        {
-            return Array.Empty<int>();
-        }
-
-        var values = new List<int>(4);
-        ReadOnlySpan<int> raw = stackalloc int[] { 0, -tolerance, extent + tolerance - size, extent - size };
-        foreach (var value in raw)
-        {
-            if (value >= min && value <= max && !values.Contains(value))
-            {
-                values.Add(value);
-            }
-        }
-
-        values.Sort();
-        return values.ToArray();
     }
 
     /// <summary>
