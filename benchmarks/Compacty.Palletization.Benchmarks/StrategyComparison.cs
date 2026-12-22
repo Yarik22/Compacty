@@ -1,11 +1,17 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
+using System.Text.Json;
 using Compacty.Palletization.Api;
+using Compacty.Palletization.Domain;
 using Compacty.Palletization.Optimization;
 
 namespace Compacty.Palletization.Benchmarks;
 
-/// <summary>Runs Greedy and Beam Search on every dataset and prints quality/time comparison.</summary>
+/// <summary>
+/// Runs Greedy, Beam Search and Layer-Based on every dataset, prints a quality/time comparison
+/// and writes <c>artifacts/benchmarks/compare.md</c> and <c>compare.json</c>.
+/// </summary>
 public static class StrategyComparison
 {
     private const int WarmupRuns = 5;
@@ -23,7 +29,10 @@ public static class StrategyComparison
         {
             ("greedy", new GreedyExtremePointsOptimizer()),
             ($"beam-{beamWidth}", new BeamSearchOptimizer(beamWidth)),
+            ("layer", new LayerBasedOptimizer()),
         };
+
+        var rows = new List<Row>(DatasetFactory.Names.Count * optimizers.Length);
 
         Console.WriteLine(
             $"{"Dataset",-18} {"Strategy",-8} {"Placed",9} {"Status",-28} {"Viol",4} " +
@@ -51,18 +60,111 @@ public static class StrategyComparison
                 }
 
                 times.Sort();
-                var eval = last.Evaluation!;
-                var aggregate = eval.Aggregate;
+                var row = Row.From(name, strategy, request, last, times);
+                rows.Add(row);
+
                 Console.WriteLine(
                     $"{name,-18} {strategy,-8} " +
-                    $"{eval.PlacedCount,4}/{eval.TotalItemCount,-4} " +
-                    $"{eval.Status,-28} {eval.Violations.Count,4} " +
-                    $"{aggregate.WorstFreeSpace?.ToString() ?? "n/a",10} " +
-                    $"{aggregate.Imbalance?.ToString() ?? "n/a",10} " +
-                    $"{times[times.Count / 2].ToString("F1", CultureInfo.InvariantCulture),10}");
+                    $"{row.PlacedCount,4}/{row.TotalItemCount,-4} " +
+                    $"{row.Status,-28} {row.Violations,4} " +
+                    $"{row.WorstFreeSpace,10} {row.Imbalance,10} " +
+                    $"{row.MedianMs.ToString("F1", CultureInfo.InvariantCulture),10}");
             }
         }
 
+        var dir = RepoLayout.ArtifactsDirectory;
+        Directory.CreateDirectory(dir);
+        var markdownPath = Path.Combine(dir, "compare.md");
+        var jsonPath = Path.Combine(dir, "compare.json");
+        File.WriteAllText(markdownPath, BuildMarkdown(rows, beamWidth));
+        File.WriteAllText(
+            jsonPath,
+            JsonSerializer.Serialize(
+                rows,
+                new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase }));
+
+        Console.WriteLine();
+        Console.WriteLine($"Report written to {markdownPath}");
+        Console.WriteLine($"Comparison JSON written to {jsonPath}");
         return 0;
+    }
+
+    private static string BuildMarkdown(List<Row> rows, int beamWidth)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("# Compacty Strategy Comparison");
+        sb.AppendLine();
+        sb.Append("> Generated ")
+            .Append(DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture))
+            .Append(" UTC. Beam width: ")
+            .Append(beamWidth)
+            .Append(". Runs per dataset: ")
+            .Append(RunsPerDataset)
+            .AppendLine(". Time budget: ≤ 10 s.");
+        sb.AppendLine();
+        sb.AppendLine("| Dataset | Strategy | Placed | Status | Violations | Worst Free Space | Imbalance | Worst Perimeter | Worst Top Deviation | Median ms | Min–Max ms |");
+        sb.AppendLine("|---|---|---|---|---|---|---|---|---|---|---|");
+        foreach (var r in rows)
+        {
+            sb.Append("| ").Append(r.Dataset)
+                .Append(" | ").Append(r.Strategy)
+                .Append(" | ").Append(r.PlacedCount).Append('/').Append(r.TotalItemCount)
+                .Append(" | ").Append(r.Status)
+                .Append(" | ").Append(r.Violations)
+                .Append(" | ").Append(r.WorstFreeSpace)
+                .Append(" | ").Append(r.Imbalance)
+                .Append(" | ").Append(r.WorstPerimeter)
+                .Append(" | ").Append(r.WorstTopDeviation)
+                .Append(" | ").Append(r.MedianMs.ToString("F1", CultureInfo.InvariantCulture)).Append(" ms")
+                .Append(" | ").Append(r.MinMs.ToString("F1", CultureInfo.InvariantCulture))
+                .Append("–").Append(r.MaxMs.ToString("F1", CultureInfo.InvariantCulture)).Append(" ms |")
+                .AppendLine();
+        }
+
+        return sb.ToString();
+    }
+
+    private sealed record Row(
+        string Dataset,
+        string Strategy,
+        int PlacedCount,
+        int TotalItemCount,
+        string Status,
+        int Violations,
+        string WorstFreeSpace,
+        string Imbalance,
+        string WorstPerimeter,
+        string WorstTopDeviation,
+        double MedianMs,
+        double MinMs,
+        double MaxMs)
+    {
+        public static Row From(
+            string dataset,
+            string strategy,
+            PalletizationRequest request,
+            PalletizationResult result,
+            List<double> sortedTimes)
+        {
+            var evaluation = result.Evaluation!;
+            var aggregate = evaluation.Aggregate;
+            return new Row(
+                dataset,
+                strategy,
+                evaluation.PlacedCount,
+                request.Items.Count,
+                evaluation.Status.ToString(),
+                evaluation.Violations.Count,
+                RatioText(aggregate.WorstFreeSpace),
+                RatioText(aggregate.Imbalance),
+                RatioText(aggregate.WorstPerimeter),
+                RatioText(aggregate.WorstTopDeviation),
+                sortedTimes[sortedTimes.Count / 2],
+                sortedTimes[0],
+                sortedTimes[^1]);
+        }
+
+        private static string RatioText(Ratio? ratio) =>
+            ratio is { } value ? value.ToString() : "n/a";
     }
 }
