@@ -23,6 +23,7 @@ const PRESET_OPTIONS := [
 	{"label": "Однородные (48)", "path": "res://data/homogeneous.json"},
 	{"label": "Ограниченные ориентации (90)", "path": "res://data/restricted.json"},
 	{"label": "Хрупкий товар (15)", "path": "res://data/fragile.json"},
+	{"label": "Несовместимые теги (15)", "path": "res://data/incompatible.json"},
 ]
 const AUTO_SPEED_LABELS := ["1×", "2×", "4×"]
 const AUTO_SPEED_INTERVALS := [1.0, 0.5, 0.25]

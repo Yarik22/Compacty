@@ -1,0 +1,43 @@
+{
+  "pallets": [
+    { "id": "p1", "width": 800, "depth": 600, "maxHeight": 600 },
+    { "id": "p2", "width": 800, "depth": 600, "maxHeight": 600 }
+  ],
+  "itemTypes": [
+    {
+      "id": "water",
+      "size": { "width": 800, "depth": 600, "height": 200 },
+      "allowedOrientations": ["WDH"],
+      "tags": ["water"]
+    },
+    {
+      "id": "food",
+      "size": { "width": 400, "depth": 300, "height": 200 },
+      "allowedOrientations": ["WDH"],
+      "tags": ["incompatible:water"]
+    }
+  ],
+  "items": [
+    { "id": "water-1", "typeId": "water" },
+    { "id": "food-1", "typeId": "food" },
+    { "id": "food-2", "typeId": "food" },
+    { "id": "food-3", "typeId": "food" },
+    { "id": "food-4", "typeId": "food" },
+    { "id": "food-5", "typeId": "food" },
+    { "id": "food-6", "typeId": "food" },
+    { "id": "food-7", "typeId": "food" },
+    { "id": "food-8", "typeId": "food" },
+    { "id": "food-9", "typeId": "food" },
+    { "id": "food-10", "typeId": "food" },
+    { "id": "food-11", "typeId": "food" },
+    { "id": "food-12", "typeId": "food" },
+    { "id": "food-13", "typeId": "food" },
+    { "id": "food-14", "typeId": "food" }
+  ],
+  "settings": {
+    "support": { "minSupportRatio": "1", "supportTolerance": "0" },
+    "boundaries": { "overhangToleranceMm": 0, "heightToleranceMm": 0 },
+    "gates": { "perimeterMax": null, "topDeviationMax": null, "topEpsilonMm": 50 },
+    "chunk": { "maxChunkVolumeMm3": 150000000 }
+  }
+}
