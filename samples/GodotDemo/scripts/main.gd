@@ -19,7 +19,6 @@ const DEFAULT_REQUEST_PATH := "res://data/sample_request.json"
 const DEMO_RECORD_KEY := "demo"
 const AUTO_COMPARE_SPEC := "beam:4"
 const AUTO_COMPARE_LABEL := "Beam Search (4)"
-const DEFAULT_SKIP_LIMIT_PERCENT := 10.0
 const GHOST_MOVE_SPEED := 18.0
 const GHOST_ROTATE_SPEED := 18.0
 
@@ -41,7 +40,6 @@ var _finish_panel: PanelContainer
 var _item_label: Label
 var _time_label: Label
 var _placed_label: Label
-var _skip_label: Label
 var _record_label: Label
 var _message_label: Label
 var _restart_button: Button
@@ -61,6 +59,7 @@ var _ghost_target_quaternion := Quaternion.IDENTITY
 var _ghost_orientation_quat := Quaternion.IDENTITY
 var _pick_surfaces: Array = []
 var _pallet_render_info: Dictionary = {}
+var _item_mesh_nodes: Dictionary = {}
 var _game_history: Array = []
 var _dragged_distance := 0.0
 var _click_candidate := false
@@ -88,11 +87,9 @@ var _game_items: Array = []
 var _game_types: Dictionary = {}
 var _game_pallets: Array = []
 var _game_placements: Array = []
-var _game_unplaced: Array = []
 var _game_current_index := 0
-var _game_skipped_volume := 0
+var _game_pending_replacement_id := ""
 var _game_total_volume := 0
-var _game_skip_limit_volume := 0
 var _game_elapsed_sec := 0.0
 var _game_final_elapsed_ms := 0
 var _game_last_timer_tenth := -1
@@ -207,27 +204,19 @@ func _current_pallet_id() -> String:
 		return str(pallet.get("id", ""))
 	return ""
 
+func _current_game_item_id() -> String:
+	if _game_pending_replacement_id != "":
+		return _game_pending_replacement_id
+	if _game_current_index >= 0 and _game_current_index < _game_items.size():
+		var item: Dictionary = _game_items[_game_current_index]
+		return str(item.get("id", ""))
+	return ""
 
-func _on_game_skip_pressed() -> void:
-	if not _game_active or _game_waiting or _game_current_index >= _game_items.size():
-		return
-	var item: Dictionary = _game_items[_game_current_index]
-	var volume := int(item.get("volume", 0))
-	if _game_skipped_volume + volume > _game_skip_limit_volume:
-		_game_message = "Нельзя пропустить: лимит пропускаемого объёма исчерпан."
-		_update_hud()
-		return
-	_push_game_history()
-	_game_message = ""
-	_game_unplaced.append(str(item["id"]))
-	_game_skipped_volume += volume
-	_game_current_index += 1
-	_update_game_skip_controls()
-	if _game_current_index >= _game_items.size():
-		_finish_game()
-	else:
-		_prepare_current_game_item()
-
+func _current_game_item() -> Dictionary:
+	var item_id := _current_game_item_id()
+	if item_id == "":
+		return {}
+	return _game_item_by_id(item_id)
 
 func _select_game_pallet(pallet_id: String) -> void:
 	for i in _game_pallets.size():
@@ -243,6 +232,85 @@ func _on_scene_clicked(mouse_pos: Vector2) -> void:
 	_update_game_hover(mouse_pos)
 	if _game_ghost.visible and _game_preview_valid:
 		_on_game_place_pressed()
+
+func _pick_placed_item_at(mouse_pos: Vector2) -> String:
+	if _pick_surfaces.is_empty():
+		return ""
+	var camera := get_viewport().get_camera_3d()
+	if camera == null:
+		return ""
+	var ray_origin := camera.project_ray_origin(mouse_pos)
+	var ray_dir := camera.project_ray_normal(mouse_pos)
+	var best_t := INF
+	var best_item_id := ""
+	for raw in _pick_surfaces:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var surface: Dictionary = raw
+		if not bool(surface.get("is_box", false)):
+			continue
+		var item_id := str(surface.get("item_id", ""))
+		if item_id == "":
+			continue
+		var min_v := Vector3(
+			float(surface.get("min_x", 0.0)),
+			float(surface.get("min_y", 0.0)),
+			float(surface.get("min_z", 0.0)))
+		var max_v := Vector3(
+			float(surface.get("max_x", 0.0)),
+			float(surface.get("max_y", 0.0)),
+			float(surface.get("max_z", 0.0)))
+		var t_hit := _ray_aabb_t(ray_origin, ray_dir, min_v, max_v)
+		if t_hit >= 0.0 and t_hit < best_t:
+			best_t = t_hit
+			best_item_id = item_id
+	return best_item_id
+
+func _on_scene_right_clicked(mouse_pos: Vector2) -> void:
+	if not _game_active or _game_waiting:
+		return
+	if _is_mouse_over_ui(mouse_pos):
+		return
+	var item_id := _pick_placed_item_at(mouse_pos)
+	if item_id == "":
+		return
+	if _game_pending_replacement_id != "":
+		_game_message = "Сначала поставьте убранный товар: %s." % _game_pending_replacement_id
+		_update_hud()
+		return
+	_remove_placed_item(item_id)
+
+func _remove_placed_item(item_id: String) -> void:
+	if _game_pending_replacement_id != "":
+		return
+	var placement_index := -1
+	for i in _game_placements.size():
+		var pl: Dictionary = _game_placements[i]
+		if str(pl.get("itemId", "")) == item_id:
+			placement_index = i
+			break
+	if placement_index < 0:
+		return
+	_push_game_history()
+	_game_placements.remove_at(placement_index)
+	if _item_mesh_nodes.has(item_id):
+		var mesh_node = _item_mesh_nodes[item_id]
+		if mesh_node != null and is_instance_valid(mesh_node):
+			mesh_node.queue_free()
+		_item_mesh_nodes.erase(item_id)
+	var filtered: Array = []
+	for raw in _pick_surfaces:
+		if typeof(raw) != TYPE_DICTIONARY:
+			continue
+		var surface: Dictionary = raw
+		if bool(surface.get("is_box", false)) and str(surface.get("item_id", "")) == item_id:
+			continue
+		filtered.append(raw)
+	_pick_surfaces = filtered
+	_game_pending_replacement_id = item_id
+	_game_message = "Товар %s убран — поставьте его снова." % item_id
+	_hide_game_ghost()
+	_prepare_current_game_item()
 
 
 func _ray_aabb_t(ray_origin: Vector3, ray_dir: Vector3, min_v: Vector3, max_v: Vector3) -> float:
@@ -685,9 +753,8 @@ func _game_find_nearest_valid(
 func _push_game_history() -> void:
 	_game_history.append({
 		"placements": _game_placements.duplicate(true),
-		"unplaced": _game_unplaced.duplicate(),
 		"current_index": _game_current_index,
-		"skipped_volume": _game_skipped_volume,
+		"pending_replacement_id": _game_pending_replacement_id,
 	})
 
 
@@ -860,6 +927,7 @@ func _add_box(parent: Node3D, placement: Dictionary, pallet_w: float, pallet_d: 
 	mesh_instance.position = Vector3(cx, cy, cz)
 	mesh_instance.name = "Item_" + _sanitize_name(item_id)
 	parent.add_child(mesh_instance)
+	_item_mesh_nodes[item_id] = mesh_instance
 
 	var edges := MeshInstance3D.new()
 	var wire := BoxMesh.new()
@@ -984,8 +1052,6 @@ func _build_ui() -> void:
 	stats.add_child(_time_label)
 	_placed_label = Label.new()
 	stats.add_child(_placed_label)
-	_skip_label = Label.new()
-	stats.add_child(_skip_label)
 	_record_label = Label.new()
 	stats.add_child(_record_label)
 
@@ -1026,7 +1092,7 @@ func _build_legend(canvas: CanvasLayer) -> void:
 	legend_title.add_theme_font_size_override("font_size", 16)
 	legend_vbox.add_child(legend_title)
 	_add_legend_line(legend_vbox, "ЛКМ по сцене — поставить товар")
-	_add_legend_line(legend_vbox, "W — пропустить товар (до 10% объёма)")
+	_add_legend_line(legend_vbox, "ПКМ по коробке — убрать её (нужно поставить снова)")
 	_add_legend_line(legend_vbox, "S — отменить последний ход")
 	_add_legend_line(legend_vbox, "Shift+Q / Shift+E — поворот вокруг вертикальной оси")
 	_add_legend_line(legend_vbox, "Q / E — наклон вокруг горизонтальной оси")
@@ -1204,13 +1270,11 @@ func _start_game_from_text(request_text: String, record_key: String) -> bool:
 	_game_final_elapsed_ms = 0
 	_game_last_timer_tenth = -1
 	_game_placements = []
-	_game_unplaced = []
 	_game_history = []
 	_game_current_index = 0
-	_game_skipped_volume = 0
+	_game_pending_replacement_id = ""
 	_game_message = ""
 	_game_pending_candidate = {}
-	_game_skip_limit_volume = _compute_skip_limit_volume()
 	_game_finish_score = 0
 	_pending_action = ""
 	_click_candidate = false
@@ -1451,10 +1515,25 @@ func _orientation_index_for(orientation_name: String) -> int:
 			return i
 	return -1
 
+func _orientation_index_for_target(target_name: String) -> int:
+	var exact := _orientation_index_for(target_name)
+	if exact >= 0:
+		return exact
+	var item := _current_game_item()
+	if item.is_empty():
+		return -1
+	var target_size := _apply_orientation(target_name, item)
+	for i in _game_orientations.size():
+		var entry: Dictionary = _game_orientations[i]
+		var size: Vector3i = entry.get("size", Vector3i.ZERO)
+		if size == target_size:
+			return i
+	return -1
+
 func _rotate_orientation_axis(axis: String, direction: int = 1) -> void:
-	if not _game_active or _game_waiting or _game_orientations.size() <= 1:
+	if not _game_active or _game_waiting or _game_orientations.is_empty() or _current_game_item_id() == "":
 		return
-	var target_index := _orientation_index_for(_orientation_axis_target(axis))
+	var target_index := _orientation_index_for_target(_orientation_axis_target(axis))
 	if target_index < 0:
 		return
 	_game_orientation_index = target_index
@@ -1471,10 +1550,10 @@ func _rotate_orientation_axis(axis: String, direction: int = 1) -> void:
 func _prepare_current_game_item() -> void:
 	if not _game_active:
 		return
-	if _game_current_index >= _game_items.size():
+	var item := _current_game_item()
+	if item.is_empty():
 		_finish_game()
 		return
-	var item: Dictionary = _game_items[_game_current_index]
 	_populate_orientations(item)
 	_click_candidate = false
 	_dragging = false
@@ -1489,31 +1568,19 @@ func _set_game_move_enabled(enabled: bool) -> void:
 		_restart_button.disabled = not usable
 	if not usable:
 		_hide_game_ghost()
-	_update_game_skip_controls()
-
-func _game_skip_progress_text() -> String:
-	var total := maxi(1, _game_total_volume)
-	var percent := int(round(100.0 * float(_game_skipped_volume) / float(total)))
-	return "%d%% из %d%%" % [percent, int(DEFAULT_SKIP_LIMIT_PERCENT)]
-
-func _compute_skip_limit_volume() -> int:
-	return int(floor(float(_game_total_volume) * DEFAULT_SKIP_LIMIT_PERCENT / 100.0))
 
 func _escape_bb(text: String) -> String:
 	return text.replace("[", "[lb]")
 
-func _update_game_skip_controls() -> void:
-	if _skip_label != null:
-		_skip_label.text = "Пропуск: %s" % _game_skip_progress_text()
-		_skip_label.tooltip_text = "%d / %d мм³" % [_game_skipped_volume, _game_skip_limit_volume]
-
 func _on_game_place_pressed() -> void:
-	if not _game_active or _game_waiting or _game_current_index >= _game_items.size():
+	if not _game_active or _game_waiting:
 		return
 	var pallet_id := _current_pallet_id()
 	if pallet_id == "":
 		return
-	var item: Dictionary = _game_items[_game_current_index]
+	var item := _current_game_item()
+	if item.is_empty():
+		return
 	var candidate := {
 		"itemId": str(item["id"]),
 		"palletId": pallet_id,
@@ -1535,7 +1602,7 @@ func _on_game_place_pressed() -> void:
 	_send_game_evaluation(layout_json, "game_move")
 
 func _current_item_oriented_size() -> Vector3i:
-	if _game_current_index < 0 or _game_current_index >= _game_items.size():
+	if _current_game_item_id() == "":
 		return Vector3i.ZERO
 	if _game_orientation_index < 0 or _game_orientation_index >= _game_orientations.size():
 		return Vector3i.ZERO
@@ -1663,7 +1730,8 @@ func _find_snap_surface(mouse_pos: Vector2) -> Dictionary:
 	var chosen_x := grid_x
 	var chosen_y := grid_y
 
-	if _game_current_index >= 0 and _game_current_index < _game_items.size():
+	var current_item := _current_game_item()
+	if not current_item.is_empty():
 		var guides_x: Dictionary = {0: true, int(round(pallet_width)): true}
 		var guides_y: Dictionary = {0: true, int(round(pallet_depth)): true}
 		for raw_pl in _game_placements:
@@ -1683,9 +1751,8 @@ func _find_snap_surface(mouse_pos: Vector2) -> Dictionary:
 		var options_x := _game_magnet_options(grid_x, oriented.x, guides_x.keys(), low_x, high_x)
 		var options_y := _game_magnet_options(grid_y, oriented.y, guides_y.keys(), low_y, high_y)
 		if not options_x.is_empty() or not options_y.is_empty():
-			var item: Dictionary = _game_items[_game_current_index]
 			var orientation_name := _current_orientation_name()
-			var item_id := str(item.get("id", ""))
+			var item_id := str(current_item.get("id", ""))
 			var all_x: Array = [{"origin": grid_x, "distance": 0}]
 			all_x.append_array(options_x)
 			var all_y: Array = [{"origin": grid_y, "distance": 0}]
@@ -1736,11 +1803,10 @@ func _find_snap_surface(mouse_pos: Vector2) -> Dictionary:
 				chosen_x = grid_x
 				chosen_y = grid_y
 
-		var item_for_search: Dictionary = _game_items[_game_current_index]
 		var pallet_for_search := _game_pallet_by_id(pallet_id)
 		if not pallet_for_search.is_empty():
 			var nearest := _game_find_nearest_valid(
-				item_for_search,
+				current_item,
 				pallet_for_search,
 				_current_orientation_name(),
 				oriented,
@@ -1766,7 +1832,8 @@ func _find_snap_surface(mouse_pos: Vector2) -> Dictionary:
 	}
 
 func _update_game_preview() -> void:
-	if not _game_active or _game_waiting or _game_current_index >= _game_items.size():
+	var item := _current_game_item()
+	if not _game_active or _game_waiting or item.is_empty():
 		_hide_game_ghost()
 		return
 	var pallet_id := _current_pallet_id()
@@ -1788,7 +1855,6 @@ func _update_game_preview() -> void:
 	var x := _game_origin.x
 	var y := _game_origin.y
 	var z := _game_origin.z
-	var item: Dictionary = _game_items[_game_current_index]
 	var orientation_name := _current_orientation_name()
 	_game_preview_valid = _evaluate_game_candidate({
 		"itemId": str(item.get("id", "")),
@@ -1833,13 +1899,10 @@ func _on_game_undo_pressed() -> void:
 		return
 	var snapshot: Dictionary = snapshot_raw
 	var placements_raw = snapshot.get("placements", [])
-	var unplaced_raw = snapshot.get("unplaced", [])
 	if typeof(placements_raw) == TYPE_ARRAY:
 		_game_placements = placements_raw
-	if typeof(unplaced_raw) == TYPE_ARRAY:
-		_game_unplaced = unplaced_raw
 	_game_current_index = int(snapshot.get("current_index", 0))
-	_game_skipped_volume = int(snapshot.get("skipped_volume", 0))
+	_game_pending_replacement_id = str(snapshot.get("pending_replacement_id", ""))
 	_game_message = "Последний ход отменён."
 	_game_pending_candidate = {}
 	var layout_json := _game_layout_json(_game_placements)
@@ -1943,16 +2006,21 @@ func _handle_game_move_response(response: Dictionary) -> void:
 		return
 
 	var candidate: Dictionary = _game_pending_candidate
+	var candidate_item_id := str(candidate.get("itemId", ""))
+	var was_pending_replacement := _game_pending_replacement_id != "" and candidate_item_id == _game_pending_replacement_id
 	_push_game_history()
 	_game_placements.append(candidate)
 	_game_pending_candidate = {}
 	_game_message = ""
-	_game_current_index += 1
+	if was_pending_replacement:
+		_game_pending_replacement_id = ""
+	else:
+		_game_current_index += 1
 	_render_response(response)
 	if _autotest:
 		_autotest_pass()
 		return
-	if _game_current_index >= _game_items.size():
+	if _current_game_item_id() == "":
 		_finish_game()
 	else:
 		_prepare_current_game_item()
@@ -2066,29 +2134,32 @@ func _handle_game_compare_response(response: Dictionary) -> void:
 func _update_hud() -> void:
 	if _item_label == null:
 		return
-	if not _game_items.is_empty() and _game_current_index < _game_items.size():
-		var item: Dictionary = _game_items[_game_current_index]
-		_item_label.text = "Товар %d / %d: %s · %d×%d×%d мм" % [
-			_game_current_index + 1,
-			_game_items.size(),
-			str(item.get("id", "")),
-			int(item.get("width", 0)),
-			int(item.get("depth", 0)),
-			int(item.get("height", 0)),
-		]
+	var current_item := _current_game_item()
+	if not current_item.is_empty():
+		if _game_pending_replacement_id != "":
+			_item_label.text = "Верните товар: %s · %d×%d×%d мм" % [
+				str(current_item.get("id", "")),
+				int(current_item.get("width", 0)),
+				int(current_item.get("depth", 0)),
+				int(current_item.get("height", 0)),
+			]
+		else:
+			_item_label.text = "Товар %d / %d: %s · %d×%d×%d мм" % [
+				_game_current_index + 1,
+				_game_items.size(),
+				str(current_item.get("id", "")),
+				int(current_item.get("width", 0)),
+				int(current_item.get("depth", 0)),
+				int(current_item.get("height", 0)),
+			]
 	elif not _game_items.is_empty():
-		_item_label.text = "Товар %d / %d" % [
-			mini(_game_current_index + 1, _game_items.size()),
-			_game_items.size(),
-		]
+		_item_label.text = "Все товары размещены"
 	else:
 		_item_label.text = "Набор не загружен"
 	if _time_label != null:
 		_time_label.text = "Время: %.1f с" % _game_elapsed_sec
 	if _placed_label != null:
-		_placed_label.text = "Размещено: %d" % _game_placements.size()
-	if _skip_label != null and not _game_active:
-		_skip_label.text = "Пропуск: %s" % _game_skip_progress_text()
+		_placed_label.text = "Размещено: %d / %d" % [_game_placements.size(), _game_items.size()]
 	if _record_label != null:
 		var record_score := _record_score_for(_game_record_key)
 		_record_label.text = "Рекорд: —" if record_score < 0 else "Рекорд: %d очков" % record_score
@@ -2186,6 +2257,7 @@ func _clear_layout() -> void:
 		child.queue_free()
 	_pick_surfaces = []
 	_pallet_render_info = {}
+	_item_mesh_nodes = {}
 
 func _render_response(response: Dictionary) -> void:
 	_clear_layout()
@@ -2271,6 +2343,7 @@ func _render_response(response: Dictionary) -> void:
 				var sz := float(size.get("height", 0))
 				_pick_surfaces.append({
 					"pallet_id": pallet_id,
+					"item_id": str(placement_dict.get("itemId", "")),
 					"is_box": true,
 					"min_x": node_x + (ox - pw / 2.0) * MM,
 					"max_x": node_x + (ox + sx - pw / 2.0) * MM,
@@ -2317,6 +2390,9 @@ func _unhandled_input(event: InputEvent) -> void:
 						_on_scene_clicked(mb.position)
 			else:
 				_dragging = mb.pressed
+		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
+			if _game_active and not _game_waiting:
+				_on_scene_right_clicked(mb.position)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 			_orbit_distance = max(1.5, _orbit_distance - 0.3)
 			_update_camera()
@@ -2348,9 +2424,6 @@ func _unhandled_input(event: InputEvent) -> void:
 					_rotate_orientation_axis("yaw", 1)
 				else:
 					_rotate_orientation_axis("tilt", 1)
-				get_viewport().set_input_as_handled()
-			elif key_event.keycode == KEY_W or key_event.physical_keycode == KEY_W:
-				_on_game_skip_pressed()
 				get_viewport().set_input_as_handled()
 			elif key_event.keycode == KEY_S or key_event.physical_keycode == KEY_S:
 				_on_game_undo_pressed()
