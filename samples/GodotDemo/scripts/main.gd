@@ -15,6 +15,8 @@ const TYPE_COLORS := [
 	Color(0.68, 0.82, 0.30),
 	Color(0.72, 0.52, 0.36),
 	Color(0.78, 0.80, 0.84),
+	Color(0.55, 0.65, 0.95),
+	Color(0.50, 0.60, 0.35),
 ]
 const ORIENTATION_ORDER := ["WDH", "DWH", "WHD", "HWD", "DHW", "HDW"]
 const RECORD_PATH := "user://compacty_game_records.json"
@@ -22,6 +24,12 @@ const MAGNET_RADIUS_MM := 25.0
 const DIFF_POSITION_TOLERANCE_MM := 20
 const DEFAULT_REQUEST_PATH := "res://data/sample_request.json"
 const DEMO_RECORD_KEY := "demo"
+const SEASONAL_DEMO_SETS := [
+	{"months": [12, 1, 2], "path": "res://data/seasonal_winter.json", "key": "seasonal-winter"},
+	{"months": [3, 4, 5], "path": "res://data/seasonal_spring.json", "key": "seasonal-spring"},
+	{"months": [6, 7, 8], "path": "res://data/seasonal_summer.json", "key": "seasonal-summer"},
+	{"months": [9, 10, 11], "path": "res://data/seasonal_autumn.json", "key": "seasonal-autumn"},
+]
 const AUTO_COMPARE_SPEC := "beam:4"
 const GHOST_MOVE_SPEED := 18.0
 const GHOST_ROTATE_SPEED := 18.0
@@ -1056,12 +1064,29 @@ func _ready() -> void:
 	_build_ui()
 	_load_initial_game()
 
+func _demo_request_for_current_date() -> Dictionary:
+	var month := int(Time.get_datetime_dict_from_system().get("month", 1))
+	for raw_set in SEASONAL_DEMO_SETS:
+		if typeof(raw_set) != TYPE_DICTIONARY:
+			continue
+		var entry: Dictionary = raw_set
+		var months = entry.get("months", [])
+		if typeof(months) != TYPE_ARRAY or not (months as Array).has(month):
+			continue
+		var seasonal_path := str(entry.get("path", ""))
+		if seasonal_path != "" and FileAccess.file_exists(seasonal_path):
+			return {"path": seasonal_path, "key": str(entry.get("key", DEMO_RECORD_KEY))}
+	return {"path": DEFAULT_REQUEST_PATH, "key": DEMO_RECORD_KEY}
+
 func _load_initial_game() -> void:
-	var text := FileAccess.get_file_as_string(DEFAULT_REQUEST_PATH)
+	var selection := _demo_request_for_current_date()
+	var request_path := str(selection.get("path", DEFAULT_REQUEST_PATH))
+	var record_key := str(selection.get("key", DEMO_RECORD_KEY))
+	var text := FileAccess.get_file_as_string(request_path)
 	if text.strip_edges() == "":
-		_on_startup_error("Не найден набор данных: %s" % DEFAULT_REQUEST_PATH)
+		_on_startup_error("Не найден набор данных: %s" % request_path)
 		return
-	if not _start_game_from_text(text, DEMO_RECORD_KEY):
+	if not _start_game_from_text(text, record_key):
 		_on_startup_error("Не удалось прочитать набор данных демо.")
 
 func _on_startup_error(text: String) -> void:

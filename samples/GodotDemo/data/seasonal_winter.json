@@ -1,0 +1,40 @@
+{
+  "pallets": [
+    { "id": "pallet-a", "width": 1200, "depth": 800, "maxHeight": 1200 },
+    { "id": "pallet-b", "width": 1200, "depth": 800, "maxHeight": 1200 }
+  ],
+  "itemTypes": [
+    { "id": "szamamm-pierogi-swiateczne", "size": { "width": 400, "depth": 300, "height": 180 }, "weightGrams": 7680 },
+    { "id": "good-mood-bubbly", "size": { "width": 400, "depth": 300, "height": 140 }, "weightGrams": 3600 },
+    { "id": "good-mood", "size": { "width": 400, "depth": 300, "height": 140 }, "weightGrams": 3840 },
+    { "id": "good-mood-wafel", "size": { "width": 400, "depth": 300, "height": 140 }, "weightGrams": 2304 },
+    { "id": "szamamm", "size": { "width": 600, "depth": 400, "height": 400 }, "weightGrams": 19200 },
+    { "id": "zabka-tray", "size": { "width": 400, "depth": 300, "height": 90 }, "weightGrams": 6000 },
+    { "id": "foodini", "size": { "width": 600, "depth": 400, "height": 175 }, "weightGrams": 12600 },
+    { "id": "tomcio-cezar", "size": { "width": 400, "depth": 300, "height": 140 }, "weightGrams": 2460 }
+  ],
+  "items": [
+    { "id": "pierogi-swiateczne-01", "typeId": "szamamm-pierogi-swiateczne" },
+    { "id": "bubbly-winter-01", "typeId": "good-mood-bubbly" },
+    { "id": "goodmood-winter-01", "typeId": "good-mood" },
+    { "id": "wafel-winter-01", "typeId": "good-mood-wafel" },
+    { "id": "szamamm-winter-01", "typeId": "szamamm" },
+    { "id": "tray-winter-01", "typeId": "zabka-tray" },
+    { "id": "foodini-winter-01", "typeId": "foodini" },
+    { "id": "tomcio-winter-01", "typeId": "tomcio-cezar" },
+    { "id": "pierogi-swiateczne-02", "typeId": "szamamm-pierogi-swiateczne" },
+    { "id": "bubbly-winter-02", "typeId": "good-mood-bubbly" },
+    { "id": "goodmood-winter-02", "typeId": "good-mood" },
+    { "id": "wafel-winter-02", "typeId": "good-mood-wafel" },
+    { "id": "szamamm-winter-02", "typeId": "szamamm" },
+    { "id": "tray-winter-02", "typeId": "zabka-tray" },
+    { "id": "foodini-winter-02", "typeId": "foodini" },
+    { "id": "tomcio-winter-02", "typeId": "tomcio-cezar" }
+  ],
+  "settings": {
+    "support": { "minSupportRatio": "1", "supportTolerance": "0" },
+    "boundaries": { "overhangToleranceMm": 0, "heightToleranceMm": 0 },
+    "gates": { "perimeterMax": null, "topDeviationMax": null, "topEpsilonMm": 50 },
+    "chunk": { "maxChunkVolumeMm3": 300000000 }
+  }
+}

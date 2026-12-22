@@ -1,0 +1,40 @@
+{
+  "pallets": [
+    { "id": "pallet-a", "width": 1200, "depth": 800, "maxHeight": 1200 },
+    { "id": "pallet-b", "width": 1200, "depth": 800, "maxHeight": 1200 }
+  ],
+  "itemTypes": [
+    { "id": "tomcio-cezar", "size": { "width": 400, "depth": 300, "height": 140 }, "weightGrams": 2460 },
+    { "id": "tomcio-bagietka", "size": { "width": 600, "depth": 400, "height": 180 }, "weightGrams": 3840 },
+    { "id": "dobra-karma", "size": { "width": 600, "depth": 400, "height": 180 }, "weightGrams": 4446 },
+    { "id": "wycisk", "size": { "width": 400, "depth": 300, "height": 400 }, "weightGrams": 10800 },
+    { "id": "zabka-tray", "size": { "width": 400, "depth": 300, "height": 90 }, "weightGrams": 6000 },
+    { "id": "foodini", "size": { "width": 600, "depth": 400, "height": 175 }, "weightGrams": 12600 },
+    { "id": "foodini-750", "size": { "width": 400, "depth": 300, "height": 250 }, "weightGrams": 9600 },
+    { "id": "szamamm", "size": { "width": 600, "depth": 400, "height": 400 }, "weightGrams": 19200 }
+  ],
+  "items": [
+    { "id": "tomcio-spring-01", "typeId": "tomcio-cezar" },
+    { "id": "bagietka-spring-01", "typeId": "tomcio-bagietka" },
+    { "id": "dobra-spring-01", "typeId": "dobra-karma" },
+    { "id": "wycisk-spring-01", "typeId": "wycisk" },
+    { "id": "tray-spring-01", "typeId": "zabka-tray" },
+    { "id": "foodini-spring-01", "typeId": "foodini" },
+    { "id": "foodini750-spring-01", "typeId": "foodini-750" },
+    { "id": "szamamm-spring-01", "typeId": "szamamm" },
+    { "id": "tomcio-spring-02", "typeId": "tomcio-cezar" },
+    { "id": "bagietka-spring-02", "typeId": "tomcio-bagietka" },
+    { "id": "dobra-spring-02", "typeId": "dobra-karma" },
+    { "id": "wycisk-spring-02", "typeId": "wycisk" },
+    { "id": "tray-spring-02", "typeId": "zabka-tray" },
+    { "id": "foodini-spring-02", "typeId": "foodini" },
+    { "id": "foodini750-spring-02", "typeId": "foodini-750" },
+    { "id": "szamamm-spring-02", "typeId": "szamamm" }
+  ],
+  "settings": {
+    "support": { "minSupportRatio": "1", "supportTolerance": "0" },
+    "boundaries": { "overhangToleranceMm": 0, "heightToleranceMm": 0 },
+    "gates": { "perimeterMax": null, "topDeviationMax": null, "topEpsilonMm": 50 },
+    "chunk": { "maxChunkVolumeMm3": 300000000 }
+  }
+}

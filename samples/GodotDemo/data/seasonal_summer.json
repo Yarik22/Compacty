@@ -1,0 +1,40 @@
+{
+  "pallets": [
+    { "id": "pallet-a", "width": 1200, "depth": 800, "maxHeight": 1200 },
+    { "id": "pallet-b", "width": 1200, "depth": 800, "maxHeight": 1200 }
+  ],
+  "itemTypes": [
+    { "id": "wycisk", "size": { "width": 400, "depth": 300, "height": 400 }, "weightGrams": 10800 },
+    { "id": "foodini", "size": { "width": 600, "depth": 400, "height": 175 }, "weightGrams": 12600 },
+    { "id": "foodini-750", "size": { "width": 400, "depth": 300, "height": 250 }, "weightGrams": 9600 },
+    { "id": "good-mood-smoothie", "size": { "width": 600, "depth": 400, "height": 175 }, "weightGrams": 12600 },
+    { "id": "dobra-karma", "size": { "width": 600, "depth": 400, "height": 180 }, "weightGrams": 4446 },
+    { "id": "zabka-tray", "size": { "width": 400, "depth": 300, "height": 90 }, "weightGrams": 6000 },
+    { "id": "tomcio-cezar", "size": { "width": 400, "depth": 300, "height": 140 }, "weightGrams": 2460 },
+    { "id": "good-mood-bubbly", "size": { "width": 400, "depth": 300, "height": 140 }, "weightGrams": 3600 }
+  ],
+  "items": [
+    { "id": "wycisk-summer-01", "typeId": "wycisk" },
+    { "id": "foodini-summer-01", "typeId": "foodini" },
+    { "id": "foodini750-summer-01", "typeId": "foodini-750" },
+    { "id": "smoothie-summer-01", "typeId": "good-mood-smoothie" },
+    { "id": "dobra-summer-01", "typeId": "dobra-karma" },
+    { "id": "tray-summer-01", "typeId": "zabka-tray" },
+    { "id": "tomcio-summer-01", "typeId": "tomcio-cezar" },
+    { "id": "bubbly-summer-01", "typeId": "good-mood-bubbly" },
+    { "id": "wycisk-summer-02", "typeId": "wycisk" },
+    { "id": "foodini-summer-02", "typeId": "foodini" },
+    { "id": "foodini750-summer-02", "typeId": "foodini-750" },
+    { "id": "smoothie-summer-02", "typeId": "good-mood-smoothie" },
+    { "id": "dobra-summer-02", "typeId": "dobra-karma" },
+    { "id": "tray-summer-02", "typeId": "zabka-tray" },
+    { "id": "tomcio-summer-02", "typeId": "tomcio-cezar" },
+    { "id": "bubbly-summer-02", "typeId": "good-mood-bubbly" }
+  ],
+  "settings": {
+    "support": { "minSupportRatio": "1", "supportTolerance": "0" },
+    "boundaries": { "overhangToleranceMm": 0, "heightToleranceMm": 0 },
+    "gates": { "perimeterMax": null, "topDeviationMax": null, "topEpsilonMm": 50 },
+    "chunk": { "maxChunkVolumeMm3": 300000000 }
+  }
+}

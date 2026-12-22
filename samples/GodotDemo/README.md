@@ -6,7 +6,9 @@ sidecar-хост `Compacty.Palletization.Host`. Автоматического �
 
 ## Как это работает
 
-1. При запуске демо автоматически загружает демо-набор `res://data/sample_request.json`.
+1. При запуске демо автоматически загружает сезонный набор по текущему месяцу
+   (`data/seasonal_winter.json`, `seasonal_spring.json`, `seasonal_summer.json`,
+   `seasonal_autumn.json`), а если его нет — базовый `res://data/sample_request.json`.
 2. Каждая установка (включая повторную установку убранного товара) отправляется хосту в режиме
    `--layout` — ядро проверяет границы, высоту, пересечения, опору и правила `food`/`water`/`fragile`
    через `PalletizationEngine.EvaluateLayout`. Удаление коробки ПКМ выполняется локально.
@@ -19,7 +21,7 @@ sidecar-хост `Compacty.Palletization.Host`. Автоматического �
 
 - **HUD слева сверху** (обычные подписи, без прокручиваемого текстового отчёта): текущий товар, его
   габариты и справочный вес пака (или «Верните товар: …» для убранного), время,
-  `Размещено: N / 18`, рекорд и строка сообщений. Вес — только информация, правил/ограничений по весу
+  `Размещено: N / M`, рекорд и строка сообщений. Вес — только информация, правил/ограничений по весу
   нет. Кнопок в HUD нет; полей ввода координат, выбора паллеты, ориентации, лимита, а также кнопок
   поворота/наклона, «Пропустить», «Назад» и «Заново» в HUD нет.
 - **Легенда «Управление» справа снизу**: подсказки по мыши (`ЛКМ` — поставить, `ПКМ` — убрать и
@@ -138,16 +140,27 @@ sidecar-хост `Compacty.Palletization.Host`. Автоматического �
 
 ## Набор данных
 
-Демо работает с одним демо-набором `res://data/sample_request.json`; загрузка других JSON из окна
-убрана. В наборе 18 транспортных паков девяти типов, каждый привязан к конкретному SKU Żabka:
-`zabka-tray` (Banany 1 kg, 400×300×90), `szamamm` (Szamamm обед 400 г, 600×400×400),
-`tomcio-cezar` (Tomcio Paluch Kanapka trójkąt Cezar 205 г, 400×300×140), `foodini` (Foodini Smoothie
-Energia 250 мл, 600×400×175), `foodini-750` (Foodini 750 мл, 400×300×250), `wycisk` (Wycisk
-Lemoniada cytrynowa 400 мл, 400×300×400), `dobra-karma` (Dobra Karma орзо 247 г, 600×400×180),
-`good-mood` (Good Mood Czekolada mleczna 80 г, 400×300×140), `szamamm-pierogi` (Szamamm Pierogi
-z mięsem 320 г, 400×300×180). В `itemTypes` есть справочное поле `weightGrams` (вес нетто пака);
-оно показывается в HUD и не используется в проверках/правилах. Обоснование, источники и расчёт
-содержимого — в [`docs/PACK_SIZES.md`](../../docs/PACK_SIZES.md). У всех типов снято ограничение
+Демо не загружает JSON из окна: при старте выбирается сезонный набор по месяцу (зима: дек–фев,
+весна: мар–май, лето: июн–авг, осень: сен–ноя), fallback — `res://data/sample_request.json`. У
+каждого сезона свой ключ рекорда (`seasonal-winter`/`-spring`/`-summer`/`-autumn`), у базового —
+`demo`.
+
+- **Базовый набор** `sample_request.json`: 24 транспортных пака 12 типов (по 2), каждый привязан к
+  конкретному SKU Żabka: `zabka-tray` (Banany 1 kg, 400×300×90), `szamamm` (Szamamm обед 400 г,
+  600×400×400), `tomcio-cezar` (Tomcio Paluch Kanapka trójkąt Cezar 205 г, 400×300×140),
+  `tomcio-bagietka` (Tomcio Paluch Bagietka Hot Strips 240 г, 600×400×180), `foodini` (Foodini
+  Smoothie Energia 250 мл, 600×400×175), `foodini-750` (Foodini 750 мл, 400×300×250), `wycisk`
+  (Wycisk Lemoniada cytrynowa 400 мл, 400×300×400), `dobra-karma` (Dobra Karma орзо 247 г,
+  600×400×180), `good-mood` (Good Mood Czekolada mleczna 80 г, 400×300×140), `good-mood-bubbly`
+  (Good Mood Bubbly Maaaxi 150 г, 400×300×140), `good-mood-wafel` (Good Mood Wafel Double Cacao
+  48 г, 400×300×140), `szamamm-pierogi` (Szamamm Pierogi z mięsem 320 г, 400×300×180).
+- **Сезонные наборы** — по 16 паков 8 типов: `seasonal_winter.json` (в т.ч. Szamamm Świąteczne
+  pierogi z kapustą i grzybami 320 г), `seasonal_spring.json`, `seasonal_summer.json` (в т.ч. Good
+  Mood Smoothie 250 мл), `seasonal_autumn.json`.
+
+В `itemTypes` есть справочное поле `weightGrams` (вес нетто пака); оно показывается в HUD и не
+используется в проверках/правилах. Обоснование, источники, состав сезонов и расчёт содержимого — в
+[`docs/PACK_SIZES.md`](../../docs/PACK_SIZES.md). У всех типов снято ограничение
 `allowedOrientations` (все 6 ориентаций доступны), чтобы `Q/E` и `Shift+Q/E` вращали каждый предмет.
 Ограничения ориентаций по-прежнему поддерживаются парсером и хостом: для такого запроса демо выберет
 другую разрешённую ось, если выбранная запрещена или не меняет габариты. Примеры JSON-запросов в
