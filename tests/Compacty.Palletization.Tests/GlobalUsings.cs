@@ -1,0 +1,10 @@
+global using Compacty.Palletization.Domain;
+global using Compacty.Palletization.Geometry;
+global using Compacty.Palletization.Rules;
+global using Compacty.Palletization.Validation;
+global using Compacty.Palletization.Analysis;
+global using Compacty.Palletization.Scoring;
+global using Compacty.Palletization.Picking;
+global using Compacty.Palletization.Optimization;
+global using Compacty.Palletization.Api;
+global using Compacty.Palletization.Tests;

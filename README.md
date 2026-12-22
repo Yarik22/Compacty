@@ -1,0 +1,140 @@
+# Compacty — Palletization Engine
+
+Независимое от Godot и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
+
+> **Статус:** MVP реализован (обновлено 2026-12-22, итерация 4). Библиотека `Compacty.Palletization`
+> (`net11.0`, без внешних зависимостей) и 90 unit/integration-тестов готовы и проходят в Debug и Release.
+> Документация синхронизирована с кодом. Открыт MVP-11 — отдельная бенчмарк-инфраструктура
+> (BenchmarkDotNet, наборы данных, baseline-отчёты); см. [docs/ROADMAP.md](docs/ROADMAP.md).
+
+## Назначение
+
+Движок получает палету (или несколько палет) и полный список товаров (экземпляров с индивидуальными
+правилами), рассчитывает конечную раскладку, проверяет её корректность, оценивает качество и формирует
+план комплектации последовательными чанками. В перспективе ядро используется игрой на Godot
+(3D-головоломка) и другими приложениями.
+
+## Согласованные основы
+
+- Язык ядра — **C# / .NET** (SDK 11.0.101, целевая платформа `net11.0`), `Nullable`, `TreatWarningsAsErrors`.
+- Целочисленные миллиметры; координаты `int`, площади/объёмы `long`, метрики — точные неотрицательные
+  дроби `Ratio` (сравнение перекрёстным умножением).
+- Товары — прямоугольные параллелепипеды; экземпляр (`ItemId`) и тип (`ItemTypeId`) различаются.
+- Ориентация — **6 вариантов распределения габаритов** по осям (с учётом совпадающих сторон);
+  «вверх ногами» не различается.
+- **Опора обязательна:** `A_supp / A_base ≥ MinSupportRatio − SupportTolerance`; центр масс не
+  проверяется; нависание за палету опорой не считается.
+- **Допуски границ:** `OverhangToleranceMm` — на каждую из 4 горизонтальных сторон (одинаково X/Y);
+  `HeightToleranceMm` — на превышение `Hmax` (0 — запрет). Касание и зазоры разрешены.
+- **Прокладки — информационные пометки**, не геометрия; идут в чанке с товаром.
+- **Палета по умолчанию:** 1200×800×1800 мм. Можно передать несколько палет со своими размерами и
+  высотой; используются все переданные палеты, пустые остаются в результате, но исключены из ворот,
+  баланса и агрегатов.
+- **Метрики:** Perimeter Deviation — от граней палеты, выход по модулю, худшая из 4 сторон, общий
+  знаменатель `W·D·z_max`; Top Surface Deviation — доля площади с провалом строго глубже `ε_top` от
+  максимума стопки + диагностический максимум; Free Space = `1 − V_товаров / V_габарита`;
+  Compactness не вводится.
+- **Иерархия:** жёсткие ограничения → число размещённых → ворота (Perimeter ≤ `ε_p`, Top ≤ `ε_t` по
+  каждой используемой палете) → дисбаланс `max F_k − min F_k` → Free Space худшей палеты → tie-break.
+  Если ворота не пройдены, возвращается лучшая раскладка со статусом `SolvedBelowTolerance` /
+  `PartiallyPlacedBelowTolerance`, полным отчётом и списком нарушенных ворот.
+- **Последовательность товаров фиксирована**; один общий поток чанков по `V_chunk`; неразмещённые
+  пропускаются; рост высоты — мягкое требование «снизу вверх, без башен».
+- **Ориентир по времени:** 100–300 товаров, ответ до 10 секунд, без anytime-режима.
+
+Закрытые вопросы Q-01…Q-15 и ADR-001…ADR-014 — в [docs/DECISIONS.md](docs/DECISIONS.md).
+
+## Быстрый старт
+
+Требуется .NET SDK 11.0 (проверено на 11.0.101).
+
+```powershell
+dotnet build Compacty.slnx
+dotnet test Compacty.slnx
+dotnet test Compacty.slnx -c Release
+```
+
+Пример использования:
+
+```csharp
+using Compacty.Palletization.Api;
+using Compacty.Palletization.Domain;
+
+var types = new[]
+{
+    new ItemType(new ItemTypeId("box"), new Size3(600, 400, 500), OrientationSet.All),
+};
+var items = Enumerable.Range(1, 8)
+    .Select(i => new Item(new ItemId($"box-{i}"), new ItemTypeId("box")))
+    .ToArray();
+var settings = new PalletizationSettings(
+    new SupportSettings(Ratio.One, Ratio.Zero),
+    new BoundarySettings(overhangToleranceMm: 0, heightToleranceMm: 0),
+    new ToleranceGates(perimeterMax: null, topDeviationMax: null, topEpsilonMm: 0),
+    new ChunkSettings(maxChunkVolumeMm3: 500_000_000));
+
+// Pallets = null → одна палета по умолчанию; Rules = null → RuleSet.Default.
+var result = new PalletizationEngine().Solve(new PalletizationRequest(types, items, settings));
+
+Console.WriteLine($"{result.Status}: {result.Evaluation?.PlacedCount}/{items.Length}");
+// Solved: 8/8 — коробки 600×400×500 точно заполняют палету 1200×800×1000 (2×2×2).
+```
+
+Публичная точка входа — `PalletizationEngine.Solve(PalletizationRequest?, CancellationToken)`.
+Конвейер: проверка входа → `GreedyExtremePointsOptimizer` → `FinalLayout` (все палеты, включая пустые)
+→ `INoteRule` → независимый `LayoutValidator` → `LayoutAnalyzer` → `EvaluationPolicy` → `PickingPlanner`.
+Ошибки входа возвращаются как `InvalidInput` с `InputErrors`; отмена — `Cancelled`; ожидаемые ошибки не
+бросаются исключениями. Для расширения можно передать свой `IPlacementOptimizer` в конструктор движка
+и/или свой `RuleSet` (правила размещения, финальные правила, note-правила).
+
+## Структура репозитория
+
+```text
+Compacty/
+├── README.md
+├── Compacty.slnx
+├── Directory.Build.props                # net11.0, nullable, TreatWarningsAsErrors, Deterministic
+├── docs/
+├── src/
+│   └── Compacty.Palletization/          # ядро, без NuGet-зависимостей
+│       ├── Domain/                      # id, размеры, Ratio, ориентации, товары, палеты,
+│       │                                # настройки, Placement, FinalLayout, статусы
+│       ├── Geometry/                    # Box3, BoxGeometry, OrientationGeometry, SupportGeometry, HeightField
+│       ├── Rules/                       # IPlacementRule/IFinalLayoutRule/INoteRule, RuleSet,
+│       │                                # OrientationRule, SupportRule, PadNoteRule
+│       ├── Optimization/                # IPlacementOptimizer, GreedyExtremePointsOptimizer,
+│       │                                # PlacementSolution, UnplacedItem, диагностика
+│       ├── Analysis/                    # LayoutAnalyzer: Free Space, Perimeter, Top Surface, баланс
+│       ├── Scoring/                     # EvaluationPolicy, SolutionComparer, ворота, статусы
+│       ├── Validation/                  # независимый LayoutValidator и ViolationCodes
+│       ├── Picking/                     # PickingPlanner: чанки по V_chunk, шаги, пометки
+│       └── Api/                         # PalletizationEngine, Request/Result, InputErrorCodes
+└── tests/
+    └── Compacty.Palletization.Tests/    # xUnit: unit-тесты модулей + Integration (TS-01…TS-09,
+                                         # контракт API, тест производительности 100/300 товаров)
+```
+
+Каталог `benchmarks/` (BenchmarkDotNet и фиксированные наборы данных) появится на этапе MVP-11.
+
+## Документация
+
+| Документ | Содержание |
+|---|---|
+| [docs/PROJECT_OVERVIEW.md](docs/PROJECT_OVERVIEW.md) | Концепция, цели, границы проекта, глоссарий |
+| [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md) | Функциональные и нефункциональные требования, журнал изменений, тестовые сценарии |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Компоненты, модели данных, контракты API, тестирование, интеграция с Godot |
+| [docs/ALGORITHMS.md](docs/ALGORITHMS.md) | Формальная постановка, эвристика Greedy+EP, метрики, многокритериальность |
+| [docs/ROADMAP.md](docs/ROADMAP.md) | Этапы разработки, задачи MVP и их состояние |
+| [docs/DECISIONS.md](docs/DECISIONS.md) | Архитектурные решения (ADR), закрытые вопросы Q-01…Q-15 |
+
+## Текущее состояние
+
+- **Реализовано (MVP-00…MVP-10):** ядро и публичный API, сценарии TS-01…TS-09, контрактные тесты,
+  тест производительности на 100 и 300 товарах (порог 10 с; в Debug — примерно 0,14 с и 0,36 с).
+- **Тесты:** 90/90 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
+- **Не реализовано:** отдельная бенчмарк-инфраструктура и baseline-отчёты (MVP-11), альтернативные
+  стратегии поиска (Beam Search, Layer-Based, EMS) и сравнение стратегий (Phase 4), интеграция с
+  Godot (Phase 6; потребуется Godot .NET edition, текущая установка — стандартная сборка 4.7.2).
+- Локальная эвристика оптимизатора: доля опоры ↓ больше → `z` меньше → дисбаланс после установки
+  (по всем палетам) меньше → индекс палеты → `y` → `x` → ориентация; причины отказа и счётчики
+  (`bounds`, `height`, `overlap`, `support`, `rule`) доступны в `Unplaced`.
