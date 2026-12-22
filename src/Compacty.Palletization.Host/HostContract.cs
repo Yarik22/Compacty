@@ -34,6 +34,25 @@ public static partial class HostContract
         WriteIndented = true,
     };
 
+    /// <summary>
+    /// Builds a <see cref="PalletizationRequest"/> from JSON request text without solving it.
+    /// Throws <see cref="HostProtocolException"/> on protocol errors (invalid JSON shape, unknown
+    /// orientation, unparsable ratio, ...). Missing top-level fields pass through as null so the
+    /// engine can report its canonical <c>InvalidInput</c> codes.
+    /// </summary>
+    public static PalletizationRequest BuildRequest(string requestJson)
+    {
+        ArgumentNullException.ThrowIfNull(requestJson);
+        try
+        {
+            return ParseRequest(requestJson);
+        }
+        catch (JsonException ex)
+        {
+            throw new HostProtocolException(ErrorInvalidJson, ex.Message);
+        }
+    }
+
     public static string SolveToJson(string requestJson, bool indented = false)
     {
         try

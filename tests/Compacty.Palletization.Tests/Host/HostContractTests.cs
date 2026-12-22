@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Compacty.Palletization.Api;
+using Compacty.Palletization.Domain;
 using Compacty.Palletization.Host;
 
 namespace Compacty.Palletization.Tests.Host;
@@ -207,5 +209,54 @@ public sealed class HostContractTests
         Assert.False(root.GetProperty("ok").GetBoolean());
         Assert.Equal("InvalidRequest", root.GetProperty("error").GetProperty("code").GetString());
         Assert.Contains("allowedOrientations", root.GetProperty("error").GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public void SerializeRequest_RoundTripsThroughBuildRequest()
+    {
+        var request = new PalletizationRequest(
+            new List<ItemType>
+            {
+                new ItemType(new ItemTypeId("standard"), new Size3(600, 400, 500), OrientationSet.All),
+                new ItemType(new ItemTypeId("upright"), new Size3(500, 300, 400), OrientationSet.From(Orientation.WDH, Orientation.DWH), new[] { "needs-pad" }),
+            },
+            new List<Item>
+            {
+                new Item(new ItemId("i1"), new ItemTypeId("standard")),
+                new Item(new ItemId("i2"), new ItemTypeId("upright"), OrientationSet.From(Orientation.WDH), new[] { "fragile" }),
+            },
+            new PalletizationSettings(
+                new SupportSettings(Ratio.Create(4, 5), Ratio.Create(1, 20)),
+                new BoundarySettings(10, 20),
+                new ToleranceGates(Ratio.Create(1, 3), Ratio.Create(1, 4), 50),
+                new ChunkSettings(200_000_000)),
+            new List<PalletSpec> { new PalletSpec(new PalletId("p1"), 1200, 800, 1800) });
+
+        var roundTripped = HostContract.BuildRequest(HostContract.SerializeRequest(request));
+
+        Assert.NotNull(roundTripped.Pallets);
+        Assert.Single(roundTripped.Pallets);
+        Assert.Equal("p1", roundTripped.Pallets[0].Id.Value);
+        Assert.Equal(1200, roundTripped.Pallets[0].Width);
+
+        Assert.NotNull(roundTripped.ItemTypes);
+        Assert.Equal(2, roundTripped.ItemTypes.Count);
+        Assert.Equal(OrientationSet.From(Orientation.WDH, Orientation.DWH), roundTripped.ItemTypes[1].AllowedOrientations);
+        Assert.Contains("needs-pad", roundTripped.ItemTypes[1].Tags);
+
+        Assert.NotNull(roundTripped.Items);
+        Assert.Equal(2, roundTripped.Items.Count);
+        Assert.Equal(OrientationSet.From(Orientation.WDH), roundTripped.Items[1].AllowedOrientationsOverride);
+        Assert.Contains("fragile", roundTripped.Items[1].ExtraTags);
+
+        var settings = roundTripped.Settings!;
+        Assert.Equal(Ratio.Create(4, 5), settings.Support.MinSupportRatio);
+        Assert.Equal(Ratio.Create(1, 20), settings.Support.SupportTolerance);
+        Assert.Equal(10, settings.Boundaries.OverhangToleranceMm);
+        Assert.Equal(20, settings.Boundaries.HeightToleranceMm);
+        Assert.Equal(Ratio.Create(1, 3), settings.Gates.PerimeterMax);
+        Assert.Equal(Ratio.Create(1, 4), settings.Gates.TopDeviationMax);
+        Assert.Equal(50, settings.Gates.TopEpsilonMm);
+        Assert.Equal(200_000_000L, settings.Chunk.MaxChunkVolumeMm3);
     }
 }
