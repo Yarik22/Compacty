@@ -9,7 +9,7 @@
     { "id": "foodini", "size": { "width": 600, "depth": 400, "height": 175 } },
     { "id": "wycisk", "size": { "width": 400, "depth": 300, "height": 400 } },
     { "id": "dobra-karma", "size": { "width": 600, "depth": 400, "height": 180 } },
-    { "id": "good-mood", "size": { "width": 600, "depth": 400, "height": 300 } }
+    { "id": "good-mood", "size": { "width": 400, "depth": 300, "height": 140 } }
   ],
   "items": [
     { "id": "tray-01", "typeId": "zabka-tray" },
