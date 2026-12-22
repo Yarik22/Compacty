@@ -23,6 +23,8 @@ const PRESET_OPTIONS := [
 	{"label": "Однородные (48)", "path": "res://data/homogeneous.json"},
 	{"label": "Ограниченные ориентации (90)", "path": "res://data/restricted.json"},
 ]
+const AUTO_SPEED_LABELS := ["1×", "2×", "4×"]
+const AUTO_SPEED_INTERVALS := [1.0, 0.5, 0.25]
 
 @onready var _client = CLIENT_SCRIPT.new()
 
@@ -43,6 +45,8 @@ var _optimizer_select: OptionButton
 var _chunk_select: OptionButton
 var _prev_step_button: Button
 var _next_step_button: Button
+var _auto_step_button: Button
+var _auto_speed_select: OptionButton
 var _step_label: Label
 var _solve_button: Button
 var _cancel_button: Button
@@ -58,6 +62,8 @@ var _current_step_index := 0
 var _item_nodes: Dictionary = {}
 var _picking_controls_enabled := false
 var _suppress_chunk_signal := false
+var _auto_play := false
+var _auto_timer := 0.0
 var _custom_preset_index := -1
 var _custom_request_text := ""
 var _suppress_preset_signal := false
@@ -201,6 +207,24 @@ func _build_ui() -> void:
 	_step_label = Label.new()
 	_step_label.text = "—"
 	picking_row.add_child(_step_label)
+
+	_auto_step_button = Button.new()
+	_auto_step_button.text = "▶ Авто"
+	_auto_step_button.tooltip_text = "Автоматически перебирать шаги комплектации"
+	_auto_step_button.pressed.connect(_on_auto_step_pressed)
+	picking_row.add_child(_auto_step_button)
+
+	var speed_label := Label.new()
+	speed_label.text = "Темп:"
+	picking_row.add_child(speed_label)
+
+	_auto_speed_select = OptionButton.new()
+	for speed_label_item in AUTO_SPEED_LABELS:
+		_auto_speed_select.add_item(str(speed_label_item))
+	_auto_speed_select.selected = 0
+	_auto_speed_select.item_selected.connect(_on_auto_speed_selected)
+	picking_row.add_child(_auto_speed_select)
+
 	_set_picking_controls_enabled(false)
 
 	var buttons := HFlowContainer.new()
@@ -425,6 +449,7 @@ func _maybe_autotest(success_hint: bool) -> void:
 	get_tree().quit(0 if ok else 1)
 
 func _clear_layout() -> void:
+	_stop_auto_play()
 	for child in _root_3d.get_children():
 		child.queue_free()
 	_item_nodes.clear()
@@ -436,9 +461,12 @@ func _set_picking_controls_enabled(enabled: bool) -> void:
 	_picking_controls_enabled = enabled
 	var has_chunks := enabled and not _picking_chunks.is_empty()
 	_chunk_select.disabled = not has_chunks
+	_auto_step_button.disabled = not has_chunks
+	_auto_speed_select.disabled = not has_chunks
 	if not has_chunks:
 		_prev_step_button.disabled = true
 		_next_step_button.disabled = true
+		_stop_auto_play()
 
 func _setup_picking_controls(response: Dictionary) -> void:
 	_chunk_select.clear()
@@ -483,11 +511,13 @@ func _on_chunk_selected(index: int) -> void:
 		return
 	if index < 0 or index >= _picking_chunks.size():
 		return
+	_stop_auto_play()
 	_current_chunk_index = index
 	_current_step_index = 0
 	_refresh_picking_view()
 
 func _on_prev_step_pressed() -> void:
+	_stop_auto_play()
 	if not _picking_controls_enabled or _picking_chunks.is_empty():
 		return
 	if _current_step_index > 0:
@@ -505,8 +535,12 @@ func _on_prev_step_pressed() -> void:
 	_refresh_picking_view()
 
 func _on_next_step_pressed() -> void:
+	_stop_auto_play()
+	_advance_step()
+
+func _advance_step() -> bool:
 	if not _picking_controls_enabled or _picking_chunks.is_empty():
-		return
+		return false
 	var steps = _picking_chunks[_current_chunk_index].get("steps", [])
 	var step_count := 0
 	if typeof(steps) == TYPE_ARRAY:
@@ -518,8 +552,50 @@ func _on_next_step_pressed() -> void:
 		_current_step_index = 0
 		_select_chunk_control(_current_chunk_index)
 	else:
-		return
+		return false
 	_refresh_picking_view()
+	return true
+
+func _on_auto_step_pressed() -> void:
+	if _auto_play:
+		_stop_auto_play()
+		return
+	if not _picking_controls_enabled or _picking_chunks.is_empty():
+		return
+	if not _has_next_step():
+		_current_chunk_index = 0
+		_current_step_index = 0
+		_select_chunk_control(0)
+		_refresh_picking_view()
+	_auto_play = true
+	_auto_timer = 0.0
+	_auto_step_button.text = "⏸ Пауза"
+
+func _on_auto_speed_selected(_index: int) -> void:
+	_auto_timer = 0.0
+
+func _stop_auto_play() -> void:
+	_auto_play = false
+	_auto_timer = 0.0
+	if _auto_step_button != null:
+		_auto_step_button.text = "▶ Авто"
+
+func _current_auto_interval() -> float:
+	var index := _auto_speed_select.selected
+	if index < 0 or index >= AUTO_SPEED_INTERVALS.size():
+		return 1.0
+	return float(AUTO_SPEED_INTERVALS[index])
+
+func _has_next_step() -> bool:
+	if _picking_chunks.is_empty():
+		return false
+	var steps = _picking_chunks[_current_chunk_index].get("steps", [])
+	var step_count := 0
+	if typeof(steps) == TYPE_ARRAY:
+		step_count = steps.size()
+	if _current_step_index + 1 < step_count:
+		return true
+	return _current_chunk_index + 1 < _picking_chunks.size()
 
 func _refresh_picking_view() -> void:
 	if not _picking_controls_enabled or _picking_chunks.is_empty():
@@ -909,3 +985,9 @@ func _process(delta: float) -> void:
 	if _auto_rotate and not _dragging:
 		_orbit_yaw += delta * 0.15
 		_update_camera()
+	if _auto_play:
+		_auto_timer += delta
+		if _auto_timer >= _current_auto_interval():
+			_auto_timer = 0.0
+			if not _advance_step():
+				_stop_auto_play()
