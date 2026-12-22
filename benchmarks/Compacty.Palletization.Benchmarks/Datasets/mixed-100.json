@@ -1,0 +1,724 @@
+{
+  "pallets": [
+    {
+      "id": "p1",
+      "width": 1200,
+      "depth": 800,
+      "maxHeight": 1800
+    },
+    {
+      "id": "p2",
+      "width": 1200,
+      "depth": 800,
+      "maxHeight": 1800
+    },
+    {
+      "id": "p3",
+      "width": 1200,
+      "depth": 800,
+      "maxHeight": 1800
+    }
+  ],
+  "itemTypes": [
+    {
+      "id": "t0",
+      "size": {
+        "width": 600,
+        "depth": 400,
+        "height": 300
+      },
+      "allowedOrientations": null,
+      "tags": null
+    },
+    {
+      "id": "t1",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 200
+      },
+      "allowedOrientations": null,
+      "tags": null
+    },
+    {
+      "id": "t2",
+      "size": {
+        "width": 500,
+        "depth": 400,
+        "height": 250
+      },
+      "allowedOrientations": null,
+      "tags": null
+    },
+    {
+      "id": "t3",
+      "size": {
+        "width": 300,
+        "depth": 300,
+        "height": 300
+      },
+      "allowedOrientations": null,
+      "tags": null
+    },
+    {
+      "id": "t4",
+      "size": {
+        "width": 250,
+        "depth": 200,
+        "height": 150
+      },
+      "allowedOrientations": null,
+      "tags": null
+    },
+    {
+      "id": "t5",
+      "size": {
+        "width": 450,
+        "depth": 350,
+        "height": 250
+      },
+      "allowedOrientations": null,
+      "tags": null
+    },
+    {
+      "id": "t6",
+      "size": {
+        "width": 350,
+        "depth": 300,
+        "height": 250
+      },
+      "allowedOrientations": null,
+      "tags": null
+    },
+    {
+      "id": "t7",
+      "size": {
+        "width": 200,
+        "depth": 200,
+        "height": 200
+      },
+      "allowedOrientations": null,
+      "tags": null
+    }
+  ],
+  "items": [
+    {
+      "id": "i1",
+      "typeId": "t6",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i2",
+      "typeId": "t1",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i3",
+      "typeId": "t4",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i4",
+      "typeId": "t6",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i5",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i6",
+      "typeId": "t3",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i7",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i8",
+      "typeId": "t6",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i9",
+      "typeId": "t1",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i10",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i11",
+      "typeId": "t3",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i12",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i13",
+      "typeId": "t4",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i14",
+      "typeId": "t0",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i15",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i16",
+      "typeId": "t4",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i17",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i18",
+      "typeId": "t7",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i19",
+      "typeId": "t4",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i20",
+      "typeId": "t5",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i21",
+      "typeId": "t3",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i22",
+      "typeId": "t5",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i23",
+      "typeId": "t6",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i24",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i25",
+      "typeId": "t5",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i26",
+      "typeId": "t0",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i27",
+      "typeId": "t4",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i28",
+      "typeId": "t0",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i29",
+      "typeId": "t1",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i30",
+      "typeId": "t0",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i31",
+      "typeId": "t7",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i32",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i33",
+      "typeId": "t4",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i34",
+      "typeId": "t5",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i35",
+      "typeId": "t6",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i36",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i37",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i38",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i39",
+      "typeId": "t4",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i40",
+      "typeId": "t5",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i41",
+      "typeId": "t7",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i42",
+      "typeId": "t4",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i43",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i44",
+      "typeId": "t0",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i45",
+      "typeId": "t5",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i46",
+      "typeId": "t6",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i47",
+      "typeId": "t4",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i48",
+      "typeId": "t5",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i49",
+      "typeId": "t7",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i50",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i51",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i52",
+      "typeId": "t0",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i53",
+      "typeId": "t4",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i54",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i55",
+      "typeId": "t5",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i56",
+      "typeId": "t0",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i57",
+      "typeId": "t6",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i58",
+      "typeId": "t3",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i59",
+      "typeId": "t7",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i60",
+      "typeId": "t6",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i61",
+      "typeId": "t1",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i62",
+      "typeId": "t6",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i63",
+      "typeId": "t4",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i64",
+      "typeId": "t5",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i65",
+      "typeId": "t7",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i66",
+      "typeId": "t7",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i67",
+      "typeId": "t3",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i68",
+      "typeId": "t0",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i69",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i70",
+      "typeId": "t7",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i71",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i72",
+      "typeId": "t5",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i73",
+      "typeId": "t1",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i74",
+      "typeId": "t4",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i75",
+      "typeId": "t7",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i76",
+      "typeId": "t4",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i77",
+      "typeId": "t1",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i78",
+      "typeId": "t6",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i79",
+      "typeId": "t7",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i80",
+      "typeId": "t5",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i81",
+      "typeId": "t1",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i82",
+      "typeId": "t3",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i83",
+      "typeId": "t7",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i84",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i85",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i86",
+      "typeId": "t1",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i87",
+      "typeId": "t0",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i88",
+      "typeId": "t3",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i89",
+      "typeId": "t0",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i90",
+      "typeId": "t6",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i91",
+      "typeId": "t6",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i92",
+      "typeId": "t0",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i93",
+      "typeId": "t7",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i94",
+      "typeId": "t6",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i95",
+      "typeId": "t1",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i96",
+      "typeId": "t2",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i97",
+      "typeId": "t5",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i98",
+      "typeId": "t4",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i99",
+      "typeId": "t3",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i100",
+      "typeId": "t0",
+      "allowedOrientations": null,
+      "extraTags": null
+    }
+  ],
+  "settings": {
+    "support": {
+      "minSupportRatio": "4/5",
+      "supportTolerance": "1/20"
+    },
+    "boundaries": {
+      "overhangToleranceMm": 0,
+      "heightToleranceMm": 0
+    },
+    "gates": {
+      "perimeterMax": "1/3",
+      "topDeviationMax": "1/4",
+      "topEpsilonMm": 50
+    },
+    "chunk": {
+      "maxChunkVolumeMm3": 200000000
+    }
+  }
+}

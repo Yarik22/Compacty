@@ -1,0 +1,994 @@
+{
+  "pallets": [
+    {
+      "id": "p1",
+      "width": 1200,
+      "depth": 800,
+      "maxHeight": 1800
+    },
+    {
+      "id": "p2",
+      "width": 1200,
+      "depth": 800,
+      "maxHeight": 1800
+    },
+    {
+      "id": "p3",
+      "width": 1200,
+      "depth": 800,
+      "maxHeight": 1800
+    }
+  ],
+  "itemTypes": [
+    {
+      "id": "h200",
+      "size": {
+        "width": 500,
+        "depth": 400,
+        "height": 200
+      },
+      "allowedOrientations": null,
+      "tags": null
+    },
+    {
+      "id": "h300",
+      "size": {
+        "width": 500,
+        "depth": 400,
+        "height": 300
+      },
+      "allowedOrientations": null,
+      "tags": null
+    },
+    {
+      "id": "h400",
+      "size": {
+        "width": 500,
+        "depth": 400,
+        "height": 400
+      },
+      "allowedOrientations": null,
+      "tags": null
+    },
+    {
+      "id": "m250",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 250
+      },
+      "allowedOrientations": null,
+      "tags": null
+    },
+    {
+      "id": "s150",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 150
+      },
+      "allowedOrientations": null,
+      "tags": null
+    }
+  ],
+  "items": [
+    {
+      "id": "i1",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i2",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i3",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i4",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i5",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i6",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i7",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i8",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i9",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i10",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i11",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i12",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i13",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i14",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i15",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i16",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i17",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i18",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i19",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i20",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i21",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i22",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i23",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i24",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i25",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i26",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i27",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i28",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i29",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i30",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i31",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i32",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i33",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i34",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i35",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i36",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i37",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i38",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i39",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i40",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i41",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i42",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i43",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i44",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i45",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i46",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i47",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i48",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i49",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i50",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i51",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i52",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i53",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i54",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i55",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i56",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i57",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i58",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i59",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i60",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i61",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i62",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i63",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i64",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i65",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i66",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i67",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i68",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i69",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i70",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i71",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i72",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i73",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i74",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i75",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i76",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i77",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i78",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i79",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i80",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i81",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i82",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i83",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i84",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i85",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i86",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i87",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i88",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i89",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i90",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i91",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i92",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i93",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i94",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i95",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i96",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i97",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i98",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i99",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i100",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i101",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i102",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i103",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i104",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i105",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i106",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i107",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i108",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i109",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i110",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i111",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i112",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i113",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i114",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i115",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i116",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i117",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i118",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i119",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i120",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i121",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i122",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i123",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i124",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i125",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i126",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i127",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i128",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i129",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i130",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i131",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i132",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i133",
+      "typeId": "m250",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i134",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i135",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i136",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i137",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i138",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i139",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i140",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i141",
+      "typeId": "s150",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i142",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i143",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i144",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i145",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i146",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i147",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i148",
+      "typeId": "h400",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i149",
+      "typeId": "h300",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i150",
+      "typeId": "h200",
+      "allowedOrientations": null,
+      "extraTags": null
+    }
+  ],
+  "settings": {
+    "support": {
+      "minSupportRatio": "4/5",
+      "supportTolerance": "1/20"
+    },
+    "boundaries": {
+      "overhangToleranceMm": 0,
+      "heightToleranceMm": 0
+    },
+    "gates": {
+      "perimeterMax": "1/3",
+      "topDeviationMax": "1/4",
+      "topEpsilonMm": 50
+    },
+    "chunk": {
+      "maxChunkVolumeMm3": 200000000
+    }
+  }
+}

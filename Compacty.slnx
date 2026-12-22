@@ -6,4 +6,7 @@
   <Folder Name="/tests/">
     <Project Path="tests/Compacty.Palletization.Tests/Compacty.Palletization.Tests.csproj" />
   </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/Compacty.Palletization.Benchmarks/Compacty.Palletization.Benchmarks.csproj" />
+  </Folder>
 </Solution>

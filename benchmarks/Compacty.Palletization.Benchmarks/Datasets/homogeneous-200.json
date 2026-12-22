@@ -1,0 +1,1254 @@
+{
+  "pallets": [
+    {
+      "id": "p1",
+      "width": 1200,
+      "depth": 800,
+      "maxHeight": 1800
+    },
+    {
+      "id": "p2",
+      "width": 1200,
+      "depth": 800,
+      "maxHeight": 1800
+    },
+    {
+      "id": "p3",
+      "width": 1200,
+      "depth": 800,
+      "maxHeight": 1800
+    }
+  ],
+  "itemTypes": [
+    {
+      "id": "box",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 200
+      },
+      "allowedOrientations": null,
+      "tags": null
+    }
+  ],
+  "items": [
+    {
+      "id": "i1",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i2",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i3",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i4",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i5",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i6",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i7",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i8",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i9",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i10",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i11",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i12",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i13",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i14",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i15",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i16",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i17",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i18",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i19",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i20",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i21",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i22",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i23",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i24",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i25",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i26",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i27",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i28",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i29",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i30",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i31",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i32",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i33",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i34",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i35",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i36",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i37",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i38",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i39",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i40",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i41",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i42",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i43",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i44",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i45",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i46",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i47",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i48",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i49",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i50",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i51",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i52",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i53",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i54",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i55",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i56",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i57",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i58",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i59",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i60",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i61",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i62",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i63",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i64",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i65",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i66",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i67",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i68",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i69",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i70",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i71",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i72",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i73",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i74",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i75",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i76",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i77",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i78",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i79",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i80",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i81",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i82",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i83",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i84",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i85",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i86",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i87",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i88",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i89",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i90",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i91",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i92",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i93",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i94",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i95",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i96",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i97",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i98",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i99",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i100",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i101",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i102",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i103",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i104",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i105",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i106",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i107",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i108",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i109",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i110",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i111",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i112",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i113",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i114",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i115",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i116",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i117",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i118",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i119",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i120",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i121",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i122",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i123",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i124",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i125",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i126",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i127",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i128",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i129",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i130",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i131",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i132",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i133",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i134",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i135",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i136",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i137",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i138",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i139",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i140",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i141",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i142",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i143",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i144",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i145",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i146",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i147",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i148",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i149",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i150",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i151",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i152",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i153",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i154",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i155",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i156",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i157",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i158",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i159",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i160",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i161",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i162",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i163",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i164",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i165",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i166",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i167",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i168",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i169",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i170",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i171",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i172",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i173",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i174",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i175",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i176",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i177",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i178",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i179",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i180",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i181",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i182",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i183",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i184",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i185",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i186",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i187",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i188",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i189",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i190",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i191",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i192",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i193",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i194",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i195",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i196",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i197",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i198",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i199",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    },
+    {
+      "id": "i200",
+      "typeId": "box",
+      "allowedOrientations": null,
+      "extraTags": null
+    }
+  ],
+  "settings": {
+    "support": {
+      "minSupportRatio": "4/5",
+      "supportTolerance": "1/20"
+    },
+    "boundaries": {
+      "overhangToleranceMm": 0,
+      "heightToleranceMm": 0
+    },
+    "gates": {
+      "perimeterMax": "1/3",
+      "topDeviationMax": "1/4",
+      "topEpsilonMm": 50
+    },
+    "chunk": {
+      "maxChunkVolumeMm3": 200000000
+    }
+  }
+}
