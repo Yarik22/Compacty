@@ -30,6 +30,7 @@ const AUTO_SPEED_LABELS := ["1×", "2×", "4×"]
 const AUTO_SPEED_INTERVALS := [1.0, 0.5, 0.25]
 const ORIENTATION_ORDER := ["WDH", "DWH", "WHD", "HWD", "DHW", "HDW"]
 const RECORD_PATH := "user://compacty_game_records.json"
+const MAGNET_RADIUS_MM := 25.0
 
 @onready var _client = CLIENT_SCRIPT.new()
 
@@ -104,6 +105,14 @@ var _game_settings: Dictionary = {
 	"heightToleranceMm": 0,
 }
 var _game_items_by_id: Dictionary = {}
+var _game_optimizer_spec := "beam:4"
+var _game_compare_label := "Beam Search (4)"
+var _game_manual_response_text := ""
+var _game_finish_report := ""
+var _game_auto_summary := ""
+var _game_compare_summary := ""
+var _game_finish_score := 0
+var _game_compare_started_ms := 0
 var _game_active := false
 var _game_waiting := false
 var _game_finished := false
@@ -478,6 +487,12 @@ func _run_solve() -> void:
 	_click_candidate = false
 	_game_history = []
 	_game_message = ""
+	_game_manual_response_text = ""
+	_game_finish_report = ""
+	_game_auto_summary = ""
+	_game_compare_summary = ""
+	_game_finish_score = 0
+	_game_start_button.disabled = false
 	_game_move_row.visible = false
 	_selector_row.visible = true
 	_picking_row.visible = true
@@ -553,10 +568,17 @@ func _start_game() -> void:
 	_game_waiting = false
 	_game_pending_candidate = {}
 	_game_timer_started = false
-	_game_history = []
 	_game_skip_limit_volume = _compute_skip_limit_volume()
 	_game_active = true
 	_game_finished = false
+	_game_manual_response_text = ""
+	_game_finish_report = ""
+	_game_auto_summary = ""
+	_game_compare_summary = ""
+	_game_finish_score = 0
+	_game_optimizer_spec = _selected_optimizer_spec()
+	var optimizer_idx := _optimizer_select.selected
+	_game_compare_label = _optimizer_select.get_item_text(optimizer_idx) if optimizer_idx >= 0 else _game_optimizer_spec
 	_last_result = {}
 	_last_error = ""
 	_clear_layout()
@@ -1086,44 +1108,132 @@ func _find_snap_surface(mouse_pos: Vector2) -> Dictionary:
 	var node_x := float(best_surface.get("node_x", 0.0))
 	var pallet_width := float(best_surface.get("width", 0.0))
 	var pallet_depth := float(best_surface.get("depth", 0.0))
+	var pallet_id := str(best_surface.get("pallet_id", ""))
 	var engine_x := (hit_point.x - node_x) * 1000.0 + pallet_width / 2.0
 	var engine_y := hit_point.z * 1000.0 + pallet_depth / 2.0
 	var oriented := _current_item_oriented_size()
 	var pallet_max_x := maxf(0.0, pallet_width - float(oriented.x))
 	var pallet_max_y := maxf(0.0, pallet_depth - float(oriented.y))
-	var min_x_mm := 0.0
-	var max_x_mm := pallet_max_x
-	var min_y_mm := 0.0
-	var max_y_mm := pallet_max_y
-	if bool(best_surface.get("is_box", false)):
-		var bx0 := (float(best_surface.get("min_x", 0.0)) - node_x) * 1000.0 + pallet_width / 2.0
-		var bx1 := (float(best_surface.get("max_x", 0.0)) - node_x) * 1000.0 + pallet_width / 2.0
-		var by0 := float(best_surface.get("min_z", 0.0)) * 1000.0 + pallet_depth / 2.0
-		var by1 := float(best_surface.get("max_z", 0.0)) * 1000.0 + pallet_depth / 2.0
-		min_x_mm = clampf(bx0, 0.0, pallet_max_x)
-		max_x_mm = clampf(bx1 - float(oriented.x), min_x_mm, pallet_max_x)
-		min_y_mm = clampf(by0, 0.0, pallet_max_y)
-		max_y_mm = clampf(by1 - float(oriented.y), min_y_mm, pallet_max_y)
-
-	var low_x := int(ceil(min_x_mm / 10.0)) * 10
-	var high_x := int(floor(max_x_mm / 10.0)) * 10
-	if low_x > high_x:
-		low_x = int(round(min_x_mm / 10.0)) * 10
-		high_x = low_x
-	var low_y := int(ceil(min_y_mm / 10.0)) * 10
-	var high_y := int(floor(max_y_mm / 10.0)) * 10
-	if low_y > high_y:
-		low_y = int(round(min_y_mm / 10.0)) * 10
-		high_y = low_y
-	var snapped_x: int = clampi(int(round(engine_x / 10.0)) * 10, low_x, high_x)
-	var snapped_y: int = clampi(int(round(engine_y / 10.0)) * 10, low_y, high_y)
+	var low_x := 0
+	var high_x := maxi(0, int(floor(pallet_max_x / 10.0)) * 10)
+	var low_y := 0
+	var high_y := maxi(0, int(floor(pallet_max_y / 10.0)) * 10)
+	var grid_x: int = clampi(int(round(engine_x / 10.0)) * 10, low_x, high_x)
+	var grid_y: int = clampi(int(round(engine_y / 10.0)) * 10, low_y, high_y)
 	var snapped_z: int = int(round(float(best_surface.get("top_mm", 0.0)) / 10.0)) * 10
+	var chosen_x := grid_x
+	var chosen_y := grid_y
+
+	var orientation_idx := _game_orientation_select.selected
+	if orientation_idx >= 0 and _game_current_index >= 0 and _game_current_index < _game_items.size():
+		var guides_x: Dictionary = {0: true, int(round(pallet_width)): true}
+		var guides_y: Dictionary = {0: true, int(round(pallet_depth)): true}
+		for raw_pl in _game_placements:
+			if typeof(raw_pl) != TYPE_DICTIONARY:
+				continue
+			var pl: Dictionary = raw_pl
+			if str(pl.get("palletId", "")) != pallet_id:
+				continue
+			var other_item := _game_item_by_id(str(pl.get("itemId", "")))
+			if other_item.is_empty():
+				continue
+			var other_box := _game_box_for_placement(pl, other_item)
+			guides_x[int(other_box["min_x"])] = true
+			guides_x[int(other_box["max_x"])] = true
+			guides_y[int(other_box["min_y"])] = true
+			guides_y[int(other_box["max_y"])] = true
+		var options_x := _game_magnet_options(grid_x, oriented.x, guides_x.keys(), low_x, high_x)
+		var options_y := _game_magnet_options(grid_y, oriented.y, guides_y.keys(), low_y, high_y)
+		if not options_x.is_empty() or not options_y.is_empty():
+			var item: Dictionary = _game_items[_game_current_index]
+			var orientation_name := str(_game_orientation_select.get_item_metadata(orientation_idx))
+			var all_x: Array = [{"origin": grid_x, "distance": 0}]
+			all_x.append_array(options_x)
+			var all_y: Array = [{"origin": grid_y, "distance": 0}]
+			all_y.append_array(options_y)
+			var found_both := false
+			var best_both_total := 1000000
+			var both_x := grid_x
+			var both_y := grid_y
+			var found_single := false
+			var best_single_total := 1000000
+			var single_x := grid_x
+			var single_y := grid_y
+			for ox in all_x:
+				for oy in all_y:
+					var dx := int(ox["distance"])
+					var dy := int(oy["distance"])
+					if dx == 0 and dy == 0:
+						continue
+					var cx := int(ox["origin"])
+					var cy := int(oy["origin"])
+					var check := _evaluate_game_candidate({
+						"itemId": str(item.get("id", "")),
+						"palletId": pallet_id,
+						"orientation": orientation_name,
+						"origin": {"x": cx, "y": cy, "z": snapped_z},
+					})
+					if check.get("valid", false) != true:
+						continue
+					var total := dx + dy
+					if dx > 0 and dy > 0:
+						if total < best_both_total:
+							best_both_total = total
+							both_x = cx
+							both_y = cy
+							found_both = true
+					elif total < best_single_total:
+						best_single_total = total
+						single_x = cx
+						single_y = cy
+						found_single = true
+			if found_both:
+				chosen_x = both_x
+				chosen_y = both_y
+			elif found_single:
+				chosen_x = single_x
+				chosen_y = single_y
+			else:
+				chosen_x = grid_x
+				chosen_y = grid_y
 	return {
-		"pallet_id": str(best_surface.get("pallet_id", "")),
-		"x": snapped_x,
-		"y": snapped_y,
+		"pallet_id": pallet_id,
+		"x": chosen_x,
+		"y": chosen_y,
 		"z": snapped_z,
 	}
+
+func _game_magnet_options(grid_value: int, item_extent: int, guides: Array, min_origin: int, max_origin: int) -> Array:
+	var candidates: Array = []
+	var seen: Dictionary = {}
+	for guide_raw in guides:
+		var guide := int(guide_raw)
+		var origins: Array = [guide, guide - item_extent]
+		for origin_raw in origins:
+			var origin := int(origin_raw)
+			if origin == grid_value:
+				continue
+			if origin < min_origin or origin > max_origin:
+				continue
+			if origin % 10 != 0:
+				continue
+			var distance := absi(origin - grid_value)
+			if float(distance) > MAGNET_RADIUS_MM:
+				continue
+			if seen.has(origin):
+				continue
+			seen[origin] = true
+			candidates.append({"origin": origin, "distance": distance})
+	for i in range(1, candidates.size()):
+		var current = candidates[i]
+		var j := i - 1
+		while j >= 0 and int(candidates[j]["distance"]) > int(current["distance"]):
+			candidates[j + 1] = candidates[j]
+			j -= 1
+		candidates[j + 1] = current
+	if candidates.size() > 2:
+		candidates.resize(2)
+	return candidates
 
 func _game_item_by_id(item_id: String) -> Dictionary:
 	var raw = _game_items_by_id.get(item_id, null)
@@ -1555,11 +1665,16 @@ func _handle_game_finish_response(response: Dictionary) -> void:
 	var score := _compute_game_score(eval, _game_final_elapsed_ms)
 	var is_new_record := _save_game_record(_active_preset_label, score, eval, _game_final_elapsed_ms)
 	_game_record_text = _record_text_for(_active_preset_label)
-	_game_result_text = _build_game_finish_report(eval, score, is_new_record)
+	_game_finish_score = score
+	_game_manual_response_text = _client.last_response_text
+	_game_finish_report = _build_game_finish_report(eval, score, is_new_record)
+	_game_auto_summary = ""
+	_game_compare_summary = ""
 	_game_finished = true
 	_game_active = false
 	_restore_auto_controls_after_game()
-	_status_label.text = _game_result_text
+	_refresh_game_finish_status()
+	_launch_game_auto_compare()
 
 func _restore_auto_controls_after_game() -> void:
 	_hide_game_ghost()
@@ -1570,12 +1685,91 @@ func _restore_auto_controls_after_game() -> void:
 	_selector_row.visible = true
 	_picking_row.visible = true
 	_game_start_button.text = "▶ Играть снова"
+	_game_start_button.disabled = false
 	_solve_button.disabled = false
 	_preset_select.disabled = false
 	_optimizer_select.disabled = false
 	_open_button.disabled = false
 	_cancel_button.disabled = false
-	_save_button.disabled = _client.last_response_text == ""
+	_save_button.disabled = _response_text_for_save() == ""
+
+func _response_text_for_save() -> String:
+	if _game_finished and _game_manual_response_text != "":
+		return _game_manual_response_text
+	return _client.last_response_text
+
+func _refresh_game_finish_status() -> void:
+	if not _game_finished or _game_finish_report == "":
+		return
+	var lines: Array[String] = [_game_finish_report]
+	if _game_auto_summary != "":
+		lines.append(_game_auto_summary)
+	if _game_compare_summary != "":
+		lines.append(_game_compare_summary)
+	_game_result_text = "\n".join(lines)
+	_status_label.text = _game_result_text
+
+func _show_auto_or_finish_report() -> void:
+	if _game_finished and _game_finish_report != "":
+		_refresh_game_finish_status()
+	else:
+		_status_label.text = _build_report(_last_result)
+
+func _launch_game_auto_compare() -> void:
+	_game_auto_summary = "Авторасчёт: считаю..."
+	_game_compare_summary = ""
+	_refresh_game_finish_status()
+	var host_path := _resolve_host_path()
+	if host_path == "":
+		_game_auto_summary = "Авторасчёт: недоступен (хост не найден)"
+		_refresh_game_finish_status()
+		return
+	_pending_action = "game_compare"
+	_game_compare_started_ms = Time.get_ticks_msec()
+	_solve_button.disabled = true
+	_preset_select.disabled = true
+	_optimizer_select.disabled = true
+	_open_button.disabled = true
+	_cancel_button.disabled = true
+	_game_start_button.disabled = true
+	var ok: bool = _client.solve(_game_request_text, host_path, 15.0, _game_optimizer_spec)
+	if not ok and _pending_action == "game_compare":
+		_pending_action = "auto"
+		_game_auto_summary = "Авторасчёт: ошибка запуска"
+		_restore_auto_controls_after_game()
+		_refresh_game_finish_status()
+
+func _handle_game_compare_response(response: Dictionary) -> void:
+	var elapsed_ms := maxi(0, Time.get_ticks_msec() - _game_compare_started_ms)
+	_restore_auto_controls_after_game()
+	if response.get("ok", false) != true:
+		var err = response.get("error", {})
+		var msg := str(err.get("message", "Unknown host error")) if typeof(err) == TYPE_DICTIONARY else "Unknown host error"
+		_game_auto_summary = "Авторасчёт: ошибка — %s" % _escape_bb(msg)
+		_game_compare_summary = ""
+		_refresh_game_finish_status()
+		return
+	var eval_raw = response.get("evaluation", null)
+	var eval: Dictionary = eval_raw if typeof(eval_raw) == TYPE_DICTIONARY else {}
+	var auto_score := _compute_game_score(eval, elapsed_ms)
+	var status := str(eval.get("status", ""))
+	var placed := int(eval.get("placedCount", 0))
+	var total := int(eval.get("totalItemCount", 0))
+	_game_auto_summary = "Авторасчёт [%s]: %d очков · %s · %d/%d" % [
+		_escape_bb(_game_compare_label),
+		auto_score,
+		_escape_bb(status),
+		placed,
+		total,
+	]
+	var diff: int = _game_finish_score - auto_score
+	if diff > 0:
+		_game_compare_summary = "Разница: +%d — ручная укладка лучше авторасчёта" % diff
+	elif diff < 0:
+		_game_compare_summary = "Разница: %d — авторасчёт лучше на %d" % [diff, -diff]
+	else:
+		_game_compare_summary = "Разница: 0 — ничья с авторасчётом"
+	_refresh_game_finish_status()
 
 func _update_game_report() -> void:
 	if not _game_active:
@@ -1766,7 +1960,7 @@ func _on_open_file_selected(path: String) -> void:
 	_run_solve()
 
 func _on_save_pressed() -> void:
-	if _client.last_response_text == "":
+	if _response_text_for_save() == "":
 		_file_message.text = "Нет ответа для сохранения."
 		return
 	_save_dialog.popup_centered_ratio(0.75)
@@ -1776,7 +1970,7 @@ func _on_save_file_selected(path: String) -> void:
 	if file == null:
 		_file_message.text = "Не удалось сохранить файл: %s" % path
 		return
-	file.store_string(_client.last_response_text)
+	file.store_string(_response_text_for_save())
 	file.close()
 	_file_message.text = "Ответ сохранён: %s" % path
 
@@ -1803,11 +1997,14 @@ func _on_solve_succeeded(response: Dictionary) -> void:
 	if action == "game_finish":
 		_handle_game_finish_response(response)
 		return
+	if action == "game_compare":
+		_handle_game_compare_response(response)
+		return
 	_solve_button.disabled = false
 	_preset_select.disabled = false
 	_optimizer_select.disabled = false
 	_open_button.disabled = false
-	_save_button.disabled = _client.last_response_text == ""
+	_save_button.disabled = _response_text_for_save() == ""
 	_last_result = response
 	_render_response(response)
 	_maybe_autotest(true)
@@ -1841,6 +2038,12 @@ func _on_solve_failed(message: String) -> void:
 		_game_result_text = "[b]Ошибка[/b]\n" + _escape_bb(message)
 		_restore_auto_controls_after_game()
 		_status_label.text = _game_result_text
+		return
+	if action == "game_compare":
+		_restore_auto_controls_after_game()
+		_game_auto_summary = "Авторасчёт: ошибка — %s" % _escape_bb(message)
+		_game_compare_summary = ""
+		_refresh_game_finish_status()
 		return
 	_solve_button.disabled = false
 	_preset_select.disabled = false
@@ -2025,7 +2228,7 @@ func _has_next_step() -> bool:
 func _refresh_picking_view() -> void:
 	if not _picking_controls_enabled or _picking_chunks.is_empty():
 		_update_highlighting("", {})
-		_status_label.text = _build_report(_last_result)
+		_show_auto_or_finish_report()
 		return
 
 	if _current_chunk_index < 0 or _current_chunk_index >= _picking_chunks.size():
@@ -2073,7 +2276,7 @@ func _refresh_picking_view() -> void:
 	if typeof(last_steps) == TYPE_ARRAY:
 		last_count = last_steps.size()
 	_next_step_button.disabled = _current_chunk_index == last_index and _current_step_index >= max(0, last_count - 1)
-	_status_label.text = _build_report(_last_result)
+	_show_auto_or_finish_report()
 
 func _update_highlighting(selected_id: String, chunk_ids: Dictionary) -> void:
 	for item_id in _item_nodes.keys():
