@@ -1,6 +1,6 @@
 # Architecture
 
-> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-22, итерация 4). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`).
+> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-22, итерация 5). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). В итерации 5 добавлена интеграция со стандартным Godot через sidecar-хост (§15, ADR-015).
 > Язык и технологическая основа утверждены (C# / .NET, Q-01). Контракты в разделах 5, 7–11 соответствуют коду `src/Compacty.Palletization`; расширения, помеченные «план», в MVP не реализованы.
 
 ## 1. Принципы
@@ -20,7 +20,7 @@
 
 | Вариант | Плюсы | Минусы |
 |---|---|---|
-| **C# / .NET** (принято, Q-01) | Сильная типизация, records, отличные тесты (xUnit) и бенчмарки (BenchmarkDotNet); официальная поддержка C# в Godot 4; чистая библиотека без движка | Установлен SDK 11.0.101 (`net11.0`); для игры потребуется Godot .NET edition |
+| **C# / .NET** (принято, Q-01) | Сильная типизация, records, отличные тесты (xUnit) и бенчмарки (BenchmarkDotNet); официальная поддержка C# в Godot 4; чистая библиотека без движка | Установлен SDK 11.0.101 (`net11.0`); для стандартного Godot — sidecar-хост (ADR-015) |
 | Rust + gdext | Максимальная производительность, GDExtension работает со стандартным Godot, безопасность памяти | Нет тулчейна; медленная итерация, сложнее FFI и отладка |
 | TypeScript / Node | Быстрый старт, удобные тесты | Слабая интеграция с Godot (нужен GDExtension или sidecar), меньше подходит для тяжёлого поиска |
 | GDScript | Встроен в Godot | Нарушает независимость ядра, низкая производительность |
@@ -581,18 +581,43 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
 |---|---|
 | Unit | `DomainTests` (инварианты id/размеров/ориентаций/пометок, `Ratio`, настройки), `GeometryTests` (пересечения, касания, повороты, площадь опоры, допуски выхода и высоты, карты высот), `AnalysisTests` (метрики на вручную посчитанных раскладках, включая Perimeter по модулю и общий знаменатель, `TopDeviation`, дисбаланс, сводные агрегаты, пустые палеты), `ValidationTests` (валидные/невалидные раскладки и коды нарушений), `ScoringTests` (ворота, статусы, иерархия `SolutionComparer`, tie-break, точность сравнения), `PickingTests` (чанки, oversized, точное попадание в лимит, пометки) |
 | Integration | `ScenarioTests` — TS-01…TS-09 (включая TS-08a/08b и TS-09a–e: несколько палет, пустые палеты, опора, допуски выхода и высоты, ворота и статусы вне ворот); `EngineContractTests` — детерминизм, палета и правила по умолчанию, пустой список товаров, `InvalidInput`, пометки, кастомные правила, отмена, инъекция оптимизатора, ворота на двух используемых палетах. Во всех сценариях раскладка повторно проверяется независимым `LayoutValidator` |
+| Host contract | `HostContractTests` — JSON-контракт sidecar: `Solved` 8/8 и один чанк, pad-пометки в раскладке и плане, неразмещённые со счётчиками отказов, `InvalidJson`, `EmptyPallets`, `MissingSettings`, форматы `Ratio` (`"1/10"`, `"0.1"`, `"1/4"`) и `SolvedBelowTolerance` с `GateViolation`, пустая палета в многопалетном режиме (`usedPalletCount=1`), пустое `allowedOrientations` → ошибка протокола |
 | Determinism | `Solve_IsDeterministic_AcrossRunsAndEngineInstances` сравнивает статус, раскладку, диагностику, метрики, нарушения ворот и шаги плана |
 | Performance | `PerformanceTests`: смешанный набор 100 и 300 товаров на 3 палетах 1200×800×1800, 8 типов, порог 10 с; в Debug — порядка 0,14 с и 0,36 с |
 | Property / Benchmark | Отдельных property-тестов (Fuzz/Property-библиотека) и BenchmarkDotNet-инфраструктуры пока нет — это план (MVP-11 / Phase 4) |
 
-Всего 90 тестов (xUnit 2.9.3, анализаторы xUnit включены как ошибки сборки); проходят в Debug и Release. Тестовые данные — код (фабрики в `TestHelpers`); JSON-наборы для бенчмарков (формат — позже).
+Всего 99 тестов (xUnit 2.9.3, анализаторы xUnit включены как ошибки сборки); проходят в Debug и Release.
+В их числе `Host/HostContractTests` — контракт JSON sidecar (решение, пометки, неразмещённые, ошибки
+протокола, `InvalidInput`, форматы `Ratio`, несколько палет, пустое множество ориентаций). Тестовые
+данные — код (фабрики в `TestHelpers`); JSON-наборы для бенчмарков (формат — позже).
 
-## 15. Интеграция с Godot (на будущее)
+## 15. Интеграция с Godot (sidecar)
 
-- Ядро — обычная .NET-библиотека; Godot-проект ссылается на неё как на проект/пакет.
-- Расчёт выполняется в фоновом потоке; результат применяется в главном потоке; поддерживается отмена.
-- Визуализация читает только `FinalLayout`/`PickingPlan`; обратной зависимости нет.
-- Требуется Godot .NET edition (текущая установка — стандартная сборка 4.7.2 без `GodotSharp`); это условие выбора C#.
+Ядро не зависит от Godot (ADR-001), поэтому со стандартным Godot 4.7.2 (без `GodotSharp`) интеграция
+выполнена через sidecar-хост, а не через ссылку на библиотеку (ADR-015).
+
+- **`src/Compacty.Palletization.Host`** — консольное .NET-приложение `net11.0`, единственная зависимость
+  — ядро `Compacty.Palletization`. Режимы: файловый `Host <request.json> <response.json> [--pretty]`
+  (основной для Godot) и `--stdio`. Коды выхода: `0` — успех (ответ всегда JSON, включая ошибки
+  протокола), `1` — ошибка ввода-вывода, `2` — неверная командная строка.
+- **Контракт JSON** (camelCase, `UnsafeRelaxedJsonEscaping`). Запрос: `pallets?`, `itemTypes?`, `items?`,
+  `settings?` (подсекции `support`, `boundaries`, `gates`, `chunk`). `Ratio` — строка `"N/D"`, целое `"1"`
+  или десятичное `"0.8"`; ориентации — имена enum (регистронезависимо, числовые запрещены); пустой
+  `allowedOrientations` — ошибка протокола. Ответ: `{ ok, error:{code,message}|null, status, finalLayout,
+  evaluation, unplaced, inputErrors, diagnostics, pickingPlan }`.
+- **Семантика ошибок.** Ошибки протокола (не JSON / неверная форма / доменные исключения конструкторов)
+  → `ok=false`, `error.code` ∈ `InvalidJson`/`InvalidRequest`/`InternalError`. Ошибки входа движка →
+  `ok=true`, `status="InvalidInput"`, `inputErrors` (канонические коды `InputErrorCodes`), остальные поля
+  null / пустой `unplaced`. Отсутствующие верхнеуровневые `itemTypes`/`items`/`settings` передаются как
+  `null` и дают штатный `Missing*`; `pallets` отсутствует → палета по умолчанию, `pallets: []` → `EmptyPallets`.
+- **Визуализация.** Хост кладёт в `finalLayout.pallets[].placements[]` размер после применения ориентации
+  (`OrientationGeometry.Apply`) и `typeId` для раскраски; GDScript лишь читает JSON и рисует коробки.
+- **Клиент и демо** — `samples/GodotDemo/`: `scripts/palletization_client.gd` пишет запрос во временный
+  файл, запускает `OS.create_process`, опрашивает в `_process` с таймаутом и отменой (`OS.kill`); файлы
+  удаляются. `scripts/main.gd` строит 3D-сцену из кода, центрирует палеты, маппит
+  движок→Godot (`X→X`, `Z(вверх)→Y`, `Y→Z`), рисует коробки по `typeId` и печатает отчёт. Демо шлёт хосту
+  сырой текст JSON (не `parse→stringify`, т.к. `JSON.parse_string` в Godot превращает числа во `float`).
+  Headless-проверка: `COMPACTY_AUTOTEST=1` → печать статуса и `get_tree().quit(0/1)`.
 
 ## 16. Структура проекта (фактическая)
 
@@ -612,9 +637,18 @@ src/Compacty.Palletization/              # class library net11.0, без NuGet-�
   Validation/    LayoutValidator, ValidationResult, Violation, ViolationCodes
   Picking/       PickingPlanner, PickingPlan, PickingChunk, PickingStep
   Api/           PalletizationEngine, PalletizationRequest, InputErrorCodes, PalletizationResult
+src/Compacty.Palletization.Host/          # sidecar-хост (Exe, net11.0): JSON-контракт
+  HostContract.cs  # SolveToJson, конверт { ok, error, ... }, режимы вызова
+  HostDtos.cs      # DTO запроса (палеты, типы, товары, настройки)
+  HostRequestParsing.cs / HostParsing.cs  # DTO → Domain, парсинг Ratio/ориентаций, пути ошибок
+  HostMapping.cs   # PalletizationResult → JSON-ответ (раскладка, оценка, план, диагностика)
+  HostProtocolException.cs, Program.cs    # ошибки протокола; main (file/--stdio, коды выхода)
+samples/GodotDemo/                        # демо на GDScript (GL Compatibility)
+  project.godot, main.tscn, data/sample_request.json, README.md
+  scripts/palletization_client.gd, scripts/main.gd
 tests/Compacty.Palletization.Tests/      # xUnit: Domain, Geometry, Analysis, Scoring, Validation,
                                          # Picking, Integration/{ScenarioTests, EngineContractTests,
-                                         # PerformanceTests, TestDoubles}, TestHelpers
+                                         # PerformanceTests, TestDoubles}, Host/{HostContractTests}, TestHelpers
 ```
 
 `benchmarks/Compacty.Palletization.Benchmarks/` и JSON-наборы данных появятся на этапе MVP-11 / Phase 4. Решение — `Compacty.slnx`, общие свойства сборки — `Directory.Build.props` (`net11.0`, nullable, `TreatWarningsAsErrors=true`, детерминированная сборка).

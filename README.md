@@ -2,17 +2,18 @@
 
 Независимое от Godot и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-22, итерация 4). Библиотека `Compacty.Palletization`
-> (`net11.0`, без внешних зависимостей) и 90 unit/integration-тестов готовы и проходят в Debug и Release.
-> Документация синхронизирована с кодом. Открыт MVP-11 — отдельная бенчмарк-инфраструктура
+> **Статус:** MVP реализован (обновлено 2026-12-22, итерация 5). Библиотека `Compacty.Palletization`
+> (`net11.0`, без внешних зависимостей) и 99 тестов готовы и проходят в Debug и Release. Добавлена
+> интеграция со стандартным Godot через sidecar-хост `Compacty.Palletization.Host` (JSON-контракт) и
+> демо на чистом GDScript (`samples/GodotDemo`). Открыт MVP-11 — отдельная бенчмарк-инфраструктура
 > (BenchmarkDotNet, наборы данных, baseline-отчёты); см. [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Назначение
 
 Движок получает палету (или несколько палет) и полный список товаров (экземпляров с индивидуальными
 правилами), рассчитывает конечную раскладку, проверяет её корректность, оценивает качество и формирует
-план комплектации последовательными чанками. В перспективе ядро используется игрой на Godot
-(3D-головоломка) и другими приложениями.
+план комплектации последовательными чанками. Ядро используется игрой на Godot (3D-головоломка) и
+другими приложениями; для стандартного Godot без C# есть sidecar-хост (см. раздел «Интеграция с Godot»).
 
 ## Согласованные основы
 
@@ -87,6 +88,31 @@ Console.WriteLine($"{result.Status}: {result.Evaluation?.PlacedCount}/{items.Len
 бросаются исключениями. Для расширения можно передать свой `IPlacementOptimizer` в конструктор движка
 и/или свой `RuleSet` (правила размещения, финальные правила, note-правила).
 
+## Интеграция с Godot (sidecar)
+
+Ядро не зависит от Godot, поэтому со стандартным Godot (без C#) оно работает через sidecar-хост:
+
+- **Хост** `src/Compacty.Palletization.Host/` — консольное .NET-приложение `net11.0`, которое принимает
+  JSON-запрос и возвращает JSON-ответ, вызывая `PalletizationEngine` как есть. Режимы: файловый
+  (`Host request.json response.json [--pretty]`) и `--stdio`. Протокольные ошибки — `ok=false` с кодом
+  `InvalidJson`/`InvalidRequest`/`InternalError`; ошибки входа движка — `ok=true`, `status="InvalidInput"`,
+  `inputErrors`; обычное решение — `ok=true` + `finalLayout`/`evaluation`/`unplaced`/`pickingPlan`/`diagnostics`.
+- **Демо** `samples/GodotDemo/` — проект на чистом GDScript (GL Compatibility): читает
+  `data/sample_request.json`, запускает хост как отдельный процесс, рисует палеты/коробки в 3D
+  (1 юнит = 1 м) и показывает отчёт (статус, метрики, чанки, пометки, неразмещённые). Путь к хосту —
+  через `COMPACTY_HOST` или по поиску `artifacts/host/…` и `src/…/bin/{Release,Debug}/net11.0/…`.
+
+Сборка и headless-проверка демо:
+
+```powershell
+dotnet build Compacty.slnx -c Debug
+$env:COMPACTY_AUTOTEST = "1"
+& "D:\Steam\steamapps\common\Godot Engine\godot.exe" --headless --path samples/GodotDemo
+```
+
+Подробности — в [samples/GodotDemo/README.md](samples/GodotDemo/README.md) и
+[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (§15).
+
 ## Структура репозитория
 
 ```text
@@ -95,23 +121,31 @@ Compacty/
 ├── Compacty.slnx
 ├── Directory.Build.props                # net11.0, nullable, TreatWarningsAsErrors, Deterministic
 ├── docs/
+├── samples/
+│   └── GodotDemo/                       # демо на GDScript (GL Compatibility): клиент + 3D-визуализация
+│       ├── project.godot, main.tscn
+│       ├── scripts/palletization_client.gd   # запуск хоста, опрос, таймаут, отмена
+│       ├── scripts/main.gd                   # сцена из кода, орбита камеры, отчёт
+│       └── data/sample_request.json
 ├── src/
-│   └── Compacty.Palletization/          # ядро, без NuGet-зависимостей
-│       ├── Domain/                      # id, размеры, Ratio, ориентации, товары, палеты,
-│       │                                # настройки, Placement, FinalLayout, статусы
-│       ├── Geometry/                    # Box3, BoxGeometry, OrientationGeometry, SupportGeometry, HeightField
-│       ├── Rules/                       # IPlacementRule/IFinalLayoutRule/INoteRule, RuleSet,
-│       │                                # OrientationRule, SupportRule, PadNoteRule
-│       ├── Optimization/                # IPlacementOptimizer, GreedyExtremePointsOptimizer,
-│       │                                # PlacementSolution, UnplacedItem, диагностика
-│       ├── Analysis/                    # LayoutAnalyzer: Free Space, Perimeter, Top Surface, баланс
-│       ├── Scoring/                     # EvaluationPolicy, SolutionComparer, ворота, статусы
-│       ├── Validation/                  # независимый LayoutValidator и ViolationCodes
-│       ├── Picking/                     # PickingPlanner: чанки по V_chunk, шаги, пометки
-│       └── Api/                         # PalletizationEngine, Request/Result, InputErrorCodes
+│   ├── Compacty.Palletization/          # ядро, без NuGet-зависимостей
+│   │   ├── Domain/                      # id, размеры, Ratio, ориентации, товары, палеты,
+│   │   │                                # настройки, Placement, FinalLayout, статусы
+│   │   ├── Geometry/                    # Box3, BoxGeometry, OrientationGeometry, SupportGeometry, HeightField
+│   │   ├── Rules/                       # IPlacementRule/IFinalLayoutRule/INoteRule, RuleSet,
+│   │   │                                # OrientationRule, SupportRule, PadNoteRule
+│   │   ├── Optimization/                # IPlacementOptimizer, GreedyExtremePointsOptimizer,
+│   │   │                                # PlacementSolution, UnplacedItem, диагностика
+│   │   ├── Analysis/                    # LayoutAnalyzer: Free Space, Perimeter, Top Surface, баланс
+│   │   ├── Scoring/                     # EvaluationPolicy, SolutionComparer, ворота, статусы
+│   │   ├── Validation/                  # независимый LayoutValidator и ViolationCodes
+│   │   ├── Picking/                     # PickingPlanner: чанки по V_chunk, шаги, пометки
+│   │   └── Api/                         # PalletizationEngine, Request/Result, InputErrorCodes
+│   └── Compacty.Palletization.Host/     # sidecar-хост: JSON-запрос → PalletizationEngine → JSON-ответ
 └── tests/
     └── Compacty.Palletization.Tests/    # xUnit: unit-тесты модулей + Integration (TS-01…TS-09,
-                                         # контракт API, тест производительности 100/300 товаров)
+                                         # контракт API, тест производительности 100/300 товаров,
+                                         # Host/ — контракт JSON sidecar)
 ```
 
 Каталог `benchmarks/` (BenchmarkDotNet и фиксированные наборы данных) появится на этапе MVP-11.
@@ -131,10 +165,13 @@ Compacty/
 
 - **Реализовано (MVP-00…MVP-10):** ядро и публичный API, сценарии TS-01…TS-09, контрактные тесты,
   тест производительности на 100 и 300 товарах (порог 10 с; в Debug — примерно 0,14 с и 0,36 с).
-- **Тесты:** 90/90 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
+- **Интеграция с Godot (sidecar):** хост `Compacty.Palletization.Host` (JSON-контракт, тесты `Host/`) и
+  демо `samples/GodotDemo` на чистом GDScript для стандартного Godot 4.7.2; headless-проверка
+  (`COMPACTY_AUTOTEST=1`) завершается статусом `Solved` и кодом 0.
+- **Тесты:** 99/99 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
 - **Не реализовано:** отдельная бенчмарк-инфраструктура и baseline-отчёты (MVP-11), альтернативные
-  стратегии поиска (Beam Search, Layer-Based, EMS) и сравнение стратегий (Phase 4), интеграция с
-  Godot (Phase 6; потребуется Godot .NET edition, текущая установка — стандартная сборка 4.7.2).
+  стратегии поиска (Beam Search, Layer-Based, EMS) и сравнение стратегий (Phase 4), игровой слой поверх
+  движка (Phase 6; интеграция выполнена через sidecar, Godot .NET edition не требуется).
 - Локальная эвристика оптимизатора: доля опоры ↓ больше → `z` меньше → дисбаланс после установки
   (по всем палетам) меньше → индекс палеты → `y` → `x` → ориентация; причины отказа и счётчики
   (`bounds`, `height`, `overlap`, `support`, `rule`) доступны в `Unplaced`.
