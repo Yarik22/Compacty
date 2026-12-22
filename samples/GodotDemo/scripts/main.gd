@@ -19,6 +19,7 @@ const DEFAULT_REQUEST_PATH := "res://data/sample_request.json"
 const DEMO_RECORD_KEY := "demo"
 const AUTO_COMPARE_SPEC := "beam:4"
 const AUTO_COMPARE_LABEL := "Beam Search (4)"
+const DEFAULT_SKIP_LIMIT_PERCENT := 10.0
 
 @onready var _client = CLIENT_SCRIPT.new()
 
@@ -31,7 +32,6 @@ var _auto_rotate := true
 var _dragging := false
 
 var _root_3d: Node3D
-var _open_dialog: FileDialog
 
 var _hud_panel: PanelContainer
 var _legend_panel: PanelContainer
@@ -43,19 +43,11 @@ var _skip_label: Label
 var _record_label: Label
 var _message_label: Label
 var _preview_hint_label: Label
-var _game_skip_limit_spin: SpinBox
-var _game_pallet_select: OptionButton
-var _orientation_label: Label
 var _rotate_left_button: Button
 var _rotate_right_button: Button
-var _game_x_spin: SpinBox
-var _game_y_spin: SpinBox
-var _game_z_spin: SpinBox
-var _game_place_button: Button
 var _game_skip_button: Button
 var _game_undo_button: Button
 var _restart_button: Button
-var _open_button: Button
 var _finish_title_label: Label
 var _finish_score_label: Label
 var _finish_result_label: Label
@@ -63,7 +55,6 @@ var _finish_details_label: Label
 var _finish_record_label: Label
 var _finish_auto_label: Label
 var _play_again_button: Button
-var _finish_open_button: Button
 
 var _game_ghost: MeshInstance3D
 var _game_ghost_material: StandardMaterial3D
@@ -85,6 +76,8 @@ var _game_settings: Dictionary = {
 var _game_items_by_id: Dictionary = {}
 var _game_orientations: Array = []
 var _game_orientation_index := 0
+var _game_origin := Vector3i.ZERO
+var _game_pallet_index := 0
 var _game_active := false
 var _game_waiting := false
 var _game_finished := false
@@ -177,16 +170,6 @@ func _build_scene() -> void:
 	add_child(_game_reason_label)
 
 
-func _new_axis_spin() -> SpinBox:
-	var spin := SpinBox.new()
-	spin.min_value = -10000.0
-	spin.max_value = 10000.0
-	spin.step = 10.0
-	spin.value = 0.0
-	spin.suffix = " мм"
-	spin.custom_minimum_size = Vector2(96, 0)
-	return spin
-
 
 func _parse_game_ratio(value, fallback: float) -> float:
 	if typeof(value) == TYPE_STRING:
@@ -228,18 +211,13 @@ func _apply_orientation(orientation: String, size: Dictionary) -> Vector3i:
 
 
 func _populate_game_pallets() -> void:
-	_game_pallet_select.clear()
-	for p in _game_pallets:
-		var pallet: Dictionary = p
-		var index := _game_pallet_select.item_count
-		_game_pallet_select.add_item("%s (%d×%d×%d)" % [
-			str(pallet["id"]),
-			int(pallet["width"]),
-			int(pallet["depth"]),
-			int(pallet["maxHeight"]),
-		])
-		_game_pallet_select.set_item_metadata(index, str(pallet["id"]))
-	_game_pallet_select.selected = 0
+	_game_pallet_index = 0
+
+func _current_pallet_id() -> String:
+	if _game_pallet_index >= 0 and _game_pallet_index < _game_pallets.size():
+		var pallet: Dictionary = _game_pallets[_game_pallet_index]
+		return str(pallet.get("id", ""))
+	return ""
 
 
 func _on_game_skip_pressed() -> void:
@@ -264,10 +242,10 @@ func _on_game_skip_pressed() -> void:
 
 
 func _select_game_pallet(pallet_id: String) -> void:
-	for i in _game_pallet_select.item_count:
-		if str(_game_pallet_select.get_item_metadata(i)) == pallet_id:
-			if _game_pallet_select.selected != i:
-				_game_pallet_select.selected = i
+	for i in _game_pallets.size():
+		var pallet: Dictionary = _game_pallets[i]
+		if str(pallet.get("id", "")) == pallet_id:
+			_game_pallet_index = i
 			return
 
 
@@ -933,72 +911,19 @@ func _build_ui() -> void:
 	_record_label = Label.new()
 	stats.add_child(_record_label)
 
-	var settings_row := HFlowContainer.new()
-	vbox.add_child(settings_row)
-	var skip_limit_label := Label.new()
-	skip_limit_label.text = "Лимит пропуска, %:"
-	settings_row.add_child(skip_limit_label)
-	_game_skip_limit_spin = SpinBox.new()
-	_game_skip_limit_spin.min_value = 0.0
-	_game_skip_limit_spin.max_value = 100.0
-	_game_skip_limit_spin.step = 5.0
-	_game_skip_limit_spin.value = 20.0
-	_game_skip_limit_spin.custom_minimum_size = Vector2(90, 0)
-	_game_skip_limit_spin.value_changed.connect(_on_game_skip_limit_changed)
-	settings_row.add_child(_game_skip_limit_spin)
-
-	var move_row := HFlowContainer.new()
-	move_row.add_theme_constant_override("h_separation", 8)
-	vbox.add_child(move_row)
-	var pallet_label := Label.new()
-	pallet_label.text = "Палета:"
-	move_row.add_child(pallet_label)
-	_game_pallet_select = OptionButton.new()
-	_game_pallet_select.item_selected.connect(_on_game_pallet_selected)
-	move_row.add_child(_game_pallet_select)
-
+	var action_row := HFlowContainer.new()
+	action_row.add_theme_constant_override("h_separation", 8)
+	vbox.add_child(action_row)
 	_rotate_left_button = Button.new()
 	_rotate_left_button.text = "⟲"
 	_rotate_left_button.tooltip_text = "Повернуть коробку (Q)"
 	_rotate_left_button.pressed.connect(_on_rotate_left_pressed)
-	move_row.add_child(_rotate_left_button)
+	action_row.add_child(_rotate_left_button)
 	_rotate_right_button = Button.new()
 	_rotate_right_button.text = "⟳"
 	_rotate_right_button.tooltip_text = "Повернуть коробку (E)"
 	_rotate_right_button.pressed.connect(_on_rotate_right_pressed)
-	move_row.add_child(_rotate_right_button)
-	_orientation_label = Label.new()
-	_orientation_label.text = "—"
-	move_row.add_child(_orientation_label)
-
-	var coords_row := HFlowContainer.new()
-	coords_row.add_theme_constant_override("h_separation", 6)
-	vbox.add_child(coords_row)
-	var x_label := Label.new()
-	x_label.text = "X:"
-	coords_row.add_child(x_label)
-	_game_x_spin = _new_axis_spin()
-	_game_x_spin.tooltip_text = "Координата X, шаг 10 мм (можно навести мышь на сцену)"
-	coords_row.add_child(_game_x_spin)
-	var y_label := Label.new()
-	y_label.text = "Y:"
-	coords_row.add_child(y_label)
-	_game_y_spin = _new_axis_spin()
-	coords_row.add_child(_game_y_spin)
-	var z_label := Label.new()
-	z_label.text = "Z:"
-	coords_row.add_child(z_label)
-	_game_z_spin = _new_axis_spin()
-	coords_row.add_child(_game_z_spin)
-
-	var action_row := HFlowContainer.new()
-	action_row.add_theme_constant_override("h_separation", 8)
-	vbox.add_child(action_row)
-	_game_place_button = Button.new()
-	_game_place_button.text = "Поставить"
-	_game_place_button.tooltip_text = "Поставить товар (или кликнуть по палете/коробке в сцене)"
-	_game_place_button.pressed.connect(_on_game_place_pressed)
-	action_row.add_child(_game_place_button)
+	action_row.add_child(_rotate_right_button)
 	_game_skip_button = Button.new()
 	_game_skip_button.text = "Пропустить"
 	_game_skip_button.pressed.connect(_on_game_skip_pressed)
@@ -1009,19 +934,11 @@ func _build_ui() -> void:
 	_game_undo_button.disabled = true
 	_game_undo_button.pressed.connect(_on_game_undo_pressed)
 	action_row.add_child(_game_undo_button)
-
-	var file_row := HFlowContainer.new()
-	file_row.add_theme_constant_override("h_separation", 8)
-	vbox.add_child(file_row)
 	_restart_button = Button.new()
 	_restart_button.text = "↺ Заново"
 	_restart_button.tooltip_text = "Начать текущий набор заново"
 	_restart_button.pressed.connect(_on_restart_pressed)
-	file_row.add_child(_restart_button)
-	_open_button = Button.new()
-	_open_button.text = "Открыть JSON…"
-	_open_button.pressed.connect(_on_open_pressed)
-	file_row.add_child(_open_button)
+	action_row.add_child(_restart_button)
 
 	_preview_hint_label = Label.new()
 	_preview_hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1036,17 +953,9 @@ func _build_ui() -> void:
 	_build_legend(canvas)
 	_build_finish_card(canvas)
 
-	_open_dialog = FileDialog.new()
-	_open_dialog.title = "Открыть JSON-запрос"
-	_open_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
-	_open_dialog.access = FileDialog.ACCESS_FILESYSTEM
-	_open_dialog.filters = PackedStringArray(["*.json ; JSON-файлы"])
-	_open_dialog.file_selected.connect(_on_open_file_selected)
-	add_child(_open_dialog)
-
-	_game_place_button.disabled = true
+	_rotate_left_button.disabled = true
+	_rotate_right_button.disabled = true
 	_game_skip_button.disabled = true
-	_game_skip_limit_spin.editable = false
 	get_viewport().size_changed.connect(_layout_ui)
 	_layout_ui()
 
@@ -1070,7 +979,8 @@ func _build_legend(canvas: CanvasLayer) -> void:
 	_add_legend_line(legend_vbox, "Q / E или ⟲ ⟳ — повернуть коробку")
 	_add_legend_line(legend_vbox, "Перетаскивание ЛКМ — вращать камеру")
 	_add_legend_line(legend_vbox, "Колесо мыши — масштаб")
-	_add_legend_line(legend_vbox, "Кнопки: Поставить · Пропустить · Назад")
+	_add_legend_line(legend_vbox, "Кнопки: Пропустить · Назад · Заново")
+	_add_legend_line(legend_vbox, "Пропуск — до 10% объёма набора")
 	_add_legend_swatch_line(legend_vbox, Color(0.25, 0.90, 0.50), "зелёный призрак — можно ставить")
 	_add_legend_swatch_line(legend_vbox, Color(0.95, 0.28, 0.24), "красный призрак — причина над ним")
 
@@ -1146,10 +1056,6 @@ func _build_finish_card(canvas: CanvasLayer) -> void:
 	_play_again_button.text = "▶ Играть снова"
 	_play_again_button.pressed.connect(_on_play_again_pressed)
 	finish_buttons.add_child(_play_again_button)
-	_finish_open_button = Button.new()
-	_finish_open_button.text = "Открыть JSON…"
-	_finish_open_button.pressed.connect(_on_finish_open_pressed)
-	finish_buttons.add_child(_finish_open_button)
 
 func _layout_ui() -> void:
 	if _hud_panel == null:
@@ -1222,8 +1128,6 @@ func _show_finish_card(
 func _set_finish_buttons_enabled(enabled: bool) -> void:
 	if _play_again_button != null:
 		_play_again_button.disabled = not enabled
-	if _finish_open_button != null:
-		_finish_open_button.disabled = not enabled
 
 func _show_message(text: String) -> void:
 	if _finish_panel != null and _finish_panel.visible:
@@ -1458,18 +1362,6 @@ func _current_orientation_name() -> String:
 	return "WDH"
 
 func _update_orientation_ui() -> void:
-	if _orientation_label != null:
-		if _game_orientation_index >= 0 and _game_orientation_index < _game_orientations.size():
-			var entry: Dictionary = _game_orientations[_game_orientation_index]
-			var size: Vector3i = entry.get("size", Vector3i.ZERO)
-			_orientation_label.text = "%s · %d×%d×%d мм" % [
-				str(entry.get("name", "")),
-				size.x,
-				size.y,
-				size.z,
-			]
-		else:
-			_orientation_label.text = "—"
 	var can_rotate := _game_active and not _game_waiting and _game_orientations.size() > 1
 	if _rotate_left_button != null:
 		_rotate_left_button.disabled = not can_rotate
@@ -1501,27 +1393,16 @@ func _prepare_current_game_item() -> void:
 	_populate_orientations(item)
 	_click_candidate = false
 	_dragging = false
-	_game_x_spin.value = 0.0
-	_game_y_spin.value = 0.0
-	_game_z_spin.value = 0.0
+	_game_origin = Vector3i.ZERO
 	_set_game_move_enabled(true)
 	_update_hud()
 	_update_game_preview()
 
 func _set_game_move_enabled(enabled: bool) -> void:
 	var usable := enabled and _game_active and not _game_waiting
-	_game_pallet_select.disabled = not usable
-	_game_x_spin.editable = usable
-	_game_y_spin.editable = usable
-	_game_z_spin.editable = usable
-	_game_place_button.disabled = not usable
 	_game_undo_button.disabled = not usable or _game_history.is_empty()
 	if _restart_button != null:
 		_restart_button.disabled = not usable
-	if _open_button != null:
-		_open_button.disabled = not usable
-	if _game_skip_limit_spin != null:
-		_game_skip_limit_spin.editable = usable
 	_update_orientation_ui()
 	if not usable:
 		_hide_game_ghost()
@@ -1530,11 +1411,10 @@ func _set_game_move_enabled(enabled: bool) -> void:
 func _game_skip_progress_text() -> String:
 	var total := maxi(1, _game_total_volume)
 	var percent := int(round(100.0 * float(_game_skipped_volume) / float(total)))
-	return "%d%% из %d%%" % [percent, int(_game_skip_limit_spin.value)]
+	return "%d%% из %d%%" % [percent, int(DEFAULT_SKIP_LIMIT_PERCENT)]
 
 func _compute_skip_limit_volume() -> int:
-	var percent := float(_game_skip_limit_spin.value)
-	return int(floor(float(_game_total_volume) * percent / 100.0))
+	return int(floor(float(_game_total_volume) * DEFAULT_SKIP_LIMIT_PERCENT / 100.0))
 
 func _escape_bb(text: String) -> String:
 	return text.replace("[", "[lb]")
@@ -1550,28 +1430,21 @@ func _update_game_skip_controls() -> void:
 		_skip_label.text = "Пропуск: %s" % _game_skip_progress_text()
 		_skip_label.tooltip_text = "%d / %d мм³" % [_game_skipped_volume, _game_skip_limit_volume]
 
-func _on_game_skip_limit_changed(_value: float) -> void:
-	if _game_total_volume > 0:
-		_game_skip_limit_volume = _compute_skip_limit_volume()
-	_update_game_skip_controls()
-	if _game_active:
-		_update_hud()
-
 func _on_game_place_pressed() -> void:
 	if not _game_active or _game_waiting or _game_current_index >= _game_items.size():
 		return
-	var pallet_idx := _game_pallet_select.selected
-	if pallet_idx < 0:
+	var pallet_id := _current_pallet_id()
+	if pallet_id == "":
 		return
 	var item: Dictionary = _game_items[_game_current_index]
 	var candidate := {
 		"itemId": str(item["id"]),
-		"palletId": str(_game_pallet_select.get_item_metadata(pallet_idx)),
+		"palletId": pallet_id,
 		"orientation": _current_orientation_name(),
 		"origin": {
-			"x": int(round(_game_x_spin.value)),
-			"y": int(round(_game_y_spin.value)),
-			"z": int(round(_game_z_spin.value)),
+			"x": _game_origin.x,
+			"y": _game_origin.y,
+			"z": _game_origin.z,
 		},
 	}
 	_game_pending_candidate = candidate
@@ -1581,13 +1454,6 @@ func _on_game_place_pressed() -> void:
 	placements.append(candidate)
 	var layout_json := _game_layout_json(placements)
 	_send_game_evaluation(layout_json, "game_move")
-
-func _on_game_pallet_selected(_index: int) -> void:
-	_update_game_preview()
-	_update_hud()
-
-func _on_game_axis_changed(_value: float) -> void:
-	_update_game_preview()
 
 func _current_item_oriented_size() -> Vector3i:
 	if _game_current_index < 0 or _game_current_index >= _game_items.size():
@@ -1611,9 +1477,7 @@ func _update_game_hover(mouse_pos: Vector2) -> void:
 			_update_hud()
 		return
 	_select_game_pallet(str(hit.get("pallet_id", "")))
-	_game_x_spin.value = float(int(hit.get("x", 0)))
-	_game_y_spin.value = float(int(hit.get("y", 0)))
-	_game_z_spin.value = float(int(hit.get("z", 0)))
+	_game_origin = Vector3i(int(hit.get("x", 0)), int(hit.get("y", 0)), int(hit.get("z", 0)))
 	_update_game_preview()
 
 func _find_snap_surface(mouse_pos: Vector2) -> Dictionary:
@@ -1783,11 +1647,10 @@ func _update_game_preview() -> void:
 	if not _game_active or _game_waiting or _game_current_index >= _game_items.size():
 		_hide_game_ghost()
 		return
-	var pallet_idx := _game_pallet_select.selected
-	if pallet_idx < 0:
+	var pallet_id := _current_pallet_id()
+	if pallet_id == "":
 		_hide_game_ghost()
 		return
-	var pallet_id := str(_game_pallet_select.get_item_metadata(pallet_idx))
 	var info_raw = _pallet_render_info.get(pallet_id, null)
 	if typeof(info_raw) != TYPE_DICTIONARY:
 		_hide_game_ghost()
@@ -1800,9 +1663,9 @@ func _update_game_preview() -> void:
 	var node_x := float(info.get("node_x", 0.0))
 	var pallet_width := float(info.get("width", 0.0))
 	var pallet_depth := float(info.get("depth", 0.0))
-	var x := int(round(_game_x_spin.value))
-	var y := int(round(_game_y_spin.value))
-	var z := int(round(_game_z_spin.value))
+	var x := _game_origin.x
+	var y := _game_origin.y
+	var z := _game_origin.z
 	var item: Dictionary = _game_items[_game_current_index]
 	var orientation_name := _current_orientation_name()
 	var validity := _evaluate_game_candidate({
@@ -2215,29 +2078,6 @@ func _on_restart_pressed() -> void:
 			_show_message("Не удалось начать игру заново: проверьте JSON-запрос.")
 	else:
 		_load_initial_game()
-
-func _on_open_pressed() -> void:
-	if not _client.is_running() and not _game_waiting:
-		_open_dialog.popup_centered_ratio(0.75)
-
-func _on_finish_open_pressed() -> void:
-	if not _client.is_running():
-		_open_dialog.popup_centered_ratio(0.75)
-
-func _on_open_file_selected(path: String) -> void:
-	if _client.is_running() or _game_waiting:
-		return
-	var file := FileAccess.open(path, FileAccess.READ)
-	if file == null:
-		_show_message("Не удалось открыть файл: %s" % path)
-		return
-	var text := file.get_as_text()
-	file.close()
-	if text.strip_edges() == "":
-		_show_message("Файл пуст: %s" % path.get_file())
-		return
-	if not _start_game_from_text(text, "file:" + path.get_file()):
-		_show_message("Не удалось загрузить JSON-запрос: %s" % path.get_file())
 
 func _clear_layout() -> void:
 	_hide_game_ghost()
