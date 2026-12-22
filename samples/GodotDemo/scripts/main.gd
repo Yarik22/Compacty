@@ -46,6 +46,11 @@ var _next_step_button: Button
 var _step_label: Label
 var _solve_button: Button
 var _cancel_button: Button
+var _open_button: Button
+var _save_button: Button
+var _file_message: Label
+var _open_dialog: FileDialog
+var _save_dialog: FileDialog
 var _active_preset_label := ""
 var _picking_chunks: Array = []
 var _current_chunk_index := 0
@@ -53,6 +58,9 @@ var _current_step_index := 0
 var _item_nodes: Dictionary = {}
 var _picking_controls_enabled := false
 var _suppress_chunk_signal := false
+var _custom_preset_index := -1
+var _custom_request_text := ""
+var _suppress_preset_signal := false
 
 var _last_result: Dictionary = {}
 var _last_error: String = ""
@@ -208,6 +216,40 @@ func _build_ui() -> void:
 	_cancel_button.pressed.connect(_on_cancel_pressed)
 	buttons.add_child(_cancel_button)
 
+	_open_button = Button.new()
+	_open_button.text = "Открыть JSON…"
+	_open_button.pressed.connect(_on_open_pressed)
+	buttons.add_child(_open_button)
+
+	_save_button = Button.new()
+	_save_button.text = "Сохранить ответ…"
+	_save_button.disabled = true
+	_save_button.pressed.connect(_on_save_pressed)
+	buttons.add_child(_save_button)
+
+	_file_message = Label.new()
+	_file_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_file_message.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_file_message.text = ""
+	vbox.add_child(_file_message)
+
+	_open_dialog = FileDialog.new()
+	_open_dialog.title = "Открыть JSON-запрос"
+	_open_dialog.file_mode = FileDialog.FILE_MODE_OPEN_FILE
+	_open_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_open_dialog.filters = PackedStringArray(["*.json ; JSON-файлы"])
+	_open_dialog.file_selected.connect(_on_open_file_selected)
+	add_child(_open_dialog)
+
+	_save_dialog = FileDialog.new()
+	_save_dialog.title = "Сохранить JSON-ответ"
+	_save_dialog.file_mode = FileDialog.FILE_MODE_SAVE_FILE
+	_save_dialog.access = FileDialog.ACCESS_FILESYSTEM
+	_save_dialog.filters = PackedStringArray(["*.json ; JSON-файлы"])
+	_save_dialog.current_file = "compacty_response.json"
+	_save_dialog.file_selected.connect(_on_save_file_selected)
+	add_child(_save_dialog)
+
 	get_viewport().size_changed.connect(_layout_ui)
 	_layout_ui()
 
@@ -233,14 +275,21 @@ func _run_solve() -> void:
 	_solve_button.disabled = true
 	_preset_select.disabled = true
 	_optimizer_select.disabled = true
+	_open_button.disabled = true
+	_save_button.disabled = true
 	_set_picking_controls_enabled(false)
 	_active_preset_label = _selected_preset_label()
 
-	var preset_path := _selected_preset_path()
-	var request_text := FileAccess.get_file_as_string(preset_path)
-	if request_text.strip_edges() == "":
-		_on_solve_failed("Не удалось прочитать %s" % preset_path)
-		return
+	var preset_index := _preset_select.selected
+	var request_text := ""
+	if preset_index == _custom_preset_index and _custom_request_text != "":
+		request_text = _custom_request_text
+	else:
+		var preset_path := _selected_preset_path()
+		request_text = FileAccess.get_file_as_string(preset_path)
+		if request_text.strip_edges() == "":
+			_on_solve_failed("Не удалось прочитать %s" % preset_path)
+			return
 
 	var host_path := _resolve_host_path()
 	if host_path == "":
@@ -252,10 +301,19 @@ func _run_solve() -> void:
 		_solve_button.disabled = false
 		_preset_select.disabled = false
 		_optimizer_select.disabled = false
+		_open_button.disabled = false
+		_save_button.disabled = true
 
 func _on_preset_selected(_index: int) -> void:
+	if _suppress_preset_signal:
+		return
 	if not _client.is_running():
 		_run_solve()
+
+func _select_preset_control(index: int) -> void:
+	_suppress_preset_signal = true
+	_preset_select.selected = index
+	_suppress_preset_signal = false
 
 func _on_optimizer_selected(_index: int) -> void:
 	if not _client.is_running():
@@ -269,9 +327,9 @@ func _selected_preset_path() -> String:
 
 func _selected_preset_label() -> String:
 	var index := _preset_select.selected
-	if index < 0 or index >= PRESET_OPTIONS.size():
-		return str(PRESET_OPTIONS[0]["label"])
-	return str(PRESET_OPTIONS[index]["label"])
+	if index >= 0 and index < _preset_select.item_count:
+		return _preset_select.get_item_text(index)
+	return str(PRESET_OPTIONS[0]["label"])
 
 func _selected_optimizer_spec() -> String:
 	var index := _optimizer_select.selected
@@ -279,16 +337,60 @@ func _selected_optimizer_spec() -> String:
 		return str(OPTIMIZER_OPTIONS[0]["spec"])
 	return str(OPTIMIZER_OPTIONS[index]["spec"])
 
+func _on_open_pressed() -> void:
+	_open_dialog.popup_centered_ratio(0.75)
+
+func _on_open_file_selected(path: String) -> void:
+	var file := FileAccess.open(path, FileAccess.READ)
+	if file == null:
+		_file_message.text = "Не удалось открыть файл: %s" % path
+		return
+	var text := file.get_as_text()
+	file.close()
+	if text.strip_edges() == "":
+		_file_message.text = "Файл пуст: %s" % path.get_file()
+		return
+
+	_custom_request_text = text
+	var label := "Свой файл: %s" % path.get_file()
+	if _custom_preset_index < 0:
+		_preset_select.add_item(label)
+		_custom_preset_index = _preset_select.item_count - 1
+	else:
+		_preset_select.set_item_text(_custom_preset_index, label)
+	_select_preset_control(_custom_preset_index)
+	_file_message.text = "Выбран файл: %s" % path
+	_run_solve()
+
+func _on_save_pressed() -> void:
+	if _client.last_response_text == "":
+		_file_message.text = "Нет ответа для сохранения."
+		return
+	_save_dialog.popup_centered_ratio(0.75)
+
+func _on_save_file_selected(path: String) -> void:
+	var file := FileAccess.open(path, FileAccess.WRITE)
+	if file == null:
+		_file_message.text = "Не удалось сохранить файл: %s" % path
+		return
+	file.store_string(_client.last_response_text)
+	file.close()
+	_file_message.text = "Ответ сохранён: %s" % path
+
 func _on_cancel_pressed() -> void:
 	_client.cancel()
 	_solve_button.disabled = false
 	_preset_select.disabled = false
 	_optimizer_select.disabled = false
+	_open_button.disabled = false
+	_save_button.disabled = true
 
 func _on_solve_succeeded(response: Dictionary) -> void:
 	_solve_button.disabled = false
 	_preset_select.disabled = false
 	_optimizer_select.disabled = false
+	_open_button.disabled = false
+	_save_button.disabled = _client.last_response_text == ""
 	_last_result = response
 	_render_response(response)
 	_maybe_autotest(true)
@@ -297,6 +399,8 @@ func _on_solve_failed(message: String) -> void:
 	_solve_button.disabled = false
 	_preset_select.disabled = false
 	_optimizer_select.disabled = false
+	_open_button.disabled = false
+	_save_button.disabled = true
 	_set_picking_controls_enabled(false)
 	_last_error = message
 	_status_label.text = "[b]Ошибка[/b]\n" + _escape_bb(message)

@@ -9,6 +9,7 @@ var _response_path: String = ""
 var _elapsed: float = 0.0
 var _timeout_sec: float = 30.0
 var _active: bool = false
+var last_response_text: String = ""
 
 func is_running() -> bool:
 	return _active
@@ -47,6 +48,7 @@ func solve(request_text: String, host_path: String, timeout_sec := 30.0, optimiz
 	_response_path = dir_path.path_join("response_%s.json" % stamp)
 	_timeout_sec = timeout_sec
 	_elapsed = 0.0
+	last_response_text = ""
 
 	var req_file := FileAccess.open(_request_path, FileAccess.WRITE)
 	if req_file == null:
@@ -101,6 +103,7 @@ func _finish() -> void:
 		return
 	var text := FileAccess.get_file_as_string(_response_path)
 	_cleanup_files()
+	last_response_text = text
 	var parsed = JSON.parse_string(text)
 	if typeof(parsed) != TYPE_DICTIONARY:
 		solve_failed.emit("Host returned invalid JSON response.")
