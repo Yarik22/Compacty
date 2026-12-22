@@ -1,6 +1,6 @@
 # Architecture
 
-> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-22, итерация 12). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). В итерациях 5–6 добавлены интеграция со стандартным Godot через sidecar-хост (§15, ADR-015) и бенчмарк-инфраструктура MVP-11 (§14, `benchmarks/`); в Phase 4 генерация координат вынесена в `ICandidateGenerator`, состояние палеты — в клонируемый `PalletSearchState`, добавлены `BeamSearchOptimizer`, `LayerBasedOptimizer` и отчёт сравнения `--compare`; стратегия по умолчанию — Beam Search ширины 4 (ADR-016). В итерации 12 в sidecar-хост и Godot-демо добавлен выбор стратегии (`--optimizer`).
+> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-22, итерация 13). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). В итерациях 5–6 добавлены интеграция со стандартным Godot через sidecar-хост (§15, ADR-015) и бенчмарк-инфраструктура MVP-11 (§14, `benchmarks/`); в Phase 4 генерация координат вынесена в `ICandidateGenerator`, состояние палеты — в клонируемый `PalletSearchState`, добавлены `BeamSearchOptimizer`, `LayerBasedOptimizer` и отчёт сравнения `--compare`; стратегия по умолчанию — Beam Search ширины 4 (ADR-016). В итерациях 12–13 в sidecar-хост и Godot-демо добавлены выбор стратегии (`--optimizer`) и пресеты наборов.
 > Язык и технологическая основа утверждены (C# / .NET, Q-01). Контракты в разделах 5, 7–11 соответствуют коду `src/Compacty.Palletization`; расширения, помеченные «план», в MVP не реализованы.
 
 ## 1. Принципы
@@ -623,12 +623,15 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   файл, запускает `OS.create_process` (с `--optimizer`, если задана стратегия), опрашивает в `_process`
   с таймаутом и отменой (`OS.kill`); файлы удаляются. `scripts/main.gd` строит 3D-сцену из кода,
   центрирует палеты, маппит движок→Godot (`X→X`, `Z(вверх)→Y`, `Y→Z`), рисует коробки по `typeId` и
-  печатает отчёт. В панели — `OptionButton «Стратегия»` (`Beam Search (4)`, `Beam Search (8)`,
-  `Greedy + EP`, `Layer-Based`): смена значения запускает пересчёт, а строка «Стратегия» в отчёте
-  формируется из `optimizer.id`/`optimizer.beamWidth` ответа. Демо шлёт хосту сырой текст JSON (не
+  печатает отчёт. В панели — `OptionButton «Набор»` (`sample_request.json`, `homogeneous.json`,
+  `restricted.json`) и `OptionButton «Стратегия»` (`Beam Search (4)`, `Beam Search (8)`,
+  `Greedy + EP`, `Layer-Based`): смена значения запускает пересчёт, в отчёте выводятся «Набор» и
+  «Стратегия» (последняя — из `optimizer.id`/`optimizer.beamWidth` ответа). Пресеты — урезанные копии
+  бенчмарк-профилей `homogeneous-200` (48 товаров) и `restricted-100` (90 товаров); на них разница
+  стратегий видна в статусе и числе размещённых товаров. Демо шлёт хосту сырой текст JSON (не
   `parse→stringify`, т.к. `JSON.parse_string` в Godot превращает числа во `float`).
   Headless-проверка: `COMPACTY_AUTOTEST=1` → печать статуса и `get_tree().quit(0/1)` (по умолчанию
-  проверяется стратегия `beam:4`).
+  проверяется пресет `sample_request.json` и стратегия `beam:4`).
 
 ## 16. Структура проекта (фактическая)
 
@@ -659,7 +662,8 @@ src/Compacty.Palletization.Host/          # sidecar-хост (Exe, net11.0): JSO
   HostOptimizer.cs, HostCli.cs            # разбор --optimizer (beam[:N]/greedy/layer) и аргументов CLI
   HostProtocolException.cs, Program.cs    # ошибки протокола; main (file/--stdio, коды выхода)
 samples/GodotDemo/                        # демо на GDScript (GL Compatibility)
-  project.godot, main.tscn, data/sample_request.json, README.md
+  project.godot, main.tscn, README.md
+  data/                                   # sample_request.json, homogeneous.json, restricted.json
   scripts/palletization_client.gd, scripts/main.gd
 tests/Compacty.Palletization.Tests/      # xUnit: Domain, Geometry, Analysis, Scoring, Validation,
                                          # Picking, Integration/{ScenarioTests, EngineContractTests,

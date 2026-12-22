@@ -2,13 +2,13 @@
 
 Независимое от Godot и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-22, итерация 12). Библиотека `Compacty.Palletization`
+> **Статус:** MVP реализован (обновлено 2026-12-22, итерация 13). Библиотека `Compacty.Palletization`
 > (`net11.0`, без внешних зависимостей) и 133 теста готовы и проходят в Debug и Release. Интеграция со
 > стандартным Godot через sidecar-хост `Compacty.Palletization.Host` (JSON-контракт, выбор стратегии
-> `--optimizer`) и демо на чистом GDScript (`samples/GodotDemo` с переключателем стратегий). Бенчмарк-
-> инфраструктура (`benchmarks/`, Baseline-отчёт M-01…M-09, время ≤ 10 с), Beam Search (стратегия по
-> умолчанию, ширина 4) и Layer-Based готовы; `--compare` сохраняет отчёт сравнения стратегий;
-> см. [docs/ROADMAP.md](docs/ROADMAP.md).
+> `--optimizer`) и демо на чистом GDScript (`samples/GodotDemo` с переключателями набора и стратегии).
+> Бенчмарк-инфраструктура (`benchmarks/`, Baseline-отчёт M-01…M-09, время ≤ 10 с), Beam Search
+> (стратегия по умолчанию, ширина 4) и Layer-Based готовы; `--compare` сохраняет отчёт сравнения
+> стратегий; см. [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Назначение
 
@@ -102,12 +102,13 @@ Console.WriteLine($"{result.Status}: {result.Evaluation?.PlacedCount}/{items.Len
   возвращается в ответе как `optimizer` (`{id, beamWidth}`). Протокольные ошибки — `ok=false` с кодом
   `InvalidJson`/`InvalidRequest`/`InternalError`; ошибки входа движка — `ok=true`, `status="InvalidInput"`,
   `inputErrors`; обычное решение — `ok=true` + `finalLayout`/`evaluation`/`unplaced`/`pickingPlan`/`diagnostics`.
-- **Демо** `samples/GodotDemo/` — проект на чистом GDScript (GL Compatibility): читает
-  `data/sample_request.json`, запускает хост как отдельный процесс, рисует палеты/коробки в 3D
-  (1 юнит = 1 м) и показывает отчёт (стратегия, статус, метрики, чанки, пометки, неразмещённые).
-  В панели есть переключатель **«Стратегия»** (`Beam Search (4)`, `Beam Search (8)`, `Greedy + EP`,
-  `Layer-Based`); смена значения сразу пересчитывает раскладку с `--optimizer`. Путь к хосту —
-  через `COMPACTY_HOST` или по поиску `artifacts/host/…` и `src/…/bin/{Release,Debug}/net11.0/…`.
+- **Демо** `samples/GodotDemo/` — проект на чистом GDScript (GL Compatibility): читает выбранный пресет
+  из `data/`, запускает хост как отдельный процесс, рисует палеты/коробки в 3D (1 юнит = 1 м) и
+  показывает отчёт (набор, стратегия, статус, метрики, чанки, пометки, неразмещённые). В панели есть
+  переключатель **«Набор»** (`Смешанный (18)`, `Однородные (48)`, `Ограниченные ориентации (90)`) и
+  переключатель **«Стратегия»** (`Beam Search (4)`, `Beam Search (8)`, `Greedy + EP`, `Layer-Based`);
+  смена значения сразу пересчитывает раскладку с `--optimizer`. Путь к хосту — через `COMPACTY_HOST`
+  или по поиску `artifacts/host/…` и `src/…/bin/{Release,Debug}/net11.0/…`.
 
 Сборка и headless-проверка демо:
 
@@ -228,8 +229,8 @@ Compacty/
   тест производительности на 100 и 300 товарах (порог 10 с; стратегия по умолчанию укладывается с запасом).
 - **Интеграция с Godot (sidecar):** хост `Compacty.Palletization.Host` (JSON-контракт, выбор стратегии
   `--optimizer`, тесты `Host/`) и демо `samples/GodotDemo` на чистом GDScript для стандартного Godot
-  4.7.2 с переключателем стратегий; headless-проверка (`COMPACTY_AUTOTEST=1`) завершается статусом
-  `Solved` и кодом 0.
+  4.7.2 с переключателями пресетов и стратегий; headless-проверка (`COMPACTY_AUTOTEST=1`) завершается
+  статусом `Solved` и кодом 0.
 - **Бенчмарки (MVP-11):** `benchmarks/Compacty.Palletization.Benchmarks` — BenchmarkDotNet и
   `--baseline`-отчёт (M-01…M-09) по 7 детерминированным наборам для стратегии по умолчанию; время —
   десятки–сотни мс (запас до 10 с), нарушений жёстких ограничений 0.
