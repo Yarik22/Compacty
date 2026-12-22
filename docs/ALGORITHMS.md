@@ -115,7 +115,8 @@ points) и отбрасываются те, что лежат внутри за�
 (`bounds`), превышение высоты (`height`), пересечение с товаром той же палеты (`overlap`), недобор
 опоры (`support`), отказ пользовательского правила (`rule`). Встроенные `OrientationRule` и `SupportRule`
 проверяются эквивалентными геометрическими условиями; остальные `IPlacementRule` (в том числе
-`NoStackOnTaggedRule` и `TagCompatibilityRule` из `RuleSet.Default`) вызываются через контракт `Evaluate`.
+`NoStackOnTaggedRule`, `NoStackOnSameTagRule` и `UprightTaggedOrientationRule` из `RuleSet.Default`)
+вызываются через контракт `Evaluate`.
 
 **Локальная эвристика кандидата (фактическая):**
 
