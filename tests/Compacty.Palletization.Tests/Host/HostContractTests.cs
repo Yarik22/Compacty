@@ -261,6 +261,37 @@ public sealed class HostContractTests
         Assert.Equal(200_000_000L, settings.Chunk.MaxChunkVolumeMm3);
     }
 
+    [Fact]
+    public void Solve_FragileTag_BlocksStackingOnTaggedItem()
+    {
+        var json = """
+        {
+          "pallets":[{"id":"p1","width":100,"depth":100,"maxHeight":100}],
+          "itemTypes":[
+            {"id":"glass","size":{"width":100,"depth":100,"height":20},"allowedOrientations":["WDH"],"tags":["fragile"]},
+            {"id":"box","size":{"width":50,"depth":50,"height":20},"allowedOrientations":["WDH"]}
+          ],
+          "items":[{"id":"glass-1","typeId":"glass"},{"id":"box-1","typeId":"box"}],
+          "settings":{
+            "support":{"minSupportRatio":"1","supportTolerance":"0"},
+            "boundaries":{"overhangToleranceMm":0,"heightToleranceMm":0},
+            "gates":{"perimeterMax":null,"topDeviationMax":null,"topEpsilonMm":0},
+            "chunk":{"maxChunkVolumeMm3":1000000000}
+          }
+        }
+        """;
+
+        using var doc = JsonDocument.Parse(HostContract.SolveToJson(json));
+        var root = doc.RootElement;
+        Assert.True(root.GetProperty("ok").GetBoolean());
+        Assert.Equal("PartiallyPlaced", root.GetProperty("status").GetString());
+        Assert.Equal(1, root.GetProperty("evaluation").GetProperty("placedCount").GetInt32());
+        var unplaced = Assert.Single(root.GetProperty("unplaced").EnumerateArray());
+        Assert.Equal("box-1", unplaced.GetProperty("itemId").GetString());
+        Assert.True(unplaced.GetProperty("rejectionCounts").GetProperty("rule").GetInt32() > 0);
+        Assert.Empty(root.GetProperty("evaluation").GetProperty("violations").EnumerateArray());
+    }
+
     [Theory]
     [InlineData("beam", "beam-search", 4)]
     [InlineData("beam:8", "beam-search", 8)]

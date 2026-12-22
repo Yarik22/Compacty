@@ -73,6 +73,80 @@ public sealed class SupportRule : IPlacementRule
 }
 
 /// <summary>
+/// Rejects placing an item on top of any item that has the configured tag on its type or instance.
+/// The proposed base must not overlap in X/Y with the top face of a tagged box at the same z;
+/// side contact and edge-only touching remain allowed.
+/// </summary>
+public sealed class NoStackOnTaggedRule : IPlacementRule
+{
+    public const string RuleId = "no-stack-on-tagged";
+    public const string FailureCode = "StackOnTaggedItem";
+    public const string DefaultTag = "fragile";
+
+    private readonly string _tag;
+
+    public string Id => RuleId;
+    public string RequiredTag => _tag;
+
+    public NoStackOnTaggedRule(string requiredTag = DefaultTag)
+    {
+        if (string.IsNullOrWhiteSpace(requiredTag))
+        {
+            throw new ArgumentException("Required tag must not be empty.", nameof(requiredTag));
+        }
+
+        _tag = requiredTag;
+    }
+
+    public RuleResult Evaluate(PlacementProposal proposal, ILayoutView layout, IRuleContext context)
+    {
+        ArgumentNullException.ThrowIfNull(proposal);
+        ArgumentNullException.ThrowIfNull(layout);
+        ArgumentNullException.ThrowIfNull(context);
+
+        var size = context.Catalog.GetSize(proposal.ItemId);
+        var baseBox = OrientationGeometry.Place(size, proposal.Orientation, proposal.Origin);
+
+        foreach (var placed in layout.GetPlacedBoxes(proposal.PalletId))
+        {
+            if (placed.ItemId == proposal.ItemId)
+            {
+                continue;
+            }
+
+            var box = placed.Box;
+            if (box.Max.Z != baseBox.Min.Z)
+            {
+                continue;
+            }
+
+            if (!HasTag(placed.ItemId, context))
+            {
+                continue;
+            }
+
+            var overlapX = Math.Min(baseBox.Max.X, box.Max.X) - Math.Max(baseBox.Min.X, box.Min.X);
+            var overlapY = Math.Min(baseBox.Max.Y, box.Max.Y) - Math.Max(baseBox.Min.Y, box.Min.Y);
+            if (overlapX > 0 && overlapY > 0)
+            {
+                return RuleResult.Fail(
+                    FailureCode,
+                    $"Item '{proposal.ItemId}' cannot be placed on top of tagged item '{placed.ItemId}' (tag '{_tag}').");
+            }
+        }
+
+        return RuleResult.Ok;
+    }
+
+    private bool HasTag(ItemId itemId, IRuleContext context)
+    {
+        var item = context.Catalog.GetItem(itemId);
+        var type = context.Catalog.GetType(item.TypeId);
+        return type.HasTag(_tag) || item.ExtraTags.Contains(_tag);
+    }
+}
+
+/// <summary>
 /// Generates an informational "pad" note for every placed item whose type or instance has the configured tag.
 /// The note has no geometry and does not affect admissibility or metrics.
 /// </summary>

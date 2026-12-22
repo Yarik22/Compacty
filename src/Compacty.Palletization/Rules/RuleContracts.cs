@@ -154,9 +154,12 @@ public sealed class RuleSet
         }
     }
 
-    /// <summary>Built-in rules: allowed orientations, support, and the informational pad note rule.</summary>
+    /// <summary>
+    /// Built-in rules: allowed orientations, support, stacking restriction on tagged items
+    /// (<c>fragile</c> by default), and the informational pad note rule.
+    /// </summary>
     public static RuleSet Default { get; } = new(
-        new IPlacementRule[] { new OrientationRule(), new SupportRule() },
+        new IPlacementRule[] { new OrientationRule(), new SupportRule(), new NoStackOnTaggedRule() },
         Array.Empty<IFinalLayoutRule>(),
         new INoteRule[] { new PadNoteRule() });
 
