@@ -37,12 +37,16 @@ var _root_3d: Node3D
 var _hud_panel: PanelContainer
 var _legend_panel: PanelContainer
 var _finish_panel: PanelContainer
+var _restart_confirm_panel: PanelContainer
+var _restart_confirm_title_label: Label
+var _restart_confirm_text_label: Label
+var _restart_confirm_yes_button: Button
+var _restart_confirm_no_button: Button
 var _item_label: Label
 var _time_label: Label
 var _placed_label: Label
 var _record_label: Label
 var _message_label: Label
-var _restart_button: Button
 var _finish_title_label: Label
 var _finish_score_label: Label
 var _finish_result_label: Label
@@ -60,7 +64,12 @@ var _ghost_orientation_quat := Quaternion.IDENTITY
 var _pick_surfaces: Array = []
 var _pallet_render_info: Dictionary = {}
 var _item_mesh_nodes: Dictionary = {}
-var _game_history: Array = []
+var _item_mesh_materials: Dictionary = {}
+var _removal_highlight_material: StandardMaterial3D
+var _highlighted_item_id := ""
+var _rmb_down := false
+var _last_mouse_pos := Vector2(-1.0, -1.0)
+var _restart_confirm_open := false
 var _dragged_distance := 0.0
 var _click_candidate := false
 var _game_timer_started := false
@@ -154,6 +163,13 @@ func _build_scene() -> void:
 	_game_ghost.visible = false
 	add_child(_game_ghost)
 
+	_removal_highlight_material = StandardMaterial3D.new()
+	_removal_highlight_material.albedo_color = Color(1.0, 0.32, 0.18)
+	_removal_highlight_material.roughness = 0.35
+	_removal_highlight_material.emission_enabled = true
+	_removal_highlight_material.emission = Color(1.0, 0.25, 0.10)
+	_removal_highlight_material.emission_energy_multiplier = 0.45
+
 
 
 func _parse_game_ratio(value, fallback: float) -> float:
@@ -227,7 +243,7 @@ func _select_game_pallet(pallet_id: String) -> void:
 
 
 func _on_scene_clicked(mouse_pos: Vector2) -> void:
-	if not _game_active or _game_waiting:
+	if not _game_active or _game_waiting or _restart_confirm_open:
 		return
 	_update_game_hover(mouse_pos)
 	if _game_ghost.visible and _game_preview_valid:
@@ -266,8 +282,39 @@ func _pick_placed_item_at(mouse_pos: Vector2) -> String:
 			best_item_id = item_id
 	return best_item_id
 
+func _clear_removal_highlight() -> void:
+	if _highlighted_item_id != "":
+		var prev_id := _highlighted_item_id
+		if _item_mesh_nodes.has(prev_id) and _item_mesh_materials.has(prev_id):
+			var node = _item_mesh_nodes[prev_id]
+			if node != null and is_instance_valid(node):
+				node.material_override = _item_mesh_materials[prev_id]
+	_highlighted_item_id = ""
+
+func _set_removal_highlight(item_id: String) -> void:
+	if item_id == _highlighted_item_id:
+		return
+	_clear_removal_highlight()
+	if item_id == "" or _removal_highlight_material == null:
+		return
+	var node = _item_mesh_nodes.get(item_id, null)
+	if node == null or not is_instance_valid(node):
+		return
+	if node is MeshInstance3D:
+		(node as MeshInstance3D).material_override = _removal_highlight_material
+		_highlighted_item_id = item_id
+
+func _update_removal_hover(mouse_pos: Vector2) -> void:
+	if not _rmb_down or not _game_active or _game_waiting or _restart_confirm_open:
+		_set_removal_highlight("")
+		return
+	if _is_mouse_over_ui(mouse_pos) or _game_pending_replacement_id != "":
+		_set_removal_highlight("")
+		return
+	_set_removal_highlight(_pick_placed_item_at(mouse_pos))
+
 func _on_scene_right_clicked(mouse_pos: Vector2) -> void:
-	if not _game_active or _game_waiting:
+	if not _game_active or _game_waiting or _restart_confirm_open:
 		return
 	if _is_mouse_over_ui(mouse_pos):
 		return
@@ -281,7 +328,7 @@ func _on_scene_right_clicked(mouse_pos: Vector2) -> void:
 	_remove_placed_item(item_id)
 
 func _remove_placed_item(item_id: String) -> void:
-	if _game_pending_replacement_id != "":
+	if _game_pending_replacement_id != "" or _restart_confirm_open:
 		return
 	var placement_index := -1
 	for i in _game_placements.size():
@@ -291,13 +338,15 @@ func _remove_placed_item(item_id: String) -> void:
 			break
 	if placement_index < 0:
 		return
-	_push_game_history()
+	if _highlighted_item_id == item_id:
+		_clear_removal_highlight()
 	_game_placements.remove_at(placement_index)
 	if _item_mesh_nodes.has(item_id):
 		var mesh_node = _item_mesh_nodes[item_id]
 		if mesh_node != null and is_instance_valid(mesh_node):
 			mesh_node.queue_free()
 		_item_mesh_nodes.erase(item_id)
+	_item_mesh_materials.erase(item_id)
 	var filtered: Array = []
 	for raw in _pick_surfaces:
 		if typeof(raw) != TYPE_DICTIONARY:
@@ -750,14 +799,6 @@ func _game_find_nearest_valid(
 		return {"found": true, "x": best_x, "y": best_y}
 	return {"found": false, "x": base_x, "y": base_y}
 
-func _push_game_history() -> void:
-	_game_history.append({
-		"placements": _game_placements.duplicate(true),
-		"current_index": _game_current_index,
-		"pending_replacement_id": _game_pending_replacement_id,
-	})
-
-
 func _game_layout_json(placements: Array) -> String:
 	var placed_ids := {}
 	for p in placements:
@@ -928,6 +969,7 @@ func _add_box(parent: Node3D, placement: Dictionary, pallet_w: float, pallet_d: 
 	mesh_instance.name = "Item_" + _sanitize_name(item_id)
 	parent.add_child(mesh_instance)
 	_item_mesh_nodes[item_id] = mesh_instance
+	_item_mesh_materials[item_id] = mat
 
 	var edges := MeshInstance3D.new()
 	var wire := BoxMesh.new()
@@ -1055,15 +1097,6 @@ func _build_ui() -> void:
 	_record_label = Label.new()
 	stats.add_child(_record_label)
 
-	var action_row := HFlowContainer.new()
-	action_row.add_theme_constant_override("h_separation", 8)
-	vbox.add_child(action_row)
-	_restart_button = Button.new()
-	_restart_button.text = "↺ Заново"
-	_restart_button.tooltip_text = "Начать текущий набор заново"
-	_restart_button.pressed.connect(_on_restart_pressed)
-	action_row.add_child(_restart_button)
-
 	_message_label = Label.new()
 	_message_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message_label.visible = false
@@ -1071,6 +1104,7 @@ func _build_ui() -> void:
 
 	_build_legend(canvas)
 	_build_finish_card(canvas)
+	_build_restart_confirm(canvas)
 
 	get_viewport().size_changed.connect(_layout_ui)
 	_layout_ui()
@@ -1093,12 +1127,12 @@ func _build_legend(canvas: CanvasLayer) -> void:
 	legend_vbox.add_child(legend_title)
 	_add_legend_line(legend_vbox, "ЛКМ по сцене — поставить товар")
 	_add_legend_line(legend_vbox, "ПКМ по коробке — убрать её (нужно поставить снова)")
-	_add_legend_line(legend_vbox, "S — отменить последний ход")
+	_add_legend_line(legend_vbox, "Удерживайте ПКМ — подсветка удаляемой коробки")
 	_add_legend_line(legend_vbox, "Shift+Q / Shift+E — поворот вокруг вертикальной оси")
 	_add_legend_line(legend_vbox, "Q / E — наклон вокруг горизонтальной оси")
 	_add_legend_line(legend_vbox, "Перетаскивание ЛКМ — вращать камеру")
 	_add_legend_line(legend_vbox, "Колесо мыши — масштаб")
-	_add_legend_line(legend_vbox, "Кнопка: ↺ Заново")
+	_add_legend_line(legend_vbox, "R — начать заново (с подтверждением)")
 	_add_legend_swatch_line(legend_vbox, Color(0.25, 0.90, 0.50), "зелёный призрак — можно ставить")
 	_add_legend_swatch_line(legend_vbox, Color(0.95, 0.28, 0.24), "красный призрак — сюда нельзя")
 
@@ -1175,6 +1209,43 @@ func _build_finish_card(canvas: CanvasLayer) -> void:
 	_play_again_button.pressed.connect(_on_play_again_pressed)
 	finish_buttons.add_child(_play_again_button)
 
+func _build_restart_confirm(canvas: CanvasLayer) -> void:
+	_restart_confirm_panel = PanelContainer.new()
+	_restart_confirm_panel.visible = false
+	canvas.add_child(_restart_confirm_panel)
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 20)
+	margin.add_theme_constant_override("margin_right", 20)
+	margin.add_theme_constant_override("margin_top", 18)
+	margin.add_theme_constant_override("margin_bottom", 18)
+	_restart_confirm_panel.add_child(margin)
+	var vbox := VBoxContainer.new()
+	vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(vbox)
+	_restart_confirm_title_label = Label.new()
+	_restart_confirm_title_label.text = "Начать заново?"
+	_restart_confirm_title_label.add_theme_font_size_override("font_size", 22)
+	_restart_confirm_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_restart_confirm_title_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_restart_confirm_title_label)
+	_restart_confirm_text_label = Label.new()
+	_restart_confirm_text_label.text = "Текущий прогресс будет потерян."
+	_restart_confirm_text_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_restart_confirm_text_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	vbox.add_child(_restart_confirm_text_label)
+	var buttons := HFlowContainer.new()
+	buttons.alignment = FlowContainer.ALIGNMENT_CENTER
+	buttons.add_theme_constant_override("h_separation", 8)
+	vbox.add_child(buttons)
+	_restart_confirm_no_button = Button.new()
+	_restart_confirm_no_button.text = "Отмена"
+	_restart_confirm_no_button.pressed.connect(_cancel_restart_confirmation)
+	buttons.add_child(_restart_confirm_no_button)
+	_restart_confirm_yes_button = Button.new()
+	_restart_confirm_yes_button.text = "Начать заново"
+	_restart_confirm_yes_button.pressed.connect(_confirm_restart)
+	buttons.add_child(_restart_confirm_yes_button)
+
 func _layout_ui() -> void:
 	if _hud_panel == null:
 		return
@@ -1212,6 +1283,17 @@ func _layout_ui() -> void:
 		_finish_panel.position = Vector2(
 			maxf(margin, (viewport_size.x - finish_size.x) / 2.0),
 			maxf(margin, (viewport_size.y - finish_size.y) / 2.0))
+	if _restart_confirm_panel != null:
+		var confirm_width: float = minf(available_width, 420.0)
+		_restart_confirm_panel.custom_minimum_size = Vector2(confirm_width, 0)
+		var confirm_content_width: float = maxf(1.0, confirm_width - 40.0)
+		_restart_confirm_title_label.custom_minimum_size = Vector2(confirm_content_width, 0.0)
+		_restart_confirm_text_label.custom_minimum_size = Vector2(confirm_content_width, 0.0)
+		var confirm_size: Vector2 = _restart_confirm_panel.get_combined_minimum_size()
+		_restart_confirm_panel.size = confirm_size
+		_restart_confirm_panel.position = Vector2(
+			maxf(margin, (viewport_size.x - confirm_size.x) / 2.0),
+			maxf(margin, (viewport_size.y - confirm_size.y) / 2.0))
 
 func _set_hud_visible(is_visible: bool) -> void:
 	if _hud_panel != null:
@@ -1270,7 +1352,6 @@ func _start_game_from_text(request_text: String, record_key: String) -> bool:
 	_game_final_elapsed_ms = 0
 	_game_last_timer_tenth = -1
 	_game_placements = []
-	_game_history = []
 	_game_current_index = 0
 	_game_pending_replacement_id = ""
 	_game_message = ""
@@ -1279,6 +1360,11 @@ func _start_game_from_text(request_text: String, record_key: String) -> bool:
 	_pending_action = ""
 	_click_candidate = false
 	_dragging = false
+	_rmb_down = false
+	_restart_confirm_open = false
+	if _restart_confirm_panel != null:
+		_restart_confirm_panel.visible = false
+	_clear_removal_highlight()
 	_hide_game_ghost()
 	_clear_layout()
 	_finish_panel.visible = false
@@ -1449,17 +1535,17 @@ func _populate_orientations(item: Dictionary) -> void:
 		"depth": int(item.get("depth", 0)),
 		"height": int(item.get("height", 0)),
 	}
-	var seen := {}
+	var seen_names := {}
 	for orientation_name in ORIENTATION_ORDER:
-		if not allowed_names.has(orientation_name):
+		var orientation_text := str(orientation_name)
+		if not allowed_names.has(orientation_text):
 			continue
-		var oriented := _apply_orientation(str(orientation_name), size)
-		var key := "%d:%d:%d" % [oriented.x, oriented.y, oriented.z]
-		if seen.has(key):
+		if seen_names.has(orientation_text):
 			continue
-		seen[key] = true
+		seen_names[orientation_text] = true
+		var oriented := _apply_orientation(orientation_text, size)
 		_game_orientations.append({
-			"name": str(orientation_name),
+			"name": orientation_text,
 			"size": oriented,
 		})
 	if _game_orientations.is_empty():
@@ -1515,25 +1601,10 @@ func _orientation_index_for(orientation_name: String) -> int:
 			return i
 	return -1
 
-func _orientation_index_for_target(target_name: String) -> int:
-	var exact := _orientation_index_for(target_name)
-	if exact >= 0:
-		return exact
-	var item := _current_game_item()
-	if item.is_empty():
-		return -1
-	var target_size := _apply_orientation(target_name, item)
-	for i in _game_orientations.size():
-		var entry: Dictionary = _game_orientations[i]
-		var size: Vector3i = entry.get("size", Vector3i.ZERO)
-		if size == target_size:
-			return i
-	return -1
-
 func _rotate_orientation_axis(axis: String, direction: int = 1) -> void:
-	if not _game_active or _game_waiting or _game_orientations.is_empty() or _current_game_item_id() == "":
+	if not _game_active or _game_waiting or _restart_confirm_open or _game_orientations.is_empty() or _current_game_item_id() == "":
 		return
-	var target_index := _orientation_index_for_target(_orientation_axis_target(axis))
+	var target_index := _orientation_index_for(_orientation_axis_target(axis))
 	if target_index < 0:
 		return
 	_game_orientation_index = target_index
@@ -1545,6 +1616,11 @@ func _rotate_orientation_axis(axis: String, direction: int = 1) -> void:
 	_ghost_orientation_quat = (delta_q * _ghost_orientation_quat).normalized()
 	_game_message = ""
 	_update_hud()
+	_refresh_game_preview_after_rotation()
+
+func _refresh_game_preview_after_rotation() -> void:
+	if _last_mouse_pos.x >= 0.0 and _last_mouse_pos.y >= 0.0 and not _dragging and not _is_mouse_over_ui(_last_mouse_pos):
+		_update_game_hover(_last_mouse_pos, true)
 	_update_game_preview()
 
 func _prepare_current_game_item() -> void:
@@ -1560,12 +1636,12 @@ func _prepare_current_game_item() -> void:
 	_game_origin = Vector3i.ZERO
 	_set_game_move_enabled(true)
 	_update_hud()
+	if _last_mouse_pos.x >= 0.0 and _last_mouse_pos.y >= 0.0 and not _is_mouse_over_ui(_last_mouse_pos):
+		_update_game_hover(_last_mouse_pos)
 	_update_game_preview()
 
 func _set_game_move_enabled(enabled: bool) -> void:
-	var usable := enabled and _game_active and not _game_waiting
-	if _restart_button != null:
-		_restart_button.disabled = not usable
+	var usable := enabled and _game_active and not _game_waiting and not _restart_confirm_open
 	if not usable:
 		_hide_game_ghost()
 
@@ -1610,19 +1686,87 @@ func _current_item_oriented_size() -> Vector3i:
 	var size: Vector3i = entry.get("size", Vector3i.ZERO)
 	return size
 
-func _update_game_hover(mouse_pos: Vector2) -> void:
-	if not _game_active or _game_waiting:
+func _update_game_hover(mouse_pos: Vector2, allow_level_fallback: bool = false) -> void:
+	if not _game_active or _game_waiting or _restart_confirm_open:
 		return
 	if _is_mouse_over_ui(mouse_pos):
 		return
-	var hit := _find_snap_surface(mouse_pos)
+	var hit := _find_snap_surface(mouse_pos, allow_level_fallback)
 	if hit.is_empty():
 		return
 	_select_game_pallet(str(hit.get("pallet_id", "")))
 	_game_origin = Vector3i(int(hit.get("x", 0)), int(hit.get("y", 0)), int(hit.get("z", 0)))
 	_update_game_preview()
 
-func _find_snap_surface(mouse_pos: Vector2) -> Dictionary:
+func _game_find_any_level_valid(
+	item: Dictionary,
+	pallet: Dictionary,
+	orientation: String,
+	oriented: Vector3i,
+	base_x: int,
+	base_y: int,
+	current_z: int,
+	raw_x: float,
+	raw_y: float,
+	guides_x: Array,
+	guides_y: Array,
+	low_x: int,
+	high_x: int,
+	low_y: int,
+	high_y: int) -> Dictionary:
+	var pallet_id := str(pallet.get("id", ""))
+	var levels: Array = [0]
+	for raw_pl in _game_placements:
+		if typeof(raw_pl) != TYPE_DICTIONARY:
+			continue
+		var pl: Dictionary = raw_pl
+		if str(pl.get("palletId", "")) != pallet_id:
+			continue
+		var other_item := _game_item_by_id(str(pl.get("itemId", "")))
+		if other_item.is_empty():
+			continue
+		var other_box := _game_box_for_placement(pl, other_item)
+		var top := int(round(float(other_box.get("max_z", 0)) / 10.0)) * 10
+		if top > 0 and not levels.has(top):
+			levels.append(top)
+	var best: Dictionary = {}
+	var best_dist := INF
+	for raw_z in levels:
+		var z := int(raw_z)
+		if z == current_z:
+			continue
+		var found := _game_find_nearest_valid(
+			item,
+			pallet,
+			orientation,
+			oriented,
+			base_x,
+			base_y,
+			z,
+			raw_x,
+			raw_y,
+			guides_x,
+			guides_y,
+			low_x,
+			high_x,
+			low_y,
+			high_y)
+		if found.get("found", false) != true:
+			continue
+		var fx := float(int(found.get("x", 0))) - raw_x
+		var fy := float(int(found.get("y", 0))) - raw_y
+		var dist := fx * fx + fy * fy
+		if dist < best_dist:
+			best_dist = dist
+			best = {
+				"found": true,
+				"x": int(found.get("x", 0)),
+				"y": int(found.get("y", 0)),
+				"z": z,
+			}
+	return best
+
+func _find_snap_surface(mouse_pos: Vector2, allow_level_fallback: bool = false) -> Dictionary:
 	if _pick_surfaces.is_empty():
 		return {}
 	var camera := get_viewport().get_camera_3d()
@@ -1824,6 +1968,27 @@ func _find_snap_surface(mouse_pos: Vector2) -> Dictionary:
 			if nearest.get("found", false) == true:
 				chosen_x = int(nearest.get("x", chosen_x))
 				chosen_y = int(nearest.get("y", chosen_y))
+			elif allow_level_fallback:
+				var any_level := _game_find_any_level_valid(
+					current_item,
+					pallet_for_search,
+					_current_orientation_name(),
+					oriented,
+					chosen_x,
+					chosen_y,
+					snapped_z,
+					engine_x,
+					engine_y,
+					guides_x.keys(),
+					guides_y.keys(),
+					low_x,
+					high_x,
+					low_y,
+					high_y)
+				if any_level.get("found", false) == true:
+					chosen_x = int(any_level.get("x", chosen_x))
+					chosen_y = int(any_level.get("y", chosen_y))
+					snapped_z = int(any_level.get("z", snapped_z))
 	return {
 		"pallet_id": pallet_id,
 		"x": chosen_x,
@@ -1833,7 +1998,7 @@ func _find_snap_surface(mouse_pos: Vector2) -> Dictionary:
 
 func _update_game_preview() -> void:
 	var item := _current_game_item()
-	if not _game_active or _game_waiting or item.is_empty():
+	if not _game_active or _game_waiting or _restart_confirm_open or item.is_empty():
 		_hide_game_ghost()
 		return
 	var pallet_id := _current_pallet_id()
@@ -1891,23 +2056,6 @@ func _hide_game_ghost() -> void:
 		_game_ghost.visible = false
 	_game_preview_valid = false
 
-func _on_game_undo_pressed() -> void:
-	if not _game_active or _game_waiting or _game_history.is_empty():
-		return
-	var snapshot_raw = _game_history.pop_back()
-	if typeof(snapshot_raw) != TYPE_DICTIONARY:
-		return
-	var snapshot: Dictionary = snapshot_raw
-	var placements_raw = snapshot.get("placements", [])
-	if typeof(placements_raw) == TYPE_ARRAY:
-		_game_placements = placements_raw
-	_game_current_index = int(snapshot.get("current_index", 0))
-	_game_pending_replacement_id = str(snapshot.get("pending_replacement_id", ""))
-	_game_message = "Последний ход отменён."
-	_game_pending_candidate = {}
-	var layout_json := _game_layout_json(_game_placements)
-	_send_game_evaluation(layout_json, "game_undo")
-
 func _handle_game_start_response(response: Dictionary) -> void:
 	_game_waiting = false
 	_game_timer_started = true
@@ -1924,18 +2072,6 @@ func _handle_game_start_response(response: Dictionary) -> void:
 	_prepare_current_game_item()
 	if _autotest:
 		_on_game_place_pressed()
-
-func _handle_game_undo_response(response: Dictionary) -> void:
-	_game_waiting = false
-	if response.get("ok", false) != true:
-		var err = response.get("error", {})
-		var msg := str(err.get("message", "Unknown host error")) if typeof(err) == TYPE_DICTIONARY else "Unknown host error"
-		_game_message = "Ошибка отмены хода: %s" % msg
-		_set_game_move_enabled(true)
-		_update_hud()
-		return
-	_render_response(response)
-	_prepare_current_game_item()
 
 func _send_game_evaluation(layout_json: String, action: String) -> void:
 	var host_path := _resolve_host_path()
@@ -2008,7 +2144,6 @@ func _handle_game_move_response(response: Dictionary) -> void:
 	var candidate: Dictionary = _game_pending_candidate
 	var candidate_item_id := str(candidate.get("itemId", ""))
 	var was_pending_replacement := _game_pending_replacement_id != "" and candidate_item_id == _game_pending_replacement_id
-	_push_game_history()
 	_game_placements.append(candidate)
 	_game_pending_candidate = {}
 	_game_message = ""
@@ -2035,6 +2170,8 @@ func _finish_game() -> void:
 	_game_message = ""
 	_click_candidate = false
 	_dragging = false
+	_rmb_down = false
+	_set_removal_highlight("")
 	_set_game_move_enabled(false)
 	_set_hud_visible(false)
 	_show_finish_card("Подсчёт результата…", "", "", "", "", "", false)
@@ -2186,9 +2323,6 @@ func _on_solve_succeeded(response: Dictionary) -> void:
 	if action == "game_start":
 		_handle_game_start_response(response)
 		return
-	if action == "game_undo":
-		_handle_game_undo_response(response)
-		return
 	if action == "game_move":
 		_handle_game_move_response(response)
 		return
@@ -2209,12 +2343,6 @@ func _on_solve_failed(message: String) -> void:
 		_update_hud()
 		if _autotest:
 			_autotest_fail(message)
-		return
-	if action == "game_undo":
-		_game_waiting = false
-		_game_message = "Ошибка отмены хода: %s" % message
-		_set_game_move_enabled(true)
-		_update_hud()
 		return
 	if action == "game_move":
 		_game_waiting = false
@@ -2251,13 +2379,51 @@ func _on_restart_pressed() -> void:
 	else:
 		_load_initial_game()
 
+func _open_restart_confirmation() -> void:
+	if _restart_confirm_panel == null or _restart_confirm_open:
+		return
+	if not _game_active or _game_waiting or _game_finished or _client.is_running():
+		return
+	_restart_confirm_open = true
+	_rmb_down = false
+	_set_removal_highlight("")
+	_click_candidate = false
+	_dragging = false
+	_hide_game_ghost()
+	_restart_confirm_panel.visible = true
+	_layout_ui()
+
+func _close_restart_confirmation() -> void:
+	if not _restart_confirm_open:
+		return
+	_restart_confirm_open = false
+	if _restart_confirm_panel != null:
+		_restart_confirm_panel.visible = false
+	_layout_ui()
+
+func _cancel_restart_confirmation() -> void:
+	if not _restart_confirm_open:
+		return
+	_close_restart_confirmation()
+	_update_game_preview()
+
+func _confirm_restart() -> void:
+	if not _restart_confirm_open:
+		return
+	_close_restart_confirmation()
+	_on_restart_pressed()
+	if _game_active and not _game_waiting:
+		_update_game_preview()
+
 func _clear_layout() -> void:
+	_clear_removal_highlight()
 	_hide_game_ghost()
 	for child in _root_3d.get_children():
 		child.queue_free()
 	_pick_surfaces = []
 	_pallet_render_info = {}
 	_item_mesh_nodes = {}
+	_item_mesh_materials = {}
 
 func _render_response(response: Dictionary) -> void:
 	_clear_layout()
@@ -2370,13 +2536,16 @@ func _is_mouse_over_ui(mouse_pos: Vector2) -> bool:
 		return true
 	if _finish_panel != null and _finish_panel.visible and _finish_panel.get_global_rect().has_point(mouse_pos):
 		return true
+	if _restart_confirm_panel != null and _restart_confirm_panel.visible and _restart_confirm_panel.get_global_rect().has_point(mouse_pos):
+		return true
 	return false
 
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		var mb := event as InputEventMouseButton
+		_last_mouse_pos = mb.position
 		if mb.button_index == MOUSE_BUTTON_LEFT:
-			if _game_active:
+			if _game_active and not _restart_confirm_open:
 				if mb.pressed:
 					_dragging = true
 					_dragged_distance = 0.0
@@ -2389,9 +2558,15 @@ func _unhandled_input(event: InputEvent) -> void:
 					if place_click:
 						_on_scene_clicked(mb.position)
 			else:
-				_dragging = mb.pressed
-		elif mb.button_index == MOUSE_BUTTON_RIGHT and mb.pressed:
-			if _game_active and not _game_waiting:
+				_dragging = mb.pressed and not _restart_confirm_open
+		elif mb.button_index == MOUSE_BUTTON_RIGHT:
+			if mb.pressed:
+				if _game_active and not _game_waiting and not _restart_confirm_open and not _is_mouse_over_ui(mb.position):
+					_rmb_down = true
+					_update_removal_hover(mb.position)
+			elif _rmb_down:
+				_rmb_down = false
+				_set_removal_highlight("")
 				_on_scene_right_clicked(mb.position)
 		elif mb.button_index == MOUSE_BUTTON_WHEEL_UP and mb.pressed:
 			_orbit_distance = max(1.5, _orbit_distance - 0.3)
@@ -2401,6 +2576,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			_update_camera()
 	elif event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
+		_last_mouse_pos = mm.position
 		if _dragging:
 			if _game_active:
 				_dragged_distance += mm.relative.length()
@@ -2408,12 +2584,26 @@ func _unhandled_input(event: InputEvent) -> void:
 			_orbit_pitch = clamp(_orbit_pitch + mm.relative.y * 0.005, -0.2, 1.2)
 			_auto_rotate = false
 			_update_camera()
-		elif _game_active and not _game_waiting:
+		elif _rmb_down:
+			_update_removal_hover(mm.position)
+		elif _game_active and not _game_waiting and not _restart_confirm_open:
 			_update_game_hover(mm.position)
 	elif event is InputEventKey:
 		var key_event := event as InputEventKey
-		if key_event.pressed and not key_event.echo and _game_active and not _game_waiting:
-			if key_event.keycode == KEY_Q or key_event.physical_keycode == KEY_Q:
+		if not key_event.pressed or key_event.echo:
+			return
+		if _restart_confirm_open:
+			if key_event.keycode == KEY_ESCAPE or key_event.physical_keycode == KEY_ESCAPE:
+				_cancel_restart_confirmation()
+			elif key_event.keycode == KEY_ENTER or key_event.physical_keycode == KEY_ENTER or key_event.keycode == KEY_KP_ENTER or key_event.physical_keycode == KEY_KP_ENTER:
+				_confirm_restart()
+			get_viewport().set_input_as_handled()
+			return
+		if _game_active and not _game_waiting:
+			if key_event.keycode == KEY_R or key_event.physical_keycode == KEY_R:
+				_open_restart_confirmation()
+				get_viewport().set_input_as_handled()
+			elif key_event.keycode == KEY_Q or key_event.physical_keycode == KEY_Q:
 				if key_event.shift_pressed:
 					_rotate_orientation_axis("yaw", -1)
 				else:
@@ -2425,12 +2615,9 @@ func _unhandled_input(event: InputEvent) -> void:
 				else:
 					_rotate_orientation_axis("tilt", 1)
 				get_viewport().set_input_as_handled()
-			elif key_event.keycode == KEY_S or key_event.physical_keycode == KEY_S:
-				_on_game_undo_pressed()
-				get_viewport().set_input_as_handled()
 
 func _process(delta: float) -> void:
-	if _auto_rotate and not _dragging and not _is_mouse_over_ui(get_viewport().get_mouse_position()):
+	if _auto_rotate and not _dragging and not _rmb_down and not _restart_confirm_open and not _is_mouse_over_ui(get_viewport().get_mouse_position()):
 		_orbit_yaw += delta * 0.15
 		_update_camera()
 	if _game_ghost != null and _game_ghost.visible:
@@ -2438,7 +2625,7 @@ func _process(delta: float) -> void:
 		_game_ghost.position = _game_ghost.position.lerp(_ghost_target_position, pos_alpha)
 		var rot_alpha := clampf(1.0 - exp(-GHOST_ROTATE_SPEED * delta), 0.0, 1.0)
 		_game_ghost.quaternion = _game_ghost.quaternion.slerp(_ghost_target_quaternion, rot_alpha)
-	if _game_active and _game_timer_started:
+	if _game_active and _game_timer_started and not _restart_confirm_open:
 		_game_elapsed_sec += delta
 		var tenth := int(_game_elapsed_sec * 10.0)
 		if tenth != _game_last_timer_tenth:
