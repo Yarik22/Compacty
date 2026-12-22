@@ -452,30 +452,49 @@ func _game_support_area(candidate_box: Dictionary, pallet: Dictionary, placed: A
 	return _game_union_area(rects)
 
 
-func _evaluate_game_candidate(candidate: Dictionary) -> Dictionary:
-	var item_id := str(candidate.get("itemId", ""))
-	var pallet_id := str(candidate.get("palletId", ""))
-	var orientation := str(candidate.get("orientation", ""))
-	var item := _game_item_by_id(item_id)
-	if item.is_empty():
-		return {"valid": false, "reason": "UnknownItem"}
-	var pallet: Dictionary = {}
+func _game_pallet_by_id(pallet_id: String) -> Dictionary:
 	for raw_p in _game_pallets:
 		if typeof(raw_p) != TYPE_DICTIONARY:
 			continue
 		var p: Dictionary = raw_p
 		if str(p.get("id", "")) == pallet_id:
-			pallet = p
-			break
-	if pallet.is_empty():
-		return {"valid": false, "reason": "UnknownPallet"}
-	var allowed = item.get("allowedOrientations", null)
-	if typeof(allowed) != TYPE_ARRAY or not allowed.has(orientation):
-		return {"valid": false, "reason": "OrientationNotAllowed"}
-	if _has_game_tag(item, "fragile") and orientation != "WDH" and orientation != "DWH":
-		return {"valid": false, "reason": "OrientationNotUpright"}
+			return p
+	return {}
 
-	var candidate_box := _game_box_for_placement(candidate, item)
+func _game_placed_entries(pallet_id: String, exclude_item_id: String) -> Array:
+	var placed: Array = []
+	for raw_pl in _game_placements:
+		if typeof(raw_pl) != TYPE_DICTIONARY:
+			continue
+		var pl: Dictionary = raw_pl
+		if str(pl.get("palletId", "")) != pallet_id:
+			continue
+		if str(pl.get("itemId", "")) == exclude_item_id:
+			continue
+		var other_item := _game_item_by_id(str(pl.get("itemId", "")))
+		if other_item.is_empty():
+			continue
+		placed.append({
+			"item": other_item,
+			"box": _game_box_for_placement(pl, other_item),
+		})
+	return placed
+
+func _game_box_from_origin(oriented: Vector3i, x: int, y: int, z: int) -> Dictionary:
+	return {
+		"min_x": x,
+		"min_y": y,
+		"min_z": z,
+		"max_x": x + oriented.x,
+		"max_y": y + oriented.y,
+		"max_z": z + oriented.z,
+	}
+
+func _game_evaluate_box_rules(
+	item: Dictionary,
+	pallet: Dictionary,
+	candidate_box: Dictionary,
+	placed: Array) -> Dictionary:
 	var pallet_width := int(pallet.get("width", 0))
 	var pallet_depth := int(pallet.get("depth", 0))
 	var max_height := int(pallet.get("maxHeight", 0))
@@ -491,22 +510,6 @@ func _evaluate_game_candidate(candidate: Dictionary) -> Dictionary:
 	if int(candidate_box["max_z"]) - max_height > int(_game_settings.get("heightToleranceMm", 0)):
 		return {"valid": false, "reason": "HeightExceeded"}
 
-	var placed: Array = []
-	for raw_pl in _game_placements:
-		if typeof(raw_pl) != TYPE_DICTIONARY:
-			continue
-		var pl: Dictionary = raw_pl
-		if str(pl.get("palletId", "")) != pallet_id:
-			continue
-		if str(pl.get("itemId", "")) == item_id:
-			continue
-		var other_item := _game_item_by_id(str(pl.get("itemId", "")))
-		if other_item.is_empty():
-			continue
-		placed.append({
-			"item": other_item,
-			"box": _game_box_for_placement(pl, other_item),
-		})
 	for entry in placed:
 		var other_box: Dictionary = entry["box"]
 		if _game_boxes_overlap(candidate_box, other_box):
@@ -530,6 +533,153 @@ func _evaluate_game_candidate(candidate: Dictionary) -> Dictionary:
 		return {"valid": false, "reason": "SupportBelowThreshold"}
 	return {"valid": true, "reason": ""}
 
+func _evaluate_game_candidate(candidate: Dictionary) -> Dictionary:
+	var item_id := str(candidate.get("itemId", ""))
+	var pallet_id := str(candidate.get("palletId", ""))
+	var orientation := str(candidate.get("orientation", ""))
+	var item := _game_item_by_id(item_id)
+	if item.is_empty():
+		return {"valid": false, "reason": "UnknownItem"}
+	var pallet := _game_pallet_by_id(pallet_id)
+	if pallet.is_empty():
+		return {"valid": false, "reason": "UnknownPallet"}
+	var allowed = item.get("allowedOrientations", null)
+	if typeof(allowed) != TYPE_ARRAY or not allowed.has(orientation):
+		return {"valid": false, "reason": "OrientationNotAllowed"}
+	if _has_game_tag(item, "fragile") and orientation != "WDH" and orientation != "DWH":
+		return {"valid": false, "reason": "OrientationNotUpright"}
+	var candidate_box := _game_box_for_placement(candidate, item)
+	var placed := _game_placed_entries(pallet_id, item_id)
+	return _game_evaluate_box_rules(item, pallet, candidate_box, placed)
+
+
+func _game_edge_origin_options(
+	guides: Array,
+	item_extent: int,
+	min_origin: int,
+	max_origin: int,
+	raw_value: float,
+	base_value: int) -> Array:
+	var seen: Dictionary = {}
+	var pairs: Array = []
+	if base_value >= min_origin and base_value <= max_origin and base_value % 10 == 0:
+		seen[base_value] = true
+		pairs.append({"value": base_value, "delta": absf(float(base_value) - raw_value)})
+	for guide_raw in guides:
+		var guide := int(guide_raw)
+		var guide_origins: Array = [guide, guide - item_extent]
+		for origin_raw in guide_origins:
+			var origin := int(origin_raw)
+			if origin < min_origin or origin > max_origin:
+				continue
+			if origin % 10 != 0:
+				continue
+			if seen.has(origin):
+				continue
+			seen[origin] = true
+			pairs.append({"value": origin, "delta": absf(float(origin) - raw_value)})
+	for i in range(1, pairs.size()):
+		var current = pairs[i]
+		var j := i - 1
+		while j >= 0 and float(pairs[j]["delta"]) > float(current["delta"]):
+			pairs[j + 1] = pairs[j]
+			j -= 1
+		pairs[j + 1] = current
+	var result: Array = []
+	for pair in pairs:
+		result.append(int(pair["value"]))
+	return result
+
+func _game_find_nearest_valid(
+	item: Dictionary,
+	pallet: Dictionary,
+	orientation: String,
+	oriented: Vector3i,
+	base_x: int,
+	base_y: int,
+	z: int,
+	raw_x: float,
+	raw_y: float,
+	guides_x: Array,
+	guides_y: Array,
+	low_x: int,
+	high_x: int,
+	low_y: int,
+	high_y: int) -> Dictionary:
+	var pallet_id := str(pallet.get("id", ""))
+	var item_id := str(item.get("id", ""))
+	var base_check := _evaluate_game_candidate({
+		"itemId": item_id,
+		"palletId": pallet_id,
+		"orientation": orientation,
+		"origin": {"x": base_x, "y": base_y, "z": z},
+	})
+	if base_check.get("valid", false) == true:
+		return {"found": true, "x": base_x, "y": base_y}
+	var reason := str(base_check.get("reason", ""))
+	if reason == "UnknownItem" or reason == "UnknownPallet" or reason == "OrientationNotAllowed" or reason == "OrientationNotUpright" or reason == "BelowPalletBase" or reason == "HeightExceeded":
+		return {"found": false, "x": base_x, "y": base_y}
+	var overhang_tolerance := int(_game_settings.get("overhangToleranceMm", 0))
+	if oriented.x > int(pallet.get("width", 0)) + overhang_tolerance or oriented.y > int(pallet.get("depth", 0)) + overhang_tolerance:
+		return {"found": false, "x": base_x, "y": base_y}
+	if z + oriented.z - int(pallet.get("maxHeight", 0)) > int(_game_settings.get("heightToleranceMm", 0)):
+		return {"found": false, "x": base_x, "y": base_y}
+
+	var placed := _game_placed_entries(pallet_id, item_id)
+	var xs := _game_edge_origin_options(guides_x, oriented.x, low_x, high_x, raw_x, base_x)
+	var ys := _game_edge_origin_options(guides_y, oriented.y, low_y, high_y, raw_y, base_y)
+	var found := false
+	var best_dist := INF
+	var best_x := base_x
+	var best_y := base_y
+	for cx_raw in xs:
+		var cx := int(cx_raw)
+		var dx := float(cx) - raw_x
+		var dx2 := dx * dx
+		if found and dx2 > best_dist:
+			break
+		for cy_raw in ys:
+			var cy := int(cy_raw)
+			var dy := float(cy) - raw_y
+			var dist := dx2 + dy * dy
+			if found and dist >= best_dist:
+				break
+			var box := _game_box_from_origin(oriented, cx, cy, z)
+			if _game_evaluate_box_rules(item, pallet, box, placed).get("valid", false) != true:
+				continue
+			found = true
+			best_dist = dist
+			best_x = cx
+			best_y = cy
+
+	var max_ring := 10
+	if found:
+		max_ring = mini(max_ring, int(floor(sqrt(best_dist) / 10.0)))
+	for step in range(1, max_ring + 1):
+		for dix in range(-step, step + 1):
+			for diy in range(-step, step + 1):
+				if maxi(absi(dix), absi(diy)) != step:
+					continue
+				var cx := base_x + dix * 10
+				var cy := base_y + diy * 10
+				if cx < low_x or cx > high_x or cy < low_y or cy > high_y:
+					continue
+				var dx := float(cx) - raw_x
+				var dy := float(cy) - raw_y
+				var dist := dx * dx + dy * dy
+				if found and dist >= best_dist:
+					continue
+				var box := _game_box_from_origin(oriented, cx, cy, z)
+				if _game_evaluate_box_rules(item, pallet, box, placed).get("valid", false) != true:
+					continue
+				found = true
+				best_dist = dist
+				best_x = cx
+				best_y = cy
+
+	if found:
+		return {"found": true, "x": best_x, "y": best_y}
+	return {"found": false, "x": base_x, "y": base_y}
 
 func _push_game_history() -> void:
 	_game_history.append({
@@ -1556,6 +1706,29 @@ func _find_snap_surface(mouse_pos: Vector2) -> Dictionary:
 			else:
 				chosen_x = grid_x
 				chosen_y = grid_y
+
+		var item_for_search: Dictionary = _game_items[_game_current_index]
+		var pallet_for_search := _game_pallet_by_id(pallet_id)
+		if not pallet_for_search.is_empty():
+			var nearest := _game_find_nearest_valid(
+				item_for_search,
+				pallet_for_search,
+				_current_orientation_name(),
+				oriented,
+				chosen_x,
+				chosen_y,
+				snapped_z,
+				engine_x,
+				engine_y,
+				guides_x.keys(),
+				guides_y.keys(),
+				low_x,
+				high_x,
+				low_y,
+				high_y)
+			if nearest.get("found", false) == true:
+				chosen_x = int(nearest.get("x", chosen_x))
+				chosen_y = int(nearest.get("y", chosen_y))
 	return {
 		"pallet_id": pallet_id,
 		"x": chosen_x,
