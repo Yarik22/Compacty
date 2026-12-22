@@ -20,6 +20,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\Compacty.Palletization\Compacty.Palletization.csproj" />
+    <ProjectReference Include="..\..\src\Compacty.Palletization.Host\Compacty.Palletization.Host.csproj" />
   </ItemGroup>
 
 </Project>

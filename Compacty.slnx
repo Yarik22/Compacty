@@ -1,6 +1,7 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/Compacty.Palletization/Compacty.Palletization.csproj" />
+    <Project Path="src/Compacty.Palletization.Host/Compacty.Palletization.Host.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Compacty.Palletization.Tests/Compacty.Palletization.Tests.csproj" />
