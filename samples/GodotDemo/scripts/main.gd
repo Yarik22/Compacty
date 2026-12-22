@@ -38,9 +38,19 @@ var _root_3d: Node3D
 var _status_label: RichTextLabel
 var _preset_select: OptionButton
 var _optimizer_select: OptionButton
+var _chunk_select: OptionButton
+var _prev_step_button: Button
+var _next_step_button: Button
+var _step_label: Label
 var _solve_button: Button
 var _cancel_button: Button
 var _active_preset_label := ""
+var _picking_chunks: Array = []
+var _current_chunk_index := 0
+var _current_step_index := 0
+var _item_nodes: Dictionary = {}
+var _picking_controls_enabled := false
+var _suppress_chunk_signal := false
 
 var _last_result: Dictionary = {}
 var _last_error: String = ""
@@ -147,6 +157,34 @@ func _build_ui() -> void:
 	_optimizer_select.item_selected.connect(_on_optimizer_selected)
 	selector_row.add_child(_optimizer_select)
 
+	var picking_row := HBoxContainer.new()
+	vbox.add_child(picking_row)
+
+	var picking_label := Label.new()
+	picking_label.text = "Комплектация:"
+	picking_row.add_child(picking_label)
+
+	_chunk_select = OptionButton.new()
+	_chunk_select.item_selected.connect(_on_chunk_selected)
+	picking_row.add_child(_chunk_select)
+
+	_prev_step_button = Button.new()
+	_prev_step_button.text = "◀"
+	_prev_step_button.tooltip_text = "Предыдущий шаг"
+	_prev_step_button.pressed.connect(_on_prev_step_pressed)
+	picking_row.add_child(_prev_step_button)
+
+	_next_step_button = Button.new()
+	_next_step_button.text = "▶"
+	_next_step_button.tooltip_text = "Следующий шаг"
+	_next_step_button.pressed.connect(_on_next_step_pressed)
+	picking_row.add_child(_next_step_button)
+
+	_step_label = Label.new()
+	_step_label.text = "—"
+	picking_row.add_child(_step_label)
+	_set_picking_controls_enabled(false)
+
 	var buttons := HBoxContainer.new()
 	vbox.add_child(buttons)
 
@@ -168,6 +206,7 @@ func _run_solve() -> void:
 	_solve_button.disabled = true
 	_preset_select.disabled = true
 	_optimizer_select.disabled = true
+	_set_picking_controls_enabled(false)
 	_active_preset_label = _selected_preset_label()
 
 	var preset_path := _selected_preset_path()
@@ -231,6 +270,7 @@ func _on_solve_failed(message: String) -> void:
 	_solve_button.disabled = false
 	_preset_select.disabled = false
 	_optimizer_select.disabled = false
+	_set_picking_controls_enabled(false)
 	_last_error = message
 	_status_label.text = "[b]Ошибка[/b]\n" + _escape_bb(message)
 	_maybe_autotest(false)
@@ -256,12 +296,180 @@ func _maybe_autotest(success_hint: bool) -> void:
 func _clear_layout() -> void:
 	for child in _root_3d.get_children():
 		child.queue_free()
+	_item_nodes.clear()
+	_picking_chunks = []
+	_current_chunk_index = 0
+	_current_step_index = 0
+
+func _set_picking_controls_enabled(enabled: bool) -> void:
+	_picking_controls_enabled = enabled
+	var has_chunks := enabled and not _picking_chunks.is_empty()
+	_chunk_select.disabled = not has_chunks
+	if not has_chunks:
+		_prev_step_button.disabled = true
+		_next_step_button.disabled = true
+
+func _setup_picking_controls(response: Dictionary) -> void:
+	_chunk_select.clear()
+	_picking_chunks = []
+	_current_chunk_index = 0
+	_current_step_index = 0
+
+	var plan = response.get("pickingPlan", null)
+	if typeof(plan) == TYPE_DICTIONARY:
+		var chunks = plan.get("chunks", [])
+		if typeof(chunks) == TYPE_ARRAY:
+			_picking_chunks = chunks
+
+	if _picking_chunks.is_empty():
+		_set_picking_controls_enabled(false)
+		_step_label.text = "—"
+		_update_highlighting("", {})
+		return
+
+	for i in _picking_chunks.size():
+		var chunk = _picking_chunks[i]
+		if typeof(chunk) != TYPE_DICTIONARY:
+			continue
+		var number := str(chunk.get("number", i + 1))
+		var steps = chunk.get("steps", [])
+		var count := 0
+		if typeof(steps) == TYPE_ARRAY:
+			count = steps.size()
+		_chunk_select.add_item("Чанк %s (%s)" % [number, str(count)])
+
+	_select_chunk_control(0)
+	_set_picking_controls_enabled(true)
+	_refresh_picking_view()
+
+func _select_chunk_control(index: int) -> void:
+	_suppress_chunk_signal = true
+	_chunk_select.selected = index
+	_suppress_chunk_signal = false
+
+func _on_chunk_selected(index: int) -> void:
+	if _suppress_chunk_signal:
+		return
+	if index < 0 or index >= _picking_chunks.size():
+		return
+	_current_chunk_index = index
+	_current_step_index = 0
+	_refresh_picking_view()
+
+func _on_prev_step_pressed() -> void:
+	if not _picking_controls_enabled or _picking_chunks.is_empty():
+		return
+	if _current_step_index > 0:
+		_current_step_index -= 1
+	elif _current_chunk_index > 0:
+		_current_chunk_index -= 1
+		var steps = _picking_chunks[_current_chunk_index].get("steps", [])
+		if typeof(steps) == TYPE_ARRAY:
+			_current_step_index = max(0, steps.size() - 1)
+		else:
+			_current_step_index = 0
+		_select_chunk_control(_current_chunk_index)
+	else:
+		return
+	_refresh_picking_view()
+
+func _on_next_step_pressed() -> void:
+	if not _picking_controls_enabled or _picking_chunks.is_empty():
+		return
+	var steps = _picking_chunks[_current_chunk_index].get("steps", [])
+	var step_count := 0
+	if typeof(steps) == TYPE_ARRAY:
+		step_count = steps.size()
+	if _current_step_index + 1 < step_count:
+		_current_step_index += 1
+	elif _current_chunk_index + 1 < _picking_chunks.size():
+		_current_chunk_index += 1
+		_current_step_index = 0
+		_select_chunk_control(_current_chunk_index)
+	else:
+		return
+	_refresh_picking_view()
+
+func _refresh_picking_view() -> void:
+	if not _picking_controls_enabled or _picking_chunks.is_empty():
+		_update_highlighting("", {})
+		_status_label.text = _build_report(_last_result)
+		return
+
+	if _current_chunk_index < 0 or _current_chunk_index >= _picking_chunks.size():
+		_current_chunk_index = 0
+	var chunk: Dictionary = _picking_chunks[_current_chunk_index]
+	var steps = chunk.get("steps", [])
+	var step_count := 0
+	if typeof(steps) == TYPE_ARRAY:
+		step_count = steps.size()
+	if _current_step_index < 0:
+		_current_step_index = 0
+	elif step_count == 0:
+		_current_step_index = 0
+	elif _current_step_index >= step_count:
+		_current_step_index = step_count - 1
+
+	var selected_id := ""
+	var chunk_ids := {}
+	if step_count > 0:
+		for s in steps:
+			if typeof(s) != TYPE_DICTIONARY:
+				continue
+			var pl = s.get("placement", {})
+			if typeof(pl) == TYPE_DICTIONARY:
+				var id := str(pl.get("itemId", ""))
+				if id != "":
+					chunk_ids[id] = true
+		var step = steps[_current_step_index]
+		if typeof(step) == TYPE_DICTIONARY:
+			var pl = step.get("placement", {})
+			if typeof(pl) == TYPE_DICTIONARY:
+				selected_id = str(pl.get("itemId", ""))
+
+	_update_highlighting(selected_id, chunk_ids)
+
+	_step_label.text = "Чанк %s · шаг %s/%s" % [
+		str(chunk.get("number", _current_chunk_index + 1)),
+		str(_current_step_index + 1),
+		str(step_count),
+	]
+	_prev_step_button.disabled = _current_chunk_index == 0 and _current_step_index == 0
+	var last_index := _picking_chunks.size() - 1
+	var last_steps = _picking_chunks[last_index].get("steps", [])
+	var last_count := 0
+	if typeof(last_steps) == TYPE_ARRAY:
+		last_count = last_steps.size()
+	_next_step_button.disabled = _current_chunk_index == last_index and _current_step_index >= max(0, last_count - 1)
+	_status_label.text = _build_report(_last_result)
+
+func _update_highlighting(selected_id: String, chunk_ids: Dictionary) -> void:
+	for item_id in _item_nodes.keys():
+		var entry: Dictionary = _item_nodes[item_id]
+		var mesh: MeshInstance3D = entry["mesh"]
+		var mat: StandardMaterial3D = mesh.material_override
+		var base: Color = entry["color"]
+		if item_id == selected_id:
+			mat.albedo_color = Color(1.0, 0.82, 0.25)
+			mat.emission_enabled = true
+			mat.emission = Color(1.0, 0.62, 0.08)
+			mat.emission_energy_multiplier = 1.2
+		elif chunk_ids.has(item_id):
+			mat.albedo_color = base
+			mat.emission_enabled = false
+		else:
+			mat.albedo_color = base.lerp(Color(0.18, 0.19, 0.21), 0.72)
+			mat.emission_enabled = false
 
 func _render_response(response: Dictionary) -> void:
+	_last_result = response
 	_clear_layout()
 	if response.get("ok", false) != true:
 		var err = response.get("error", {})
 		var msg := str(err.get("message", "Unknown host error")) if typeof(err) == TYPE_DICTIONARY else "Unknown host error"
+		_chunk_select.clear()
+		_set_picking_controls_enabled(false)
+		_step_label.text = "—"
 		_status_label.text = "[b]Ошибка протокола[/b]\n" + _escape_bb(msg)
 		return
 
@@ -312,6 +520,7 @@ func _render_response(response: Dictionary) -> void:
 
 		cursor_x_mm += pw + PALLET_GAP_MM
 
+	_setup_picking_controls(response)
 	_status_label.text = _build_report(response)
 
 func _add_pallet_base(parent: Node3D, pw: float, pd: float) -> void:
@@ -341,6 +550,7 @@ func _add_pallet_frame(parent: Node3D, pw: float, pd: float, ph: float) -> void:
 	parent.add_child(mesh_instance)
 
 func _add_box(parent: Node3D, placement: Dictionary, pallet_w: float, pallet_d: float, color: Color) -> void:
+	var item_id := str(placement.get("itemId", "item"))
 	var origin: Dictionary = placement.get("origin", {})
 	var size: Dictionary = placement.get("size", {})
 	var ox := float(origin.get("x", 0))
@@ -366,8 +576,9 @@ func _add_box(parent: Node3D, placement: Dictionary, pallet_w: float, pallet_d: 
 	var cy := (oz + sz / 2.0) * MM
 	var cz := (oy + sy / 2.0 - pallet_d / 2.0) * MM
 	mesh_instance.position = Vector3(cx, cy, cz)
-	mesh_instance.name = "Item_" + _sanitize_name(str(placement.get("itemId", "item")))
+	mesh_instance.name = "Item_" + _sanitize_name(item_id)
 	parent.add_child(mesh_instance)
+	_item_nodes[item_id] = {"mesh": mesh_instance, "color": color}
 
 	var edges := MeshInstance3D.new()
 	var wire := BoxMesh.new()
@@ -439,6 +650,28 @@ func _build_report(response: Dictionary) -> String:
 	var plan = response.get("pickingPlan", null)
 	if typeof(plan) == TYPE_DICTIONARY:
 		var chunks: Array = plan.get("chunks", [])
+		if not _picking_chunks.is_empty() and _current_chunk_index >= 0 and _current_chunk_index < _picking_chunks.size():
+			var current_chunk: Dictionary = _picking_chunks[_current_chunk_index]
+			var current_steps = current_chunk.get("steps", [])
+			if typeof(current_steps) == TYPE_ARRAY and _current_step_index >= 0 and _current_step_index < current_steps.size():
+				var current_step = current_steps[_current_step_index]
+				if typeof(current_step) == TYPE_DICTIONARY:
+					var pl = current_step.get("placement", {})
+					if typeof(pl) == TYPE_DICTIONARY:
+						var origin = pl.get("origin", {})
+						lines.append("[b]Текущий шаг:[/b] чанк %s, шаг %s/%s — товар %s" % [
+							str(current_chunk.get("number", _current_chunk_index + 1)),
+							str(_current_step_index + 1),
+							str(current_steps.size()),
+							_escape_bb(str(pl.get("itemId", ""))),
+						])
+						lines.append(" • палета %s, позиция (%s, %s, %s), ориентация %s" % [
+							_escape_bb(str(pl.get("palletId", ""))),
+							str(origin.get("x", 0)),
+							str(origin.get("y", 0)),
+							str(origin.get("z", 0)),
+							_escape_bb(str(pl.get("orientation", ""))),
+						])
 		lines.append("[b]Чанки комплектации:[/b] %s" % str(chunks.size()))
 		for c in chunks:
 			if typeof(c) == TYPE_DICTIONARY:
