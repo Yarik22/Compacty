@@ -89,6 +89,7 @@ var _game_place_button: Button
 var _game_skip_button: Button
 var _game_undo_button: Button
 var _game_ghost: MeshInstance3D
+var _game_ghost_material: StandardMaterial3D
 var _pick_surfaces: Array = []
 var _pallet_render_info: Dictionary = {}
 var _game_history: Array = []
@@ -96,6 +97,13 @@ var _dragged_distance := 0.0
 var _click_candidate := false
 var _game_timer_started := false
 var _pending_action := "auto"
+var _game_settings: Dictionary = {
+	"minSupportRatio": 1.0,
+	"supportTolerance": 0.0,
+	"overhangToleranceMm": 0,
+	"heightToleranceMm": 0,
+}
+var _game_items_by_id: Dictionary = {}
 var _game_active := false
 var _game_waiting := false
 var _game_finished := false
@@ -177,12 +185,12 @@ func _build_scene() -> void:
 
 	_game_ghost = MeshInstance3D.new()
 	_game_ghost.mesh = BoxMesh.new()
-	var ghost_mat := StandardMaterial3D.new()
-	ghost_mat.albedo_color = Color(0.30, 0.90, 0.85, 0.42)
-	ghost_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	ghost_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	ghost_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_game_ghost.material_override = ghost_mat
+	_game_ghost_material = StandardMaterial3D.new()
+	_game_ghost_material.albedo_color = Color(0.30, 0.90, 0.55, 0.42)
+	_game_ghost_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	_game_ghost_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	_game_ghost_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_game_ghost.material_override = _game_ghost_material
 	_game_ghost.visible = false
 	add_child(_game_ghost)
 
@@ -643,14 +651,21 @@ func _parse_game_request(request_text: String) -> bool:
 				allowed.append(str(o).to_upper())
 		else:
 			allowed = ORIENTATION_ORDER.duplicate()
+		var type_tags := {}
+		var tags_raw = typ.get("tags", null)
+		if typeof(tags_raw) == TYPE_ARRAY:
+			for tag in tags_raw:
+				type_tags[str(tag)] = true
 		_game_types[type_id] = {
 			"width": width,
 			"depth": depth,
 			"height": height,
 			"allowedOrientations": allowed,
+			"tags": type_tags,
 		}
 
 	_game_items = []
+	_game_items_by_id = {}
 	_game_total_volume = 0
 	for it in items_raw:
 		if typeof(it) != TYPE_DICTIONARY:
@@ -676,7 +691,15 @@ func _parse_game_request(request_text: String) -> bool:
 				allowed_for_item = type_allowed.duplicate()
 			else:
 				allowed_for_item = ORIENTATION_ORDER.duplicate()
-		_game_items.append({
+		var item_tags: Dictionary = {}
+		var type_tags_raw = type_data.get("tags", {})
+		if typeof(type_tags_raw) == TYPE_DICTIONARY:
+			item_tags = type_tags_raw.duplicate()
+		var extra_tags_raw = item_dict.get("extraTags", null)
+		if typeof(extra_tags_raw) == TYPE_ARRAY:
+			for tag in extra_tags_raw:
+				item_tags[str(tag)] = true
+		var item_data := {
 			"id": item_id,
 			"typeId": type_id,
 			"width": width,
@@ -684,10 +707,52 @@ func _parse_game_request(request_text: String) -> bool:
 			"height": height,
 			"volume": volume,
 			"allowedOrientations": allowed_for_item,
-		})
+			"tags": item_tags,
+		}
+		_game_items.append(item_data)
+		_game_items_by_id[item_id] = item_data
 		_game_total_volume += volume
 
+	_game_settings = {
+		"minSupportRatio": 1.0,
+		"supportTolerance": 0.0,
+		"overhangToleranceMm": 0,
+		"heightToleranceMm": 0,
+	}
+	var settings_raw = root.get("settings", null)
+	if typeof(settings_raw) == TYPE_DICTIONARY:
+		var settings: Dictionary = settings_raw
+		var support_raw = settings.get("support", null)
+		if typeof(support_raw) == TYPE_DICTIONARY:
+			var support: Dictionary = support_raw
+			_game_settings["minSupportRatio"] = _parse_game_ratio(support.get("minSupportRatio", null), 1.0)
+			_game_settings["supportTolerance"] = _parse_game_ratio(support.get("supportTolerance", null), 0.0)
+		var boundaries_raw = settings.get("boundaries", null)
+		if typeof(boundaries_raw) == TYPE_DICTIONARY:
+			var boundaries: Dictionary = boundaries_raw
+			_game_settings["overhangToleranceMm"] = int(boundaries.get("overhangToleranceMm", 0))
+			_game_settings["heightToleranceMm"] = int(boundaries.get("heightToleranceMm", 0))
+
 	return not _game_items.is_empty()
+
+func _parse_game_ratio(value, fallback: float) -> float:
+	if typeof(value) == TYPE_STRING:
+		var text := str(value).strip_edges()
+		var slash := text.find("/")
+		if slash >= 0:
+			var num_text := text.substr(0, slash).strip_edges()
+			var den_text := text.substr(slash + 1).strip_edges()
+			if num_text.is_valid_float() and den_text.is_valid_float():
+				var den := den_text.to_float()
+				if den > 0.0:
+					return num_text.to_float() / den
+			return fallback
+		if text.is_valid_float():
+			return text.to_float()
+		return fallback
+	if typeof(value) == TYPE_FLOAT or typeof(value) == TYPE_INT:
+		return float(value)
+	return fallback
 
 func _apply_orientation(orientation: String, size: Dictionary) -> Vector3i:
 	var w := int(size.get("width", 0))
@@ -1060,6 +1125,201 @@ func _find_snap_surface(mouse_pos: Vector2) -> Dictionary:
 		"z": snapped_z,
 	}
 
+func _game_item_by_id(item_id: String) -> Dictionary:
+	var raw = _game_items_by_id.get(item_id, null)
+	if typeof(raw) == TYPE_DICTIONARY:
+		return raw
+	return {}
+
+func _has_game_tag(item: Dictionary, tag: String) -> bool:
+	var tags = item.get("tags", null)
+	return typeof(tags) == TYPE_DICTIONARY and tags.has(tag)
+
+func _game_box_for_placement(placement: Dictionary, item: Dictionary) -> Dictionary:
+	var orientation := str(placement.get("orientation", "WDH"))
+	var oriented := _apply_orientation(orientation, item)
+	var origin_raw = placement.get("origin", null)
+	var ox := 0
+	var oy := 0
+	var oz := 0
+	if typeof(origin_raw) == TYPE_DICTIONARY:
+		var origin: Dictionary = origin_raw
+		ox = int(round(float(origin.get("x", 0))))
+		oy = int(round(float(origin.get("y", 0))))
+		oz = int(round(float(origin.get("z", 0))))
+	return {
+		"min_x": ox,
+		"min_y": oy,
+		"min_z": oz,
+		"max_x": ox + oriented.x,
+		"max_y": oy + oriented.y,
+		"max_z": oz + oriented.z,
+	}
+
+func _game_boxes_overlap(a: Dictionary, b: Dictionary) -> bool:
+	var overlap_x := mini(int(a["max_x"]), int(b["max_x"])) - maxi(int(a["min_x"]), int(b["min_x"]))
+	var overlap_y := mini(int(a["max_y"]), int(b["max_y"])) - maxi(int(a["min_y"]), int(b["min_y"]))
+	var overlap_z := mini(int(a["max_z"]), int(b["max_z"])) - maxi(int(a["min_z"]), int(b["min_z"]))
+	return overlap_x > 0 and overlap_y > 0 and overlap_z > 0
+
+func _game_has_direct_top_overlap(base_box: Dictionary, support_box: Dictionary) -> bool:
+	if int(support_box["max_z"]) != int(base_box["min_z"]):
+		return false
+	var overlap_x := mini(int(base_box["max_x"]), int(support_box["max_x"])) - maxi(int(base_box["min_x"]), int(support_box["min_x"]))
+	var overlap_y := mini(int(base_box["max_y"]), int(support_box["max_y"])) - maxi(int(base_box["min_y"]), int(support_box["min_y"]))
+	return overlap_x > 0 and overlap_y > 0
+
+func _game_add_support_rect(rects: Array, base_box: Dictionary, min_x: int, max_x: int, min_y: int, max_y: int) -> void:
+	var x1 := maxi(int(base_box["min_x"]), min_x)
+	var x2 := mini(int(base_box["max_x"]), max_x)
+	var y1 := maxi(int(base_box["min_y"]), min_y)
+	var y2 := mini(int(base_box["max_y"]), max_y)
+	if x1 < x2 and y1 < y2:
+		rects.append([x1, x2, y1, y2])
+
+func _game_union_area(rects: Array) -> int:
+	if rects.is_empty():
+		return 0
+	var xs: Array = []
+	for r in rects:
+		xs.append(int(r[0]))
+		xs.append(int(r[1]))
+	xs.sort()
+	var area := 0
+	for i in range(xs.size() - 1):
+		var x1 := int(xs[i])
+		var x2 := int(xs[i + 1])
+		if x2 <= x1:
+			continue
+		var intervals: Array = []
+		for r in rects:
+			if int(r[0]) <= x1 and x2 <= int(r[1]):
+				var y1 := int(r[2])
+				var y2 := int(r[3])
+				var inserted := false
+				var pos := 0
+				while pos < intervals.size():
+					var iv: Vector2i = intervals[pos]
+					if y1 < iv.x or (y1 == iv.x and y2 < iv.y):
+						intervals.insert(pos, Vector2i(y1, y2))
+						inserted = true
+						break
+					pos += 1
+				if not inserted:
+					intervals.append(Vector2i(y1, y2))
+		if intervals.is_empty():
+			continue
+		var covered_y := 0
+		var first_iv: Vector2i = intervals[0]
+		var current_start := first_iv.x
+		var current_end := first_iv.y
+		for k in range(1, intervals.size()):
+			var iv: Vector2i = intervals[k]
+			if iv.x > current_end:
+				covered_y += current_end - current_start
+				current_start = iv.x
+				current_end = iv.y
+			elif iv.y > current_end:
+				current_end = iv.y
+		covered_y += current_end - current_start
+		area += covered_y * (x2 - x1)
+	return area
+
+func _game_support_area(candidate_box: Dictionary, pallet: Dictionary, placed: Array) -> int:
+	var rects: Array = []
+	var base_min_z := int(candidate_box["min_z"])
+	if base_min_z == 0:
+		_game_add_support_rect(rects, candidate_box, 0, int(pallet.get("width", 0)), 0, int(pallet.get("depth", 0)))
+	for entry in placed:
+		var other_box: Dictionary = entry["box"]
+		if int(other_box["max_z"]) == base_min_z:
+			_game_add_support_rect(
+				rects,
+				candidate_box,
+				int(other_box["min_x"]),
+				int(other_box["max_x"]),
+				int(other_box["min_y"]),
+				int(other_box["max_y"]))
+	return _game_union_area(rects)
+
+func _evaluate_game_candidate(candidate: Dictionary) -> Dictionary:
+	var item_id := str(candidate.get("itemId", ""))
+	var pallet_id := str(candidate.get("palletId", ""))
+	var orientation := str(candidate.get("orientation", ""))
+	var item := _game_item_by_id(item_id)
+	if item.is_empty():
+		return {"valid": false, "reason": "UnknownItem"}
+	var pallet: Dictionary = {}
+	for raw_p in _game_pallets:
+		if typeof(raw_p) != TYPE_DICTIONARY:
+			continue
+		var p: Dictionary = raw_p
+		if str(p.get("id", "")) == pallet_id:
+			pallet = p
+			break
+	if pallet.is_empty():
+		return {"valid": false, "reason": "UnknownPallet"}
+	var allowed = item.get("allowedOrientations", null)
+	if typeof(allowed) != TYPE_ARRAY or not allowed.has(orientation):
+		return {"valid": false, "reason": "OrientationNotAllowed"}
+	if _has_game_tag(item, "fragile") and orientation != "WDH" and orientation != "DWH":
+		return {"valid": false, "reason": "OrientationNotUpright"}
+
+	var candidate_box := _game_box_for_placement(candidate, item)
+	var pallet_width := int(pallet.get("width", 0))
+	var pallet_depth := int(pallet.get("depth", 0))
+	var max_height := int(pallet.get("maxHeight", 0))
+	if int(candidate_box["min_z"]) < 0:
+		return {"valid": false, "reason": "BelowPalletBase"}
+	var overhang := 0
+	overhang = maxi(overhang, maxi(0, -int(candidate_box["min_x"])))
+	overhang = maxi(overhang, maxi(0, int(candidate_box["max_x"]) - pallet_width))
+	overhang = maxi(overhang, maxi(0, -int(candidate_box["min_y"])))
+	overhang = maxi(overhang, maxi(0, int(candidate_box["max_y"]) - pallet_depth))
+	if overhang > int(_game_settings.get("overhangToleranceMm", 0)):
+		return {"valid": false, "reason": "HorizontalBoundsExceeded"}
+	if int(candidate_box["max_z"]) - max_height > int(_game_settings.get("heightToleranceMm", 0)):
+		return {"valid": false, "reason": "HeightExceeded"}
+
+	var placed: Array = []
+	for raw_pl in _game_placements:
+		if typeof(raw_pl) != TYPE_DICTIONARY:
+			continue
+		var pl: Dictionary = raw_pl
+		if str(pl.get("palletId", "")) != pallet_id:
+			continue
+		if str(pl.get("itemId", "")) == item_id:
+			continue
+		var other_item := _game_item_by_id(str(pl.get("itemId", "")))
+		if other_item.is_empty():
+			continue
+		placed.append({
+			"item": other_item,
+			"box": _game_box_for_placement(pl, other_item),
+		})
+	for entry in placed:
+		var other_box: Dictionary = entry["box"]
+		if _game_boxes_overlap(candidate_box, other_box):
+			return {"valid": false, "reason": "Overlap"}
+	if _has_game_tag(item, "water"):
+		for entry in placed:
+			var other_item: Dictionary = entry["item"]
+			if _has_game_tag(other_item, "water") and _game_has_direct_top_overlap(candidate_box, entry["box"]):
+				return {"valid": false, "reason": "StackOnSameTag"}
+	for entry in placed:
+		var other_item: Dictionary = entry["item"]
+		if _has_game_tag(other_item, "food") and _game_has_direct_top_overlap(candidate_box, entry["box"]):
+			return {"valid": false, "reason": "StackOnTaggedItem"}
+
+	var base_area := (int(candidate_box["max_x"]) - int(candidate_box["min_x"])) * (int(candidate_box["max_y"]) - int(candidate_box["min_y"]))
+	var supported_area := _game_support_area(candidate_box, pallet, placed)
+	var threshold := maxf(
+		0.0,
+		float(_game_settings.get("minSupportRatio", 1.0)) - float(_game_settings.get("supportTolerance", 0.0)))
+	if base_area > 0 and float(supported_area) < threshold * float(base_area) - 0.0001:
+		return {"valid": false, "reason": "SupportBelowThreshold"}
+	return {"valid": true, "reason": ""}
+
 func _update_game_preview() -> void:
 	if not _game_active or _game_waiting or _game_current_index >= _game_items.size():
 		_hide_game_ghost()
@@ -1085,6 +1345,19 @@ func _update_game_preview() -> void:
 	var x := int(round(_game_x_spin.value))
 	var y := int(round(_game_y_spin.value))
 	var z := int(round(_game_z_spin.value))
+	var item: Dictionary = _game_items[_game_current_index]
+	var orientation_name := str(_game_orientation_select.get_item_metadata(orientation_idx))
+	var validity := _evaluate_game_candidate({
+		"itemId": str(item.get("id", "")),
+		"palletId": pallet_id,
+		"orientation": orientation_name,
+		"origin": {"x": x, "y": y, "z": z},
+	})
+	if _game_ghost_material != null:
+		if validity.get("valid", false) == true:
+			_game_ghost_material.albedo_color = Color(0.25, 0.90, 0.50, 0.45)
+		else:
+			_game_ghost_material.albedo_color = Color(0.95, 0.28, 0.24, 0.45)
 	var ghost_box := _game_ghost.mesh as BoxMesh
 	if ghost_box != null:
 		ghost_box.size = Vector3(
