@@ -53,7 +53,11 @@ var _finish_result_label: Label
 var _finish_details_label: Label
 var _finish_record_label: Label
 var _finish_auto_label: Label
+var _layout_toggle_button: Button
 var _play_again_button: Button
+var _game_manual_layout_response: Dictionary = {}
+var _game_auto_layout_response: Dictionary = {}
+var _showing_auto_layout := false
 
 var _game_ghost: MeshInstance3D
 var _game_ghost_material: StandardMaterial3D
@@ -1204,6 +1208,12 @@ func _build_finish_card(canvas: CanvasLayer) -> void:
 	finish_buttons.alignment = FlowContainer.ALIGNMENT_CENTER
 	finish_buttons.add_theme_constant_override("h_separation", 8)
 	finish_vbox.add_child(finish_buttons)
+	_layout_toggle_button = Button.new()
+	_layout_toggle_button.text = "Показать авторасчёт"
+	_layout_toggle_button.tooltip_text = "Переключить 3D-сцену между ручной и автоматической раскладкой"
+	_layout_toggle_button.visible = false
+	_layout_toggle_button.pressed.connect(_on_layout_toggle_pressed)
+	finish_buttons.add_child(_layout_toggle_button)
 	_play_again_button = Button.new()
 	_play_again_button.text = "▶ Играть снова"
 	_play_again_button.pressed.connect(_on_play_again_pressed)
@@ -1324,9 +1334,46 @@ func _show_finish_card(
 	_set_finish_buttons_enabled(buttons_enabled)
 	_layout_ui()
 
+func _has_auto_layout() -> bool:
+	if _game_auto_layout_response.is_empty():
+		return false
+	if _game_auto_layout_response.get("ok", false) != true:
+		return false
+	return typeof(_game_auto_layout_response.get("finalLayout", null)) == TYPE_DICTIONARY
+
+func _refresh_layout_toggle() -> void:
+	if _layout_toggle_button == null:
+		return
+	var available := _has_auto_layout()
+	_layout_toggle_button.visible = available
+	if not available:
+		_showing_auto_layout = false
+		_layout_toggle_button.text = "Показать авторасчёт"
+	else:
+		_layout_toggle_button.text = "Показать мою раскладку" if _showing_auto_layout else "Показать авторасчёт"
+	_layout_toggle_button.disabled = not available or _game_waiting
+
 func _set_finish_buttons_enabled(enabled: bool) -> void:
 	if _play_again_button != null:
 		_play_again_button.disabled = not enabled
+	_refresh_layout_toggle()
+	if _layout_toggle_button != null and not enabled:
+		_layout_toggle_button.disabled = true
+
+func _on_layout_toggle_pressed() -> void:
+	if _finish_panel == null or not _finish_panel.visible:
+		return
+	if _client.is_running() or _game_waiting:
+		return
+	if _game_manual_layout_response.is_empty() or not _has_auto_layout():
+		return
+	_showing_auto_layout = not _showing_auto_layout
+	if _showing_auto_layout:
+		_render_response(_game_auto_layout_response)
+	else:
+		_render_response(_game_manual_layout_response)
+	_refresh_layout_toggle()
+	_layout_ui()
 
 func _show_message(text: String) -> void:
 	if _finish_panel != null and _finish_panel.visible:
@@ -1356,6 +1403,9 @@ func _start_game_from_text(request_text: String, record_key: String) -> bool:
 	_game_pending_replacement_id = ""
 	_game_message = ""
 	_game_pending_candidate = {}
+	_game_manual_layout_response = {}
+	_game_auto_layout_response = {}
+	_showing_auto_layout = false
 	_game_finish_score = 0
 	_pending_action = ""
 	_click_candidate = false
@@ -1368,6 +1418,7 @@ func _start_game_from_text(request_text: String, record_key: String) -> bool:
 	_hide_game_ghost()
 	_clear_layout()
 	_finish_panel.visible = false
+	_refresh_layout_toggle()
 	_set_hud_visible(true)
 	_populate_game_pallets()
 	_prepare_current_game_item()
@@ -2156,6 +2207,10 @@ func _send_game_evaluation(layout_json: String, action: String) -> void:
 func _handle_finish_failure(message: String) -> void:
 	_game_waiting = false
 	_game_finished = true
+	_game_manual_layout_response = {}
+	_game_auto_layout_response = {}
+	_showing_auto_layout = false
+	_refresh_layout_toggle()
 	_show_finish_card("Ошибка подсчёта", "", message, "", "", "", true)
 	if _autotest:
 		_autotest_fail(message)
@@ -2216,6 +2271,10 @@ func _finish_game() -> void:
 	_game_timer_started = false
 	_game_final_elapsed_ms = int(round(_game_elapsed_sec * 1000.0))
 	_game_message = ""
+	_game_manual_layout_response = {}
+	_game_auto_layout_response = {}
+	_showing_auto_layout = false
+	_refresh_layout_toggle()
 	_click_candidate = false
 	_dragging = false
 	_rmb_down = false
@@ -2233,11 +2292,19 @@ func _handle_game_finish_response(response: Dictionary) -> void:
 	if response.get("ok", false) != true:
 		var err = response.get("error", {})
 		var msg := str(err.get("message", "Unknown host error")) if typeof(err) == TYPE_DICTIONARY else "Unknown host error"
+		_game_manual_layout_response = {}
+		_game_auto_layout_response = {}
+		_showing_auto_layout = false
+		_refresh_layout_toggle()
 		_show_finish_card("Ошибка подсчёта", "", msg, "", "", "", true)
 		if _autotest:
 			_autotest_fail(msg)
 		return
 
+	_game_manual_layout_response = response
+	_game_auto_layout_response = {}
+	_showing_auto_layout = false
+	_refresh_layout_toggle()
 	_render_response(response)
 	var eval_raw = response.get("evaluation", null)
 	var eval: Dictionary = eval_raw if typeof(eval_raw) == TYPE_DICTIONARY else {}
@@ -2270,6 +2337,9 @@ func _handle_game_finish_response(response: Dictionary) -> void:
 func _launch_game_auto_compare() -> void:
 	var host_path := _resolve_host_path()
 	if host_path == "":
+		_game_auto_layout_response = {}
+		_showing_auto_layout = false
+		_refresh_layout_toggle()
 		_finish_auto_label.text = "Авторасчёт: недоступен (хост не найден)"
 		_set_finish_buttons_enabled(true)
 		_layout_ui()
@@ -2279,6 +2349,9 @@ func _launch_game_auto_compare() -> void:
 	var ok: bool = _client.solve(_game_request_text, host_path, 15.0, AUTO_COMPARE_SPEC)
 	if not ok and _pending_action == "game_compare":
 		_pending_action = ""
+		_game_auto_layout_response = {}
+		_showing_auto_layout = false
+		_refresh_layout_toggle()
 		_finish_auto_label.text = "Авторасчёт: ошибка запуска"
 		_set_finish_buttons_enabled(true)
 		_layout_ui()
@@ -2289,9 +2362,15 @@ func _handle_game_compare_response(response: Dictionary) -> void:
 	if response.get("ok", false) != true:
 		var err = response.get("error", {})
 		var msg := str(err.get("message", "Unknown host error")) if typeof(err) == TYPE_DICTIONARY else "Unknown host error"
+		_game_auto_layout_response = {}
+		_showing_auto_layout = false
+		_refresh_layout_toggle()
 		_finish_auto_label.text = "Авторасчёт: ошибка — %s" % msg
 		_layout_ui()
 		return
+	_game_auto_layout_response = response
+	_showing_auto_layout = false
+	_refresh_layout_toggle()
 	var eval_raw = response.get("evaluation", null)
 	var eval: Dictionary = eval_raw if typeof(eval_raw) == TYPE_DICTIONARY else {}
 	var auto_score := _compute_game_score(eval, elapsed_ms)
@@ -2405,6 +2484,9 @@ func _on_solve_failed(message: String) -> void:
 		_handle_finish_failure(message)
 		return
 	if action == "game_compare":
+		_game_auto_layout_response = {}
+		_showing_auto_layout = false
+		_refresh_layout_toggle()
 		_finish_auto_label.text = "Авторасчёт: ошибка — %s" % message
 		_set_finish_buttons_enabled(true)
 		_layout_ui()
@@ -2497,6 +2579,9 @@ func _render_response(response: Dictionary) -> void:
 
 	var type_color_map: Dictionary = {}
 	var next_color := 0
+	for raw_type_id in _game_types.keys():
+		type_color_map[str(raw_type_id)] = TYPE_COLORS[next_color % TYPE_COLORS.size()]
+		next_color += 1
 
 	for p in pallets:
 		if typeof(p) != TYPE_DICTIONARY:
