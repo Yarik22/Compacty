@@ -23,7 +23,7 @@ public sealed class PalletizationEngine
 
     public PalletizationEngine(IPlacementOptimizer? optimizer = null)
     {
-        _optimizer = optimizer ?? new GreedyExtremePointsOptimizer();
+        _optimizer = optimizer ?? new BeamSearchOptimizer();
     }
 
     public PalletizationResult Solve(

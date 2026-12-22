@@ -73,6 +73,25 @@ public sealed class BeamSearchOptimizerTests
     }
 
     [Fact]
+    public void DefaultEngine_UsesBeamSearchWithDefaultWidth()
+    {
+        var problem = MixedProblem();
+        var request = TestHelpers.Request(
+            problem.ItemTypes,
+            problem.Items,
+            problem.Settings,
+            problem.Pallets);
+
+        var defaultResult = new PalletizationEngine().Solve(request);
+        var beamResult = new PalletizationEngine(
+            new BeamSearchOptimizer(BeamSearchOptimizer.DefaultBeamWidth)).Solve(request);
+
+        Assert.Equal(4, BeamSearchOptimizer.DefaultBeamWidth);
+        Assert.Equal(beamResult.Evaluation!.TieBreakKey, defaultResult.Evaluation!.TieBreakKey);
+        Assert.Equal(beamResult.Evaluation.PlacedCount, defaultResult.Evaluation.PlacedCount);
+    }
+
+    [Fact]
     public void Constructor_RejectsNonPositiveBeamWidth()
     {
         Assert.Throws<ArgumentOutOfRangeException>(() => new BeamSearchOptimizer(0));
