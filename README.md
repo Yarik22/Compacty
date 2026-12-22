@@ -2,12 +2,13 @@
 
 Независимое от Godot и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-22, итерация 11). Библиотека `Compacty.Palletization`
-> (`net11.0`, без внешних зависимостей) и 119 тестов готовы и проходят в Debug и Release. Интеграция со
-> стандартным Godot через sidecar-хост `Compacty.Palletization.Host` (JSON-контракт) и демо на чистом
-> GDScript (`samples/GodotDemo`). Бенчмарк-инфраструктура (`benchmarks/`, Baseline-отчёт M-01…M-09, время
-> ≤ 10 с), Beam Search (стратегия по умолчанию, ширина 4) и Layer-Based готовы; `--compare` сохраняет
-> отчёт сравнения стратегий; см. [docs/ROADMAP.md](docs/ROADMAP.md).
+> **Статус:** MVP реализован (обновлено 2026-12-22, итерация 12). Библиотека `Compacty.Palletization`
+> (`net11.0`, без внешних зависимостей) и 133 теста готовы и проходят в Debug и Release. Интеграция со
+> стандартным Godot через sidecar-хост `Compacty.Palletization.Host` (JSON-контракт, выбор стратегии
+> `--optimizer`) и демо на чистом GDScript (`samples/GodotDemo` с переключателем стратегий). Бенчмарк-
+> инфраструктура (`benchmarks/`, Baseline-отчёт M-01…M-09, время ≤ 10 с), Beam Search (стратегия по
+> умолчанию, ширина 4) и Layer-Based готовы; `--compare` сохраняет отчёт сравнения стратегий;
+> см. [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Назначение
 
@@ -96,12 +97,16 @@ Console.WriteLine($"{result.Status}: {result.Evaluation?.PlacedCount}/{items.Len
 
 - **Хост** `src/Compacty.Palletization.Host/` — консольное .NET-приложение `net11.0`, которое принимает
   JSON-запрос и возвращает JSON-ответ, вызывая `PalletizationEngine` как есть. Режимы: файловый
-  (`Host request.json response.json [--pretty]`) и `--stdio`. Протокольные ошибки — `ok=false` с кодом
+  (`Host request.json response.json [--pretty] [--optimizer <spec>]`) и `--stdio`.
+  `--optimizer` принимает `beam[:N]` (по умолчанию `beam:4`), `greedy` или `layer`; выбранная стратегия
+  возвращается в ответе как `optimizer` (`{id, beamWidth}`). Протокольные ошибки — `ok=false` с кодом
   `InvalidJson`/`InvalidRequest`/`InternalError`; ошибки входа движка — `ok=true`, `status="InvalidInput"`,
   `inputErrors`; обычное решение — `ok=true` + `finalLayout`/`evaluation`/`unplaced`/`pickingPlan`/`diagnostics`.
 - **Демо** `samples/GodotDemo/` — проект на чистом GDScript (GL Compatibility): читает
   `data/sample_request.json`, запускает хост как отдельный процесс, рисует палеты/коробки в 3D
-  (1 юнит = 1 м) и показывает отчёт (статус, метрики, чанки, пометки, неразмещённые). Путь к хосту —
+  (1 юнит = 1 м) и показывает отчёт (стратегия, статус, метрики, чанки, пометки, неразмещённые).
+  В панели есть переключатель **«Стратегия»** (`Beam Search (4)`, `Beam Search (8)`, `Greedy + EP`,
+  `Layer-Based`); смена значения сразу пересчитывает раскладку с `--optimizer`. Путь к хосту —
   через `COMPACTY_HOST` или по поиску `artifacts/host/…` и `src/…/bin/{Release,Debug}/net11.0/…`.
 
 Сборка и headless-проверка демо:
@@ -221,13 +226,14 @@ Compacty/
 
 - **Реализовано (MVP-00…MVP-10):** ядро и публичный API, сценарии TS-01…TS-09, контрактные тесты,
   тест производительности на 100 и 300 товарах (порог 10 с; стратегия по умолчанию укладывается с запасом).
-- **Интеграция с Godot (sidecar):** хост `Compacty.Palletization.Host` (JSON-контракт, тесты `Host/`) и
-  демо `samples/GodotDemo` на чистом GDScript для стандартного Godot 4.7.2; headless-проверка
-  (`COMPACTY_AUTOTEST=1`) завершается статусом `Solved` и кодом 0.
+- **Интеграция с Godot (sidecar):** хост `Compacty.Palletization.Host` (JSON-контракт, выбор стратегии
+  `--optimizer`, тесты `Host/`) и демо `samples/GodotDemo` на чистом GDScript для стандартного Godot
+  4.7.2 с переключателем стратегий; headless-проверка (`COMPACTY_AUTOTEST=1`) завершается статусом
+  `Solved` и кодом 0.
 - **Бенчмарки (MVP-11):** `benchmarks/Compacty.Palletization.Benchmarks` — BenchmarkDotNet и
   `--baseline`-отчёт (M-01…M-09) по 7 детерминированным наборам для стратегии по умолчанию; время —
   десятки–сотни мс (запас до 10 с), нарушений жёстких ограничений 0.
-- **Тесты:** 119/119 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
+- **Тесты:** 133/133 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
 - **Phase 4:** генерация кандидатов и состояние ветки выделены; `BeamSearchOptimizer`,
   `LayerBasedOptimizer` и `--compare` с отчётом готовы. Стратегия по умолчанию — Beam Search ширины 4
   (ADR-016): не уступает Greedy по числу товаров и укладывается в бюджет; Greedy и Layer-Based доступны
