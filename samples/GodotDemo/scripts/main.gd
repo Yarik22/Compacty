@@ -48,13 +48,17 @@ var _placed_label: Label
 var _record_label: Label
 var _message_label: Label
 var _finish_title_label: Label
+var _finish_compact_label: Label
 var _finish_score_label: Label
 var _finish_result_label: Label
 var _finish_details_label: Label
 var _finish_record_label: Label
 var _finish_auto_label: Label
 var _layout_toggle_button: Button
+var _finish_collapse_button: Button
 var _play_again_button: Button
+var _finish_collapsed := false
+var _finish_collapsed_auto := false
 var _game_manual_layout_response: Dictionary = {}
 var _game_auto_layout_response: Dictionary = {}
 var _showing_auto_layout := false
@@ -1177,6 +1181,12 @@ func _build_finish_card(canvas: CanvasLayer) -> void:
 	finish_vbox.add_theme_constant_override("separation", 8)
 	finish_margin.add_child(finish_vbox)
 
+	_finish_compact_label = Label.new()
+	_finish_compact_label.add_theme_font_size_override("font_size", 18)
+	_finish_compact_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_finish_compact_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_finish_compact_label.visible = false
+	finish_vbox.add_child(_finish_compact_label)
 	_finish_title_label = Label.new()
 	_finish_title_label.add_theme_font_size_override("font_size", 22)
 	_finish_title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -1214,6 +1224,11 @@ func _build_finish_card(canvas: CanvasLayer) -> void:
 	_layout_toggle_button.visible = false
 	_layout_toggle_button.pressed.connect(_on_layout_toggle_pressed)
 	finish_buttons.add_child(_layout_toggle_button)
+	_finish_collapse_button = Button.new()
+	_finish_collapse_button.text = "Свернуть"
+	_finish_collapse_button.tooltip_text = "Свернуть карточку, чтобы увидеть раскладку"
+	_finish_collapse_button.pressed.connect(_on_finish_collapse_pressed)
+	finish_buttons.add_child(_finish_collapse_button)
 	_play_again_button = Button.new()
 	_play_again_button.text = "▶ Играть снова"
 	_play_again_button.pressed.connect(_on_play_again_pressed)
@@ -1279,20 +1294,23 @@ func _layout_ui() -> void:
 			maxf(margin, viewport_size.x - legend_width - margin),
 			maxf(margin, viewport_size.y - legend_min.y - margin))
 	if _finish_panel != null:
-		var finish_width: float = minf(available_width, 460.0)
+		var finish_width: float = minf(available_width, 540.0)
 		_finish_panel.custom_minimum_size = Vector2(finish_width, 0)
 		var finish_content_width: float = maxf(1.0, finish_width - 48.0)
+		_finish_compact_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
 		_finish_title_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
 		_finish_score_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
 		_finish_result_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
 		_finish_details_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
 		_finish_record_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
 		_finish_auto_label.custom_minimum_size = Vector2(finish_content_width, 0.0)
+		_finish_panel.reset_size()
 		var finish_size: Vector2 = _finish_panel.get_combined_minimum_size()
 		_finish_panel.size = finish_size
+		var finish_y: float = margin if _finish_collapsed else maxf(margin, (viewport_size.y - finish_size.y) / 2.0)
 		_finish_panel.position = Vector2(
 			maxf(margin, (viewport_size.x - finish_size.x) / 2.0),
-			maxf(margin, (viewport_size.y - finish_size.y) / 2.0))
+			finish_y)
 	if _restart_confirm_panel != null:
 		var confirm_width: float = minf(available_width, 420.0)
 		_restart_confirm_panel.custom_minimum_size = Vector2(confirm_width, 0)
@@ -1311,6 +1329,33 @@ func _set_hud_visible(is_visible: bool) -> void:
 	if _legend_panel != null:
 		_legend_panel.visible = is_visible
 
+func _apply_finish_card_mode() -> void:
+	if _finish_panel == null:
+		return
+	var expanded := not _finish_collapsed
+	_finish_title_label.visible = expanded
+	_finish_score_label.visible = expanded and _finish_score_label.text != ""
+	_finish_result_label.visible = expanded and _finish_result_label.text != ""
+	_finish_details_label.visible = expanded and _finish_details_label.text != ""
+	_finish_record_label.visible = expanded and _finish_record_label.text != ""
+	_finish_auto_label.visible = expanded and _finish_auto_label.text != ""
+	_finish_compact_label.visible = _finish_collapsed
+	if _finish_collapse_button != null:
+		_finish_collapse_button.text = "Развернуть" if _finish_collapsed else "Свернуть"
+		_finish_collapse_button.tooltip_text = "Показать подробности финиша" if _finish_collapsed else "Свернуть карточку, чтобы увидеть раскладку"
+
+func _set_finish_collapsed(collapsed: bool) -> void:
+	_finish_collapsed = collapsed
+	_apply_finish_card_mode()
+	if _finish_panel != null and _finish_panel.visible:
+		_layout_ui()
+
+func _on_finish_collapse_pressed() -> void:
+	if _finish_panel == null or not _finish_panel.visible:
+		return
+	_finish_collapsed_auto = false
+	_set_finish_collapsed(not _finish_collapsed)
+
 func _show_finish_card(
 	title_text: String,
 	score_text: String,
@@ -1322,15 +1367,12 @@ func _show_finish_card(
 	_finish_panel.visible = true
 	_finish_title_label.text = title_text
 	_finish_score_label.text = score_text
-	_finish_score_label.visible = score_text != ""
 	_finish_result_label.text = result_text
-	_finish_result_label.visible = result_text != ""
 	_finish_details_label.text = details_text
-	_finish_details_label.visible = details_text != ""
 	_finish_record_label.text = record_text
-	_finish_record_label.visible = record_text != ""
 	_finish_auto_label.text = auto_text
-	_finish_auto_label.visible = auto_text != ""
+	_finish_compact_label.text = title_text if score_text == "" else "%s · %s" % [title_text, score_text]
+	_apply_finish_card_mode()
 	_set_finish_buttons_enabled(buttons_enabled)
 	_layout_ui()
 
@@ -1370,15 +1412,21 @@ func _on_layout_toggle_pressed() -> void:
 	_showing_auto_layout = not _showing_auto_layout
 	if _showing_auto_layout:
 		_render_response(_game_auto_layout_response)
+		if not _finish_collapsed:
+			_finish_collapsed_auto = true
+			_set_finish_collapsed(true)
 	else:
 		_render_response(_game_manual_layout_response)
+		if _finish_collapsed and _finish_collapsed_auto:
+			_finish_collapsed_auto = false
+			_set_finish_collapsed(false)
 	_refresh_layout_toggle()
 	_layout_ui()
 
 func _show_message(text: String) -> void:
 	if _finish_panel != null and _finish_panel.visible:
 		_finish_auto_label.text = text
-		_finish_auto_label.visible = true
+		_apply_finish_card_mode()
 		_layout_ui()
 		return
 	_game_message = text
@@ -1406,6 +1454,8 @@ func _start_game_from_text(request_text: String, record_key: String) -> bool:
 	_game_manual_layout_response = {}
 	_game_auto_layout_response = {}
 	_showing_auto_layout = false
+	_finish_collapsed = false
+	_finish_collapsed_auto = false
 	_game_finish_score = 0
 	_pending_action = ""
 	_click_candidate = false
