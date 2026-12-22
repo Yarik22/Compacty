@@ -1,6 +1,6 @@
 # Architecture
 
-> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-22, итерация 9). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). В итерациях 5–6 добавлены интеграция со стандартным Godot через sidecar-хост (§15, ADR-015) и бенчмарк-инфраструктура MVP-11 (§14, `benchmarks/`); в Phase 4 генерация координат вынесена в `ICandidateGenerator`, состояние палеты — в клонируемый `PalletSearchState`, а поверх общего состояния ветки добавлен `BeamSearchOptimizer`.
+> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-22, итерация 10). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). В итерациях 5–6 добавлены интеграция со стандартным Godot через sidecar-хост (§15, ADR-015) и бенчмарк-инфраструктура MVP-11 (§14, `benchmarks/`); в Phase 4 генерация координат вынесена в `ICandidateGenerator`, состояние палеты — в клонируемый `PalletSearchState`, добавлены `BeamSearchOptimizer`, `LayerBasedOptimizer` и отчёт сравнения `--compare`.
 > Язык и технологическая основа утверждены (C# / .NET, Q-01). Контракты в разделах 5, 7–11 соответствуют коду `src/Compacty.Palletization`; расширения, помеченные «план», в MVP не реализованы.
 
 ## 1. Принципы
@@ -359,20 +359,20 @@ public interface IPlacementOptimizer
 }
 ```
 
-- Встроенные стратегии — `GreedyExtremePointsOptimizer` (`Id = "greedy-extreme-points"`, по умолчанию в движке) и `BeamSearchOptimizer` (`Id = "beam-search"`, ширина луча `beamWidth`, по умолчанию 4). `PalletizationEngine(IPlacementOptimizer? optimizer = null)` позволяет подставить любую реализацию. Оба оптимизатора принимают `ICandidateGenerator` (по умолчанию — `ExtremePointCandidateGenerator`). Правила в `Domain` не входят и передаются оптимизатору отдельным аргументом `rules`.
+- Встроенные стратегии — `GreedyExtremePointsOptimizer` (`Id = "greedy-extreme-points"`, по умолчанию в движке), `BeamSearchOptimizer` (`Id = "beam-search"`, ширина луча `beamWidth`, по умолчанию 4) и `LayerBasedOptimizer` (`Id = "layer-based"`). `PalletizationEngine(IPlacementOptimizer? optimizer = null)` позволяет подставить любую реализацию. Все три оптимизатора принимают `ICandidateGenerator` (по умолчанию — `ExtremePointCandidateGenerator`). Правила в `Domain` не входят и передаются оптимизатору отдельным аргументом `rules`.
 - Оптимизатор возвращает решения, которые **не считаются валидными по определению**; валидация — отдельный шаг. Оптимизатор сам не читает `RuleSet.NoteRules` и `FinalLayoutRules`.
 - Отдельных `OptimizationSettings`/`TimeLimit`/seed в MVP нет: стратегия детерминирована, ориентир по времени — 100–300 товаров за ≤ 10 с (Q-11), отмена — только через `CancellationToken` (проверяется на каждом товаре и палете; `OperationCanceledException` превращается движком в статус `Cancelled`).
 - Результат (`PlacementSolution`): размещения (`Placement` с палетой, ориентацией и началом) + `Unplaced` (`UnplacedItem` с кодом, сообщением и `RejectionCounts`) + `OptimizationDiagnostics(CandidatesEvaluated, CandidatesAccepted, ItemsProcessed)`.
 
 ### 8.2. Состояние раскладки
 
-Инкрементальное состояние отдельной палеты вынесено в `PalletSearchState`; `Clone()` создаёт независимые копии изменяемых коллекций. Оба оптимизатора используют этот тип. Состояние целой поисковой ветки — размещения, unplaced-элементы, диагностика и состояния всех палет — инкапсулировано в `SearchBranch` (`Clone(sequence)` копирует ветку для Beam Search). Генерация позиций выделена в `ICandidateGenerator` / `ExtremePointCandidateGenerator`:
+Инкрементальное состояние отдельной палеты вынесено в `PalletSearchState`; `Clone()` создаёт независимые копии изменяемых коллекций. Все три оптимизатора используют этот тип и общий `PlacementEvaluator`. Состояние целой поисковой ветки — размещения, unplaced-элементы, диагностика и состояния всех палет — инкапсулировано в `SearchBranch` (`Clone(sequence)` копирует ветку для Beam Search). Генерация позиций выделена в `ICandidateGenerator` / `ExtremePointCandidateGenerator`:
 
 - размещённые боксы палеты (`Boxes`, `PlacedBox`), занятый объём (`OccupiedVolume`);
 - точки EP (`ExtremePoints` + `HashSet` для дубликатов), `ZLevels` (0 и все `top`), `BoxesByTop` (индекс боксов по высоте верха для проверки опоры); `ExtremePointCandidateGenerator` добавляет к EP стеновые якоря в детерминированном порядке, исключая уже имеющиеся точки;
 - фильтрация кандидата общим `PlacementEvaluator`: пересечения — линейный перебор боксов палеты; границы/высота — `BoxGeometry`; опора — `SupportGeometry` + `EffectiveThreshold`; правила — `customRules` через `Evaluate`;
 - фиксация без отката: `PalletSearchState.Add` обновляет боксы, объём, `BoxesByTop`, `ZLevels` и EP;
-- локальная эвристика — `SearchHeuristics.IsBetterGreedy` (см. 8.3).
+- локальные эвристики — `SearchHeuristics.IsBetterGreedy` для Greedy/Beam и отдельный `IsBetterCandidate` для Layer-Based (см. 8.3).
 
 Для многопалетного режима кандидат = палета × позиция на ней × ориентация; состояния палет независимы, а дисбаланс после установки считается по всем палетам.
 
@@ -402,6 +402,7 @@ public interface IPlacementOptimizer
 - Товар, не поместившийся ни на одну палету, не является ошибкой входа — он попадает в `Unplaced` с кодом, сообщением и счётчиками отказов (Q-02).
 - Многопалетность встроена в перебор: кандидат = палета × позиция × ориентация; товары на разных палетах не взаимодействуют, но выбор палеты влияет на дисбаланс (Q-13).
 - Beam Search (`BeamSearchOptimizer`) применяет те же шаги 4a–4e к каждой ветке луча, оставляя до `beamWidth` лучших допустимых кандидатов по локальной эвристике на ветку и до `beamWidth` веток по оценке: больше размещено → меньше дисбаланс → меньше худший Free Space → меньше максимальная высота → порядок появления ветки. Жадное продолжение всегда резервируется в луче (элита), поэтому число размещённых товаров не меньше, чем у Greedy; при `beamWidth = 1` результат и диагностика совпадают с Greedy. Диагностика относится к итоговой выбранной ветке.
+- Layer-Based (`LayerBasedOptimizer`) держит у каждой палеты один открытый горизонтальный слой: первый товар открывает слой на высоте текущего верха палеты и задаёт высоту слоя, последующие товары принимаются только на той же базовой высоте и с высотой не больше высоты слоя. Кандидаты внутри слоя берутся из того же `ICandidateGenerator` с фильтром `z == baseZ` и проверяются `PlacementEvaluator`; локальная эвристика: ниже база слоя → существующий слой вместо нового → больше доля опоры → ориентация с большим числом копий на полу → меньше дисбаланс → палета/y/x/ориентация. Если ни один открытый слой не принимает товар, открывается новый слой над верхом палеты; старый слой закрывается.
 
 ## 9. Analysis и Scoring
 
@@ -562,7 +563,7 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
 | Новые свойства товара | `ItemType.Tags/Properties`, `Item.ExtraTags` + правило, интерпретирующее их |
 | Новые ограничения палеты | `PalletSpec.Extensions` + правило (пока без встроенной интерпретации) |
 | Новая метрика / анализатор | план: выделение `ILayoutAnalyzer`; сейчас метрики в `LayoutAnalyzer` |
-| Новый способ порождения позиций | Реализовать `ICandidateGenerator`; встроенная реализация — `ExtremePointCandidateGenerator` (EP + стеновые якоря); подключается через `GreedyExtremePointsOptimizer` или `BeamSearchOptimizer` |
+| Новый способ порождения позиций | Реализовать `ICandidateGenerator`; встроенная реализация — `ExtremePointCandidateGenerator` (EP + стеновые якоря); подключается через Greedy, Beam или Layer-Based оптимизатор |
 | Новый порядок комплектации | план: `IPickingPlanner`; сейчас один `PickingPlanner` |
 | Другая политика сравнения | план: интерфейс политики; сейчас `EvaluationPolicy` + `SolutionComparer.Instance` |
 
@@ -586,9 +587,9 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
 | Host contract | `HostContractTests` — JSON-контракт sidecar: `Solved` 8/8 и один чанк, pad-пометки в раскладке и плане, неразмещённые со счётчиками отказов, `InvalidJson`, `EmptyPallets`, `MissingSettings`, форматы `Ratio` (`"1/10"`, `"0.1"`, `"1/4"`) и `SolvedBelowTolerance` с `GateViolation`, пустая палета в многопалетном режиме (`usedPalletCount=1`), пустое `allowedOrientations` → ошибка протокола |
 | Determinism | `Solve_IsDeterministic_AcrossRunsAndEngineInstances` сравнивает статус, раскладку, диагностику, метрики, нарушения ворот и шаги плана |
 | Performance | `PerformanceTests`: смешанный набор 100 и 300 товаров на 3 палетах 1200×800×1800, 8 типов, порог 10 с; в Debug — порядка 0,14 с и 0,36 с |
-| Property / Benchmark | BenchmarkDotNet 0.16.0-preview.2 (поддержка `net11.0`) в `benchmarks/`: `EngineBenchmarks` (время по 7 наборам); `--baseline` пишет отчёт M-01…M-09 (Markdown+JSON) и проверяет цель ≤ 10 с, `--compare [beamWidth]` сравнивает Greedy и Beam Search на тех же наборах. Property-тестов (Fuzz/Property-библиотека) нет — план |
+| Property / Benchmark | BenchmarkDotNet 0.16.0-preview.2 (поддержка `net11.0`) в `benchmarks/`: `EngineBenchmarks` (время по 7 наборам); `--baseline` пишет отчёт M-01…M-09 (Markdown+JSON) и проверяет цель ≤ 10 с, `--compare [beamWidth]` сравнивает Greedy, Beam Search и Layer-Based на тех же наборах и пишет `compare.md`/`compare.json` (Markdown+JSON). Property-тестов (Fuzz/Property-библиотека) нет — план |
 
-Всего 113 тестов (xUnit 2.9.3, анализаторы xUnit включены как ошибки сборки); проходят в Debug и Release. Тесты `CandidateGeneratorTests` фиксируют порядок и уникальность кандидатов, якоря при допуске нависания, контракт переиспользуемого выходного списка и подключение пользовательского генератора к Greedy-оптимизатору. `PalletSearchStateTests` проверяет независимое клонирование индексов и метрик состояния палеты. `BeamSearchOptimizerTests` фиксируют совпадение с Greedy при ширине 1, детерминизм и валидность раскладок, отсутствие регрессии по числу размещённых товаров, инъекцию генератора, отмену и проверку ширины луча.
+Всего 118 тестов (xUnit 2.9.3, анализаторы xUnit включены как ошибки сборки); проходят в Debug и Release. Тесты `CandidateGeneratorTests` фиксируют порядок и уникальность кандидатов, якоря при допуске нависания, контракт переиспользуемого выходного списка и подключение пользовательского генератора к Greedy-оптимизатору. `PalletSearchStateTests` проверяет независимое клонирование индексов и метрик состояния палеты. `BeamSearchOptimizerTests` фиксируют совпадение с Greedy при ширине 1, детерминизм и валидность раскладок, отсутствие регрессии по числу размещённых товаров, инъекцию генератора, отмену и проверку ширины луча. `LayerBasedOptimizerTests` проверяют укладку однородных товаров слоями, открытие нового слоя более высоким товаром, детерминизм и валидность, причины неразмещения и отмену.
 В их числе `Host/HostContractTests` — контракт JSON sidecar (решение, пометки, неразмещённые, ошибки
 протокола, `InvalidInput`, форматы `Ratio`, несколько палет, пустое множество ориентаций, round-trip
 `SerializeRequest` → `BuildRequest`). Тестовые данные — код (фабрики в `TestHelpers`); наборы данных
@@ -634,7 +635,8 @@ src/Compacty.Palletization/              # class library net11.0, без NuGet-�
                  OrientationRule, SupportRule, PadNoteRule
   Optimization/  IPlacementOptimizer, PlacementSolution, UnplacedItem, OptimizationDiagnostics,
                   ICandidateGenerator, ExtremePointCandidateGenerator, GreedyExtremePointsOptimizer,
-                  BeamSearchOptimizer, PalletSearchState, SearchBranch, PlacementEvaluator, SearchHeuristics
+                  BeamSearchOptimizer, LayerBasedOptimizer, PalletSearchState, SearchBranch,
+                  PlacementEvaluator, SearchHeuristics
   Analysis/      LayoutAnalyzer, LayoutMeasurements, PalletMetrics, AggregateMetrics,
                  PerimeterMeasurement, TopSurfaceMeasurement
   Scoring/       EvaluationPolicy, SolutionEvaluation, SolutionComparer, GateViolation, GateNames
@@ -671,7 +673,7 @@ benchmarks/Compacty.Palletization.Benchmarks/  # BenchmarkDotNet + baseline-от
 - Пространственные индексы и параллельный поиск.
 - Моделирование движений погрузчика.
 - Взвешенные суммы критериев и автонастройку весов.
-- Anytime-режим и выбор стратегии по умолчанию до сравнения Beam Search с Layer-Based; сейчас движок по умолчанию использует Greedy.
+- Anytime-режим и автоматический выбор стратегии; сейчас движок по умолчанию использует Greedy, а выбор стратегии по умолчанию — отдельное решение по отчёту `--compare`.
 - Плагины/рефлексию/DI-контейнеры.
 - Персистентность, БД, сетевой API.
 - Оптимизацию под конкретный движок или рендер.
