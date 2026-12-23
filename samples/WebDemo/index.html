@@ -62,6 +62,15 @@
         <div id="message" class="message" role="status" aria-live="polite"></div>
       </header>
 
+      <aside id="upcoming-panel" class="upcoming panel" aria-label="Следующие позиции">
+        <div class="upcoming-head">
+          <span class="label">Следующие</span>
+          <span id="upcoming-summary" class="upcoming-summary"></span>
+        </div>
+        <ol id="upcoming-list" class="upcoming-list"></ol>
+        <div id="upcoming-empty" class="upcoming-empty hidden">Следующих товаров нет</div>
+      </aside>
+
       <nav class="toolbar panel" aria-label="Управление">
         <button id="menu-btn" class="tool-btn text-btn" title="Вернуться к выбору уровня">
           <span class="btn-icon" aria-hidden="true">←</span>

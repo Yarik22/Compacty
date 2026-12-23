@@ -104,6 +104,9 @@ const elements = {
   progressBar: byId<HTMLDivElement>('progress-bar'),
   record: byId<HTMLSpanElement>('record'),
   message: byId<HTMLDivElement>('message'),
+  upcomingSummary: byId<HTMLSpanElement>('upcoming-summary'),
+  upcomingList: byId<HTMLOListElement>('upcoming-list'),
+  upcomingEmpty: byId<HTMLDivElement>('upcoming-empty'),
   menuBtn: byId<HTMLButtonElement>('menu-btn'),
   undo: byId<HTMLButtonElement>('undo-btn'),
   finish: byId<HTMLButtonElement>('finish-btn'),
@@ -406,6 +409,7 @@ function showMenu(): void {
   scene.renderPlacements([]);
   renderLevelMenu();
   elements.menuOverlay.classList.add('visible');
+  updateUpcoming();
   updateFinishUi();
 }
 
@@ -661,6 +665,7 @@ function updateHud(): void {
   elements.record.textContent = currentLevel
     ? formatLevelRecord(progress, currentLevel.id)
     : '—';
+  updateUpcoming();
   elements.undo.disabled = finished || placements.length === 0;
   const complete = allItemsPlaced();
   elements.finish.disabled = finished || !complete;
@@ -668,6 +673,73 @@ function updateHud(): void {
     ? 'Завершить сборку и узнать счёт'
     : 'Доступно после размещения всех товаров';
   elements.restart.disabled = false;
+}
+
+interface UpcomingGroup {
+  typeId: string;
+  count: number;
+}
+
+const UPCOMING_POSITIONS = 5;
+
+function upcomingGroups(): UpcomingGroup[] {
+  if (!request) {
+    return [];
+  }
+  const placed = placedIds();
+  const remaining = request.items.filter((item) => !placed.has(item.id));
+  // The first remaining item is the current product shown in the HUD; preview the ones after it.
+  const groups: UpcomingGroup[] = [];
+  for (let index = 1; index < remaining.length; index++) {
+    const typeId = remaining[index].typeId;
+    const last = groups[groups.length - 1];
+    if (last && last.typeId === typeId) {
+      last.count += 1;
+    } else {
+      groups.push({ typeId, count: 1 });
+    }
+  }
+  return groups.slice(0, UPCOMING_POSITIONS);
+}
+
+function updateUpcoming(): void {
+  if (inMenu || !request) {
+    elements.upcomingList.replaceChildren();
+    elements.upcomingSummary.textContent = '';
+    elements.upcomingEmpty.classList.add('hidden');
+    return;
+  }
+  const groups = upcomingGroups();
+  if (groups.length === 0) {
+    elements.upcomingList.replaceChildren();
+    elements.upcomingSummary.textContent = '';
+    elements.upcomingEmpty.classList.remove('hidden');
+    return;
+  }
+  const totalGoods = groups.reduce((sum, group) => sum + group.count, 0);
+  elements.upcomingEmpty.classList.add('hidden');
+  elements.upcomingSummary.textContent = [
+    `${groups.length} ${pluralRu(groups.length, ['позиция', 'позиции', 'позиций'])}`,
+    `${totalGoods} ${pluralRu(totalGoods, ['товар', 'товара', 'товаров'])}`,
+  ].join(' · ');
+  const rows = groups.map((group) => {
+    const row = document.createElement('li');
+    row.className = 'upcoming-row';
+    const swatch = document.createElement('span');
+    swatch.className = 'upcoming-swatch';
+    swatch.style.backgroundColor = `#${typeColorHex(request!, group.typeId)
+      .toString(16)
+      .padStart(6, '0')}`;
+    const name = document.createElement('span');
+    name.className = 'upcoming-name';
+    name.textContent = formatTypeName(group.typeId);
+    const count = document.createElement('span');
+    count.className = 'upcoming-count';
+    count.textContent = `x${group.count}`;
+    row.append(swatch, name, count);
+    return row;
+  });
+  elements.upcomingList.replaceChildren(...rows);
 }
 
 function rotate(direction: 1 | -1): void {
@@ -1231,15 +1303,14 @@ function updateTimerDisplay(): void {
   elements.timer.textContent = formatSeconds(elapsedMs);
 }
 
-function computeScore(evaluation: HostEvaluation | null | undefined, status: string | null, timeMs: number): number {
+function computeScore(evaluation: HostEvaluation | null | undefined, status: string | null): number {
   if (!evaluation) {
     return 0;
   }
   const placed = evaluation.placedCount;
   const gateBonus = evaluation.withinToleranceGates ? 25 * placed : 0;
   const solvedBonus = status === 'Solved' ? 500 : 0;
-  const timePenalty = Math.max(0, Math.floor((timeMs - 2000) / 100));
-  return Math.max(0, 100 * placed + gateBonus + solvedBonus - timePenalty);
+  return Math.max(0, 100 * placed + gateBonus + solvedBonus);
 }
 
 function finishGame(): void {
@@ -1279,7 +1350,7 @@ function finishGame(): void {
   const status = manualResult?.status ?? null;
   const placed = evaluation?.placedCount ?? placements.length;
   const total = evaluation?.totalItemCount ?? request.items.length;
-  const score = computeScore(evaluation, status, elapsedMs);
+  const score = computeScore(evaluation, status);
   const solved = status === 'Solved' || status === 'SolvedBelowTolerance';
   if (currentLevel) {
     progress = recordLevelResult(
