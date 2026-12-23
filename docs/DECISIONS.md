@@ -1548,6 +1548,65 @@ restricted-100 98/100 против 97/100 (0,08 с против 0,18 с), multip
 
 ---
 
+## ADR-051. Web-first прототип: TypeScript + Three.js + C# WASM
+
+**Статус:** Accepted (Phase 6, итерация 52; прототип `samples/WebDemo` работает в браузере,
+проверен dev/preview-сборками и Node-смоуком).
+
+**Контекст.** Игра должна работать в браузере (web-first) с возможностью дальнейшего десктопа
+(Tauri/Electron); Godot-демо не обязан быть основным клиентом. Переписывать детерминированное ядро
+`Compacty.Palletization` и его JSON-контракт на TypeScript нельзя — это создало бы вторую реализацию
+правил и метрик. Нужен тонкий клиент, который использует существующее C#-ядро и контракт хоста без
+серверной части.
+
+**Решение.**
+- Выбран стек **TypeScript + Vite + Three.js + C# WASM**. `samples/WebDemo/` — статическая SPA:
+  Vite с `base: './'` (ресурсы по относительным путям, пригодно для хостинга в подкаталоге и
+  будущей упаковки в Tauri/Electron), Three.js для 3D-сцены (`OrbitControls`, raycast по палетам и
+  коробкам, призрак хода), TypeScript для состояния игры и UI.
+- C#-мост `samples/WebDemo/wasm/Compacty.Wasm.csproj` использует `Microsoft.NET.Sdk.WebAssembly`
+  (`net11.0`, `OutputType=Exe`, `AllowUnsafeBlocks=true`), ссылается на
+  `src/Compacty.Palletization` и подключает исходники JSON-контракта хоста (`HostContract.cs`,
+  `HostDtos.cs`, `HostManualLayout.cs`, `HostMapping.cs`, `HostOptimizer.cs`, `HostParsing.cs`,
+  `HostProtocolException.cs`, `HostRequestParsing.cs`, `HostSerialization.cs`) связанными
+  `Compile`-файлами. Ссылка на Exe-проект хоста невозможна (`NETSDK1150`), а общий исходник
+  сохраняет единый контракт `SolveToJson`/`EvaluateLayoutToJson`.
+- `CompactyWasm` экспортирует `[JSExport]`-методы `Ping()`, `SolveDefault(requestJson)`,
+  `Solve(requestJson, optimizerSpec, generatorSpec)`, `EvaluateLayout(requestJson, layoutJson)`.
+  Браузер загружает `${BASE_URL}wasm/_framework/dotnet.js` динамическим импортом, вызывает
+  `dotnet.create()`, затем `getAssemblyExports('Compacty.Wasm').CompactyWasm`.
+- Сборка `npm run build:wasm` (`scripts/build-wasm.mjs`) обязательно **чистая**: удаляются
+  `.wasm-publish` и Release-выходы `wasm/bin`, `wasm/obj`, выполняется
+  `dotnet publish -c Release -o .wasm-publish`, затем `_framework` (без `.br`/`.gz`) копируется в
+  `public/wasm/_framework`. Без очистки после экспериментов с trimming в каталоге оставались
+  несовместимые хешированные `System.Private.CoreLib.*.wasm` и старые ассеты, а манифест
+  `dotnet.js` ссылался на обрезанное ядро — загрузка падала с `FATAL UNHANDLED EXCEPTION` в
+  `Interlocked.CompareExchange`.
+- Игровой слой: те же демо-наборы (`sample_request.json` и `seasonal_*.json`), ручная укладка по
+  сетке 10 мм, перебор разрешённых ориентаций (`WDH`/`DWH`/`WHD`/`HWD`/`DHW`/`HDW`, клавиши `Q`/`E`
+  и кнопки), проверка каждого хода через `EvaluateLayout` (зелёный/красный призрак, невалидный ход
+  отклоняется с сообщением нарушения), отмена последнего хода, завершение, счёт
+  `100×placed + 25×placed при воротах + 500 за Solved − штраф за время` и рекорды в `localStorage`
+  (`compacty-web-records-v1`), touch-ввод. После финиша `Solve(requestJson, 'beam:4', 'ems')`
+  запускает авторасчёт; карточка результата показывает сравнение, а «Показать авторасчёт» скрывает
+  карточку и открывает компактную нижнюю панель для переключения своей/автоматической раскладки и
+  возврата к результату.
+- Для прототипа оставлен `PublishTrimmed=false` и `JsonSerializerIsReflectionEnabledByDefault=true`:
+  `HostContract` использует reflection-based `System.Text.Json` (анонимные DTO). Полный trim даёт
+  IL2026/падение сериализации; `InvariantGlobalization=true` уменьшает состав ICU.
+
+**Последствия.** Прототип собран и проверен: `npm run build` (WASM → `tsc --noEmit` → `dist/`)
+проходит; `_framework` — 187 файлов, ~24,3 МБ без сжатия; Node-смоук подтверждает `Ping → pong`,
+`SolveDefault(sample_request) → ok=true, Solved 24/24`, `EvaluateLayout` пустой раскладки →
+`ok=true PartiallyPlaced`; в браузере (dev и preview) проверены загрузка наборов, валидный и
+невалидный ход, повороты, отмена, финиш, авторасчёт, переключение раскладок, рестарт и смена
+набора. Ядро, хост и 168 тестов не менялись. Ограничения и следующие шаги: включить trimming через
+source-generated JSON или лёгкий WASM-мост (цель — несколько МБ), добавить PWA/service worker для
+офлайн-режима, упаковать сборку в Tauri/Electron, при необходимости перенести подсветку отличий и
+`PickingPlan` из Godot-демо.
+
+---
+
 ## Вопросы
 
 ### Q-01. Язык и технологическая основа — РЕШЕНО

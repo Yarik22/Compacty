@@ -2,7 +2,7 @@
 
 Независимое от Godot и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-23, итерация 51). Библиотека `Compacty.Palletization`
+> **Статус:** MVP реализован (обновлено 2026-12-23, итерация 52). Библиотека `Compacty.Palletization`
 > (`net11.0`, без внешних зависимостей) и 168 тестов готовы и проходят в Debug и Release. Интеграция со
 > стандартным Godot через sidecar-хост `Compacty.Palletization.Host` (JSON-контракт, выбор стратегии
 > `--optimizer`, проверка ручной раскладки `--layout`) и игровое демо на чистом GDScript
@@ -27,7 +27,10 @@
 > эвристика, box-top якоря и портфель эвристик — ADR-047), Layer-Based и отдельный EMS-генератор
 > кандидатов (`EmptyMaximalSpaceCandidateGenerator`, ADR-048; best-fit по остаточному объёму
 > пустого пространства, портфель профилей и статус генератора по умолчанию — ADR-049/ADR-050) готовы;
-> `--compare` сохраняет отчёт сравнения стратегий и генераторов EP/EMS; в Phase 5 действуют правила `food` (только
+> `--compare` сохраняет отчёт сравнения стратегий и генераторов EP/EMS; в итерации 52 добавлен
+> web-first прототип `samples/WebDemo` — TypeScript + Vite + Three.js + C# WASM (ADR-051): та же
+> библиотека ядра и JSON-контракт хоста собираются в WebAssembly, статическая SPA готова к
+> размещению на любом хостинге и будущей упаковке в Tauri/Electron; в Phase 5 действуют правила `food` (только
 > наверху), `water` (не на `water`) и `fragile` (только upright) (ADR-017…ADR-019);
 > см. [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -173,6 +176,32 @@ $env:COMPACTY_AUTOTEST = "1"
 Подробности — в [samples/GodotDemo/README.md](samples/GodotDemo/README.md) и
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (§15).
 
+## Web-first прототип (TypeScript + Three.js + C# WASM)
+
+`samples/WebDemo/` — статическая SPA с ручной палетизацией; ядро `Compacty.Palletization` не
+переписывалось и вызывается из браузера через C# WASM (`Microsoft.NET.Sdk.WebAssembly`) и тот же
+JSON-контракт, что у sidecar-хоста (`EvaluateLayout`, `Solve`, авторасчёт Beam-4 + EMS). Код не
+использует серверные API и готов к упаковке в Tauri/Electron для десктопа (ADR-051).
+
+Требования: .NET SDK 11.0 с рабочей нагрузкой WASM (`dotnet workload install wasm-tools` — один раз),
+Node.js 20+ и npm.
+
+```powershell
+cd samples/WebDemo
+npm install
+npm run dev        # чистая публикация WASM → public/wasm, затем Vite: http://127.0.0.1:5173
+npm run dev:fast   # только Vite, если WASM уже собран
+npm run build      # WASM + tsc --noEmit + статика в dist/
+npm run preview
+```
+
+В прототипе: базовый и 4 сезонных набора, 3D-сцена Three.js (палеты, коробки, призрак, орбитальная
+камера), ручная укладка с сеткой 10 мм и поворотами `Q`/`E`, проверка каждого хода через
+`EvaluateLayout`, отмена хода, завершение, счёт и рекорды в `localStorage`, после финиша — авторасчёт
+`Beam-4 + EMS` и переключение вида между своей и автоматической раскладкой. WASM собирается без
+trimming (~24,3 МБ `_framework`), оптимизация размера отложена. Подробности, архитектура и ограничения
+— в [samples/WebDemo/README.md](samples/WebDemo/README.md).
+
 ## Бенчмарки
 
 Проект `benchmarks/Compacty.Palletization.Benchmarks` (BenchmarkDotNet 0.16.0-preview.2 — первая версия
@@ -252,11 +281,16 @@ Compacty/
 ├── Directory.Build.props                # net11.0, nullable, TreatWarningsAsErrors, Deterministic
 ├── docs/                               # ARCHITECTURE, ALGORITHMS, DECISIONS, ROADMAP, PACK_SIZES и др.
 ├── samples/
-│   └── GodotDemo/                       # игровое демо на GDScript (GL Compatibility): только ручная укладка
-│       ├── project.godot, main.tscn
-│       ├── scripts/palletization_client.gd   # запуск хоста, опрос, таймаут, отмена
-│       ├── scripts/main.gd                   # 3D-сцена, HUD, легенда, ручная укладка, карточка финиша
-│       └── data/                             # sample_request.json, seasonal_*.json и примеры JSON для хоста/доков
+│   ├── GodotDemo/                       # игровое демо на GDScript (GL Compatibility): только ручная укладка
+│   │   ├── project.godot, main.tscn
+│   │   ├── scripts/palletization_client.gd   # запуск хоста, опрос, таймаут, отмена
+│   │   ├── scripts/main.gd                   # 3D-сцена, HUD, легенда, ручная укладка, карточка финиша
+│   │   └── data/                             # sample_request.json, seasonal_*.json и примеры JSON для хоста/доков
+│   └── WebDemo/                         # web-first прототип: TypeScript + Vite + Three.js + C# WASM
+│       ├── wasm/Compacty.Wasm.csproj, wasm/CompactyWasm.cs  # JSExport-мост к ядру и контракту хоста
+│       ├── src/                              # main.ts, scene.ts, wasm.ts, types.ts, styles.css
+│       ├── scripts/build-wasm.mjs            # чистая публикация WASM + копирование _framework
+│       └── public/data/                      # sample_request.json, seasonal_*.json
 ├── src/
 │   ├── Compacty.Palletization/          # ядро, без NuGet-зависимостей
 │   │   ├── Domain/                      # id, размеры, Ratio, ориентации, товары, палеты,
@@ -309,6 +343,15 @@ Compacty/
   управление мышью, поворот коробки кнопками `⟲`/`⟳` и `Q`/`E`, лимит пропуска 10%, счёт, рекорды и
   сравнение с авторасчётом после финиша; headless-проверка (`COMPACTY_AUTOTEST=1`) стартует ручную игру
   и проверяет первый ход через хост (`MANUAL_OK`/`OK`, код 0).
+- **Web-first прототип (ADR-051):** `samples/WebDemo/` — TypeScript + Vite + Three.js + C# WASM;
+  ядро и JSON-контракт хоста переиспользуются через `[JSExport]`-мост `CompactyWasm` (`Ping`,
+  `SolveDefault`, `Solve`, `EvaluateLayout`). Реализованы базовый и сезонные наборы, 3D-сцена,
+  ручная укладка с проверкой ходов через `EvaluateLayout`, повороты, отмена, финиш, счёт и рекорды в
+  `localStorage`, авторасчёт `Beam-4 + EMS` и переключение раскладок через компактную нижнюю панель.
+  `npm run build` (чистая публикация WASM → `tsc --noEmit` → `dist/`) проходит; проверено в браузере
+  (dev и preview) и Node-скриптом (`Ping → pong`, `SolveDefault → Solved 24/24`, `EvaluateLayout`
+  пустой раскладки → `ok=true`). Ограничения: `PublishTrimmed=false` (~24,3 МБ `_framework`), без
+  PWA/service worker и без десктоп-обёртки; ядро и 168 тестов не менялись.
 - **Бенчмарки (MVP-11):** `benchmarks/Compacty.Palletization.Benchmarks` — BenchmarkDotNet и
   `--baseline`-отчёт (M-01…M-09) по 7 детерминированным наборам для стратегии по умолчанию; время —
   от 0,07 до ~0,52 с на набор (запас до 10 с), нарушений жёстких ограничений 0.

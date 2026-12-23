@@ -1,0 +1,40 @@
+{
+  "pallets": [
+    { "id": "pallet-a", "width": 1200, "depth": 800, "maxHeight": 1200 },
+    { "id": "pallet-b", "width": 1200, "depth": 800, "maxHeight": 1200 }
+  ],
+  "itemTypes": [
+    { "id": "good-mood-smoothie", "size": { "width": 600, "depth": 400, "height": 175 }, "weightGrams": 12600 },
+    { "id": "good-mood-lody-plombir", "size": { "width": 400, "depth": 300, "height": 180 }, "weightGrams": 1920 },
+    { "id": "good-mood-kulki-ryzowe", "size": { "width": 400, "depth": 300, "height": 140 }, "weightGrams": 2400 },
+    { "id": "good-mood-deser", "size": { "width": 400, "depth": 300, "height": 250 }, "weightGrams": 4800 },
+    { "id": "good-mood-lod-bez-laktozy", "size": { "width": 400, "depth": 300, "height": 180 }, "weightGrams": 1344 },
+    { "id": "wycisk-lemoniada-black-tea", "size": { "width": 400, "depth": 300, "height": 400 }, "weightGrams": 10800 },
+    { "id": "dobra-karma-salatka-tunczyk", "size": { "width": 600, "depth": 400, "height": 180 }, "weightGrams": 4500 },
+    { "id": "wycisk-sok-pomaranczowy-750", "size": { "width": 400, "depth": 300, "height": 250 }, "weightGrams": 9360 }
+  ],
+  "items": [
+    { "id": "smoothie-summer-01", "typeId": "good-mood-smoothie" },
+    { "id": "plombir-summer-01", "typeId": "good-mood-lody-plombir" },
+    { "id": "kulki-summer-01", "typeId": "good-mood-kulki-ryzowe" },
+    { "id": "deser-summer-01", "typeId": "good-mood-deser" },
+    { "id": "bez-laktozy-01", "typeId": "good-mood-lod-bez-laktozy" },
+    { "id": "black-tea-01", "typeId": "wycisk-lemoniada-black-tea" },
+    { "id": "tunczyk-orzo-01", "typeId": "dobra-karma-salatka-tunczyk" },
+    { "id": "orange-750-01", "typeId": "wycisk-sok-pomaranczowy-750" },
+    { "id": "smoothie-summer-02", "typeId": "good-mood-smoothie" },
+    { "id": "plombir-summer-02", "typeId": "good-mood-lody-plombir" },
+    { "id": "kulki-summer-02", "typeId": "good-mood-kulki-ryzowe" },
+    { "id": "deser-summer-02", "typeId": "good-mood-deser" },
+    { "id": "bez-laktozy-02", "typeId": "good-mood-lod-bez-laktozy" },
+    { "id": "black-tea-02", "typeId": "wycisk-lemoniada-black-tea" },
+    { "id": "tunczyk-orzo-02", "typeId": "dobra-karma-salatka-tunczyk" },
+    { "id": "orange-750-02", "typeId": "wycisk-sok-pomaranczowy-750" }
+  ],
+  "settings": {
+    "support": { "minSupportRatio": "1", "supportTolerance": "0" },
+    "boundaries": { "overhangToleranceMm": 0, "heightToleranceMm": 0 },
+    "gates": { "perimeterMax": null, "topDeviationMax": null, "topEpsilonMm": 50 },
+    "chunk": { "maxChunkVolumeMm3": 300000000 }
+  }
+}

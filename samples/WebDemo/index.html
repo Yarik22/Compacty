@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="ru">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="theme-color" content="#10131a" />
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <title>Compacty Web — ручная палетизация</title>
+  </head>
+  <body>
+    <div id="app">
+      <div id="viewport"></div>
+
+      <header class="hud panel">
+        <div class="hud-row hud-top">
+          <div class="brand">
+            <span class="brand-dot"></span>
+            <span>Compacty Web</span>
+          </div>
+          <select id="set-select" aria-label="Набор товаров"></select>
+        </div>
+
+        <div class="hud-current">
+          <div class="label">Текущий товар</div>
+          <div id="current-name" class="current-name">Загрузка…</div>
+          <div id="current-meta" class="current-meta"></div>
+        </div>
+
+        <div class="stats">
+          <div class="stat">
+            <span class="stat-label">Время</span>
+            <span id="timer" class="stat-value">0.0 с</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Размещено</span>
+            <span id="progress" class="stat-value">0 / 0</span>
+          </div>
+          <div class="stat">
+            <span class="stat-label">Рекорд</span>
+            <span id="record" class="stat-value">—</span>
+          </div>
+        </div>
+
+        <div id="message" class="message" role="status" aria-live="polite"></div>
+      </header>
+
+      <nav class="toolbar panel" aria-label="Управление">
+        <button id="rotate-left" class="tool-btn" title="Повернуть (Q)">⟲</button>
+        <button id="rotate-right" class="tool-btn" title="Повернуть (E)">⟳</button>
+        <button id="undo-btn" class="tool-btn text-btn" title="Отменить последний ход">Отменить</button>
+        <button id="finish-btn" class="tool-btn primary text-btn">Завершить</button>
+        <button id="restart-btn" class="tool-btn text-btn">Заново</button>
+      </nav>
+
+      <aside class="hint panel">
+        <div><b>ЛКМ</b> — поставить коробку</div>
+        <div><b>Q / E</b> — повернуть, <b>колесо</b> — масштаб</div>
+        <div><b>Перетаскивание</b> — вращать камеру</div>
+      </aside>
+
+      <nav id="finish-bar" class="finish-bar panel" aria-label="Просмотр результата">
+        <button id="bar-toggle-btn" class="tool-btn text-btn" disabled>Показать авторасчёт</button>
+        <button id="bar-result-btn" class="tool-btn text-btn">Результат</button>
+        <button id="bar-restart-btn" class="tool-btn primary text-btn">Начать заново</button>
+      </nav>
+
+      <div id="loading" class="overlay visible">
+        <div class="overlay-card">
+          <div class="spinner"></div>
+          <div id="loading-text">Загружаем WebAssembly-ядро Compacty…</div>
+        </div>
+      </div>
+
+      <div id="finish-overlay" class="overlay">
+        <div class="finish-card panel">
+          <div class="finish-kicker">Сборка завершена</div>
+          <div id="finish-score" class="finish-score">Очки: 0</div>
+          <div id="finish-status" class="finish-status"></div>
+          <div id="finish-details" class="finish-details"></div>
+          <div class="finish-compare" id="finish-compare">Считаем авторасчёт…</div>
+          <div class="finish-actions">
+            <button id="toggle-layout-btn" class="tool-btn text-btn" disabled>Показать авторасчёт</button>
+            <button id="finish-restart-btn" class="tool-btn primary text-btn">Начать заново</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
