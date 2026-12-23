@@ -2,6 +2,8 @@
   "name": "compacty-web-demo",
   "private": true,
   "version": "0.1.0",
+  "description": "Compacty Web — ручная палетизация",
+  "author": "Compacty",
   "type": "module",
   "main": "desktop/main.cjs",
   "scripts": {
@@ -13,15 +15,17 @@
     "desktop": "electron .",
     "desktop:smoke": "node scripts/smoke-desktop.mjs",
     "desktop:pack": "node scripts/package-desktop.mjs",
+    "desktop:update-smoke": "node scripts/smoke-update.mjs",
     "desktop:build": "npm run build && npm run desktop:pack"
   },
   "dependencies": {
-    "three": "^0.181.0"
+    "electron-updater": "^6.8.11"
   },
   "devDependencies": {
-    "@electron/packager": "^20.3.1",
     "@types/three": "^0.181.0",
     "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "three": "^0.181.2",
     "typescript": "^5.9.3",
     "vite": "^7.2.2"
   }

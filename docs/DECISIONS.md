@@ -1,6 +1,6 @@
 # Architectural Decisions
 
-> **Статус:** живой документ. Обновлён 2026-12-23 (итерация 60): закрыты Q-01…Q-15, MVP реализован и синхронизирован с ADR (уточнения реализации — в ADR-010 и `ALGORITHMS.md` 6.3). Активные ADR — 001–020, 041–043, 047–059 (ядро, sidecar-хост, правила, база продуктов, оптимизаторы, web/PWA и Electron). Отдельный движковый демо-клиент и связанные с ним ADR удалены в итерации 56 (ADR-055); в итерации 57 добавлена подсветка отличий ручной и автоматической раскладок в WebDemo (ADR-056), в итерации 58 — отображение `PickingPlan` и пошаговая авто-анимация комплектации (ADR-057), в итерации 59 — упрощение карточки финиша и панели плана и переход web-сборки на алгоритм по умолчанию `SolveDefault` (ADR-058), в итерации 60 — удаление коробки по `Ctrl+Z`/«Отменить» и панорама камеры ПКМ с обновлённой легендой (ADR-059).
+> **Статус:** живой документ. Обновлён 2026-12-23 (итерация 61): закрыты Q-01…Q-15, MVP реализован и синхронизирован с ADR (уточнения реализации — в ADR-010 и `ALGORITHMS.md` 6.3). Активные ADR — 001–020, 041–043, 047–060 (ядро, sidecar-хост, правила, база продуктов, оптимизаторы, web/PWA и Electron). Отдельный движковый демо-клиент и связанные с ним ADR удалены в итерации 56 (ADR-055); в итерации 57 добавлена подсветка отличий ручной и автоматической раскладок в WebDemo (ADR-056), в итерации 58 — отображение `PickingPlan` и пошаговая авто-анимация комплектации (ADR-057), в итерации 59 — упрощение карточки финиша и панели плана и переход web-сборки на алгоритм по умолчанию `SolveDefault` (ADR-058), в итерации 60 — удаление коробки по `Ctrl+Z`/«Отменить» и панорама камеры ПКМ с обновлённой легендой (ADR-059), в итерации 61 — NSIS-установщик, подпись кода и авто-обновление Electron-клиента (ADR-060).
 > `Accepted` — согласовано; `Accepted (реализовано в MVP)` — согласовано и реализовано в коде/тестах; `Proposed` — предложение архитектора, не вызвавшее возражений, но не подтверждённое явно; `Open` — вопрос к заказчику.
 
 ## Формат
@@ -49,6 +49,7 @@
 | ADR-057 | Отображение `PickingPlan` и пошаговая авто-анимация комплектации в WebDemo | Accepted (Phase 6, итерация 58) |
 | ADR-058 | Упрощение финиша/плана комплектации и только алгоритм по умолчанию в web-сборке (`SolveDefault`) | Accepted (Phase 6, итерация 59) |
 | ADR-059 | Удаление последней коробки по `Ctrl+Z`/«Отменить», панорама камеры ПКМ и обновлённая легенда | Accepted (Phase 6, итерация 60) |
+| ADR-060 | NSIS-установщик, подпись кода и авто-обновление Electron-клиента (`electron-builder` + `electron-updater`) | Accepted (Phase 6, итерация 61) |
 
 ---
 
@@ -1102,6 +1103,70 @@ PWA/Electron и smoke-запусками; ядро и sidecar-хост не ме
 **Последствия.** Удаление коробки выполняется через «Отменить» или `Ctrl+Z`; ПКМ используется для
 панорамы камеры и не конфликтует с удалением; неиспользуемая подсветка удаляемой коробки удалена.
 Ядро и sidecar-хост не менялись, `docs/ALGORITHMS.md` не изменялся.
+
+---
+
+## ADR-060. NSIS-установщик, подпись кода и авто-обновление Electron-клиента
+
+**Статус:** Accepted (Phase 6, итерация 61; `samples/WebDemo`, проверено сборкой, установкой и
+удалением NSIS, подписью временным самоподписанным сертификатом и локальным update-фидом; ядро и
+sidecar-хост не менялись).
+
+**Контекст.** Electron-клиент собирался `@electron/packager` в портативную папку без установщика,
+подписи кода и авто-обновлений. Для раздачи нужны Windows-инсталлятор NSIS, поддержка подписи
+exe/установщика сертификатом (локально/в CI) и механизм доставки обновлений.
+
+**Решение.**
+- **Сборка (`electron-builder` 26.18.0).** `@electron/packager` заменён на `electron-builder`;
+  конфигурация — `electron-builder.config.cjs`: `appId: com.compacty.web`, `productName: Compacty`,
+  `asar: true`, `directories.output: release`, `files` — `dist/` без `sw.js`/`.br`/`.gz`,
+  `desktop/main.cjs`, `package.json`; `win.target = nsis (x64)`. `electron-updater` 6.8.11 добавлен в
+  `dependencies` и попадает в `app.asar/node_modules`; `three` перенесён в `devDependencies`, так как
+  встраивается Vite. `scripts/package-desktop.mjs` запускает electron-builder
+  (`--win nsis --x64 --publish never --config electron-builder.config.cjs`) и переименовывает
+  `release/win-unpacked` в `release/Compacty-win32-x64`.
+- **NSIS-установщик.** `nsis`: `oneClick: false`, `perMachine: false` (пользовательская установка без
+  прав администратора), `allowToChangeInstallationDirectory: true`, ярлыки рабочего стола и меню
+  «Пуск», `shortcutName`/`uninstallDisplayName: Compacty`, `deleteAppDataOnUninstall: false`;
+  `artifactName: Compacty-Setup-${version}.${ext}`. Артефакты: `release/Compacty-win32-x64/Compacty.exe`
+  (ASAR ~6,5 МБ, папка ~364 МБ), `release/Compacty-Setup-0.1.0.exe` (~117 МБ),
+  `Compacty-Setup-0.1.0.exe.blockmap` (~130 КБ), `release/latest.yml` и
+  `resources/app-update.yml`; `release/` в `.gitignore`. Проверены тихая установка `/S /D=<temp>`,
+  smoke установленного `Compacty.exe --smoke-test` (код 0) и тихое удаление
+  `Uninstall Compacty.exe /S` (каталог удалён).
+- **Подпись кода.** `electron-builder` подписывает `Compacty.exe`, uninstaller и установщик через
+  `signtool.exe`, если заданы `CSC_LINK` (путь/base64 PFX) и `CSC_KEY_PASSWORD` (или
+  `WIN_CSC_LINK`/`WIN_CSC_KEY_PASSWORD`). Дополнительно: `COMPACTY_PUBLISHER_NAME`,
+  `COMPACTY_TIMESTAMP_URL` (default `http://timestamp.digicert.com`), `COMPACTY_REQUIRE_SIGNING=1`
+  (ранняя ошибка без сертификата, проверено — код 1). При подписи CN сертификата записывается в
+  `app-update.yml` (`publisherName`) для проверки подписи обновлений. Проверено временным
+  самоподписанным сертификатом `CN=Compacty Test`: подписи и timestamp присутствуют у `Compacty.exe`
+  и установщика, `Get-AuthenticodeSignature` даёт `UnknownError` (недоверенный корень) — для
+  распространения нужен доверенный сертификат; текущий артефакт подписан тестовым сертификатом.
+- **Авто-обновление (`electron-updater`).** `desktop/main.cjs` в упакованном приложении (кроме
+  smoke/`--update-smoke-test`, при `COMPACTY_DISABLE_UPDATES !== '1'`) применяет generic-фид из
+  `app-update.yml` или переопределяет его через `COMPACTY_UPDATE_URL`, включает `autoDownload` и
+  `autoInstallOnAppQuit`, через 4 с вызывает `checkForUpdates()`; ошибки только логируются (офлайн
+  безопасен). На `update-downloaded` показывается диалог «Установить и перезапустить»/«Позже» →
+  `quitAndInstall(false, true)`. Обновление проверяется по SHA-512 из `latest.yml` и подписи (если
+  `publisherName` задан). `publish` — generic с URL из `COMPACTY_UPDATE_URL` (по умолчанию
+  `https://updates.compacty.invalid/`). `desktop:update-smoke` (`scripts/smoke-update.mjs`) поднимает
+  локальный HTTP-фид и проверяет встроенный `--update-smoke-test --smoke-out=...`: текущий
+  `latest.yml` → `updateAvailable: false` (0.1.0), подменённый `version: 0.1.1` →
+  `updateAvailable: true, version: "0.1.1"`.
+- **Проверка.** `npm run build` (WASM 15 файлов / ~3,85 МБ, `sw.js` 23 URL, 4,40 МБ → 1,26 МБ br /
+  1,56 МБ gz), `npx tsc --noEmit` (0 ошибок), `desktop:smoke`, `desktop:pack`, smoke упакованного и
+  установленного exe (код 0), подпись тестовым сертификатом (подписи/timestamp, `publisherName`),
+  `desktop:update-smoke` (оба сценария), `COMPACTY_REQUIRE_SIGNING=1` без сертификата (код 1),
+  `dotnet test Compacty.slnx -c Debug --no-restore` (168/168); `release/Compacty-win32-x64.zip`
+  (~153 МБ) пересобран `tar.exe`.
+
+**Последствия.** Electron-клиент распространяется NSIS-установщиком с выбором каталога и штатным
+деинсталлятором, подписывается при наличии сертификата и автоматически проверяет/скачивает
+обновления с generic-фида; офлайн-работа не зависит от фида. Доверенный сертификат подписи кода и
+хостинг фида остаются внешними ресурсами; для production нужно пересобрать с реальным
+`CSC_LINK`/`CSC_KEY_PASSWORD` и `COMPACTY_UPDATE_URL`. Ядро и sidecar-хост не менялись,
+`docs/ALGORITHMS.md` не изменялся.
 
 ---
 

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, Menu, protocol, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, protocol, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -6,6 +6,7 @@ const APP_SCHEME = 'app';
 const APP_HOST = 'bundle';
 const APP_ORIGIN = `${APP_SCHEME}://${APP_HOST}`;
 const SMOKE = process.argv.includes('--smoke-test');
+const UPDATE_SMOKE = process.argv.includes('--update-smoke-test');
 const smokeOutArg = process.argv.find((arg) => arg.startsWith('--smoke-out='));
 const SMOKE_OUT = smokeOutArg
   ? smokeOutArg.slice('--smoke-out='.length)
@@ -181,7 +182,7 @@ function createWindow() {
 
   win.setMenuBarVisibility(false);
   win.once('ready-to-show', () => {
-    if (!SMOKE) {
+    if (!SMOKE && !UPDATE_SMOKE) {
       win.show();
     }
   });
@@ -216,11 +217,121 @@ function createWindow() {
   return win;
 }
 
+function configureUpdater(autoUpdater) {
+  const overrideUrl = process.env.COMPACTY_UPDATE_URL;
+  if (overrideUrl) {
+    autoUpdater.setFeedURL({ provider: 'generic', url: overrideUrl });
+  }
+}
+
+async function runUpdateSmoke() {
+  let autoUpdater;
+  try {
+    ({ autoUpdater } = require('electron-updater'));
+  } catch (error) {
+    finishSmoke(false, { error: `electron-updater unavailable: ${error && error.message ? error.message : error}` });
+    return;
+  }
+
+  const timeout = setTimeout(() => {
+    finishSmoke(false, { error: 'timeout waiting for update check' });
+  }, 20000);
+
+  const done = (ok, details) => {
+    clearTimeout(timeout);
+    finishSmoke(ok, details);
+  };
+
+  try {
+    configureUpdater(autoUpdater);
+    autoUpdater.autoDownload = false;
+    autoUpdater.autoInstallOnAppQuit = false;
+    autoUpdater.once('update-available', (info) => {
+      done(true, { updateAvailable: true, version: info && info.version ? info.version : null });
+    });
+    autoUpdater.once('update-not-available', (info) => {
+      done(true, { updateAvailable: false, version: info && info.version ? info.version : null });
+    });
+    autoUpdater.once('error', (error) => {
+      done(false, { error: error && error.message ? error.message : String(error) });
+    });
+    await autoUpdater.checkForUpdates();
+  } catch (error) {
+    done(false, { error: error && error.message ? error.message : String(error) });
+  }
+}
+
+function initAutoUpdate(win) {
+  if (SMOKE || UPDATE_SMOKE || !app.isPackaged || process.env.COMPACTY_DISABLE_UPDATES === '1') {
+    return;
+  }
+
+  let autoUpdater;
+  try {
+    ({ autoUpdater } = require('electron-updater'));
+  } catch (error) {
+    console.warn('Auto-update unavailable:', error && error.message ? error.message : error);
+    return;
+  }
+
+  configureUpdater(autoUpdater);
+  autoUpdater.autoDownload = true;
+  autoUpdater.autoInstallOnAppQuit = true;
+
+  autoUpdater.on('error', (error) => {
+    console.warn('Auto-update error:', error && error.message ? error.message : error);
+  });
+  autoUpdater.on('update-available', (info) => {
+    console.log(`Update available: ${info && info.version ? info.version : ''}`);
+  });
+  autoUpdater.on('update-not-available', () => {
+    console.log('No updates available');
+  });
+  autoUpdater.on('update-downloaded', (info) => {
+    const options = {
+      type: 'info',
+      buttons: ['Установить и перезапустить', 'Позже'],
+      defaultId: 0,
+      cancelId: 1,
+      noLink: true,
+      title: 'Обновление Compacty',
+      message: `Доступна версия ${info && info.version ? info.version : ''}`,
+      detail: 'Обновление загружено. Перезапустить приложение и установить его сейчас?',
+    };
+    const dialogPromise =
+      win && !win.isDestroyed()
+        ? dialog.showMessageBox(win, options)
+        : dialog.showMessageBox(options);
+    dialogPromise
+      .then(({ response }) => {
+        if (response === 0) {
+          setImmediate(() => autoUpdater.quitAndInstall(false, true));
+        }
+      })
+      .catch((error) => {
+        console.warn('Failed to show update dialog:', error && error.message ? error.message : error);
+      });
+  });
+
+  setTimeout(() => {
+    autoUpdater.checkForUpdates().catch((error) => {
+      console.warn('Update check failed:', error && error.message ? error.message : error);
+    });
+  }, 4000);
+}
+
 app.whenReady().then(() => {
   app.setAppUserModelId('com.compacty.web');
   Menu.setApplicationMenu(null);
   registerAppProtocol();
-  createWindow();
+
+  if (UPDATE_SMOKE) {
+    void runUpdateSmoke();
+    return;
+  }
+
+  const win = createWindow();
+  initAutoUpdate(win);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {

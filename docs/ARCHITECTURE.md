@@ -1,6 +1,6 @@
 # Architecture
 
-> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-23, итерация 60). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). Бенчмарк-инфраструктура MVP-11 — §14 (`benchmarks/`). В Phase 4 генерация координат вынесена в `ICandidateGenerator`, состояние палеты — в клонируемый `PalletSearchState`, добавлены `BeamSearchOptimizer`, `LayerBasedOptimizer` и отчёт сравнения `--compare`; стратегия по умолчанию — Beam Search ширины 4 (ADR-016), в итерации 48 усиленная контактной эвристикой, box-top якорями и портфелем эвристик (ADR-047); в итерации 49 добавлен отдельный EMS-генератор `EmptyMaximalSpaceCandidateGenerator` (ADR-048), в итерации 50 — best-fit EMS по остаточному объёму пространства и портфель из трёх профилей `ContactFirst` (ADR-049), в итерации 51 EMS выбран генератором кандидатов по умолчанию (ADR-050). В Phase 5 добавлены правила `food` (ADR-017), `water` (ADR-018) и `fragile` (ADR-019). В итерации 52 добавлен web-first прототип `samples/WebDemo` на TypeScript + Vite + Three.js с ядром, собранным в C# WASM, и тем же JSON-контрактом sidecar-хоста (ADR-051); в итерации 53 JSON-контракт переведён на source-generated `System.Text.Json`, включён полный trimming WASM (бандл ~3,85 МБ вместо ~24,3 МБ), добавлены магнит 25 мм с автопоиском позиции/уровня, понятный HUD и поворот одной кнопкой `R`/`Shift+R` по кругу всех ориентаций (ADR-052); в итерации 54 прототип стал PWA с precache/офлайн-режимом и `.br`/`.gz`-предсжатием (4,40 МБ → 1,26 МБ Brotli), оставлена одна база продуктов, упрощён HUD, добавлены ПКМ-удаление коробки, подтверждение сброса и ручной финиш только после 24/24 (ADR-053); в итерации 55 удалён плавающий контейнер-подсказка и добавлена десктоп-упаковка на Electron 45 (`desktop/main.cjs` с протоколом `app://bundle/`, `@electron/packager`, ASAR, smoke-проверка dev и упакованного `Compacty.exe`) (ADR-054); в итерации 56 удалены отдельный движковый демо-клиент и все связанные с ним материалы (ADR-055); в итерации 57 в WebDemo добавлена подсветка отличий ручной и автоматической раскладок (`src/diff.ts`, допуск 20 мм, максимальное паросочетание, розовые несовпавшие коробки, переключатель «Подсветить отличия» и сводка; ADR-056); в итерации 58 добавлены отображение `PickingPlan` и пошаговая авто-анимация комплектации после завершения (панель плана, чанки, пауза/шаги/скорость, клавиатура; ADR-057); в итерации 59 упрощены карточка финиша (только счёт, статус, «Размещено», «Время» и кнопки) и панель плана (без выбора чанка и строки-подсказки, сокращённые сведения шага), а web-сборка использует только алгоритм по умолчанию `SolveDefault` без `HostOptimizer` и выбора стратегий/генераторов (ADR-058); в итерации 60 удаление коробки переведено на `Ctrl+Z`/«Отменить» (ПКМ больше не удаляет коробку, а перетаскиванием передвигает камеру), удалены подсветка удаляемой коробки и неиспользуемые `pickBox`/`setHighlightedItem` (ADR-059).
+> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-23, итерация 61). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). Бенчмарк-инфраструктура MVP-11 — §14 (`benchmarks/`). В Phase 4 генерация координат вынесена в `ICandidateGenerator`, состояние палеты — в клонируемый `PalletSearchState`, добавлены `BeamSearchOptimizer`, `LayerBasedOptimizer` и отчёт сравнения `--compare`; стратегия по умолчанию — Beam Search ширины 4 (ADR-016), в итерации 48 усиленная контактной эвристикой, box-top якорями и портфелем эвристик (ADR-047); в итерации 49 добавлен отдельный EMS-генератор `EmptyMaximalSpaceCandidateGenerator` (ADR-048), в итерации 50 — best-fit EMS по остаточному объёму пространства и портфель из трёх профилей `ContactFirst` (ADR-049), в итерации 51 EMS выбран генератором кандидатов по умолчанию (ADR-050). В Phase 5 добавлены правила `food` (ADR-017), `water` (ADR-018) и `fragile` (ADR-019). В итерации 52 добавлен web-first прототип `samples/WebDemo` на TypeScript + Vite + Three.js с ядром, собранным в C# WASM, и тем же JSON-контрактом sidecar-хоста (ADR-051); в итерации 53 JSON-контракт переведён на source-generated `System.Text.Json`, включён полный trimming WASM (бандл ~3,85 МБ вместо ~24,3 МБ), добавлены магнит 25 мм с автопоиском позиции/уровня, понятный HUD и поворот одной кнопкой `R`/`Shift+R` по кругу всех ориентаций (ADR-052); в итерации 54 прототип стал PWA с precache/офлайн-режимом и `.br`/`.gz`-предсжатием (4,40 МБ → 1,26 МБ Brotli), оставлена одна база продуктов, упрощён HUD, добавлены ПКМ-удаление коробки, подтверждение сброса и ручной финиш только после 24/24 (ADR-053); в итерации 55 удалён плавающий контейнер-подсказка и добавлена десктоп-упаковка на Electron 45 (`desktop/main.cjs` с протоколом `app://bundle/`, `@electron/packager`, ASAR, smoke-проверка dev и упакованного `Compacty.exe`) (ADR-054); в итерации 56 удалены отдельный движковый демо-клиент и все связанные с ним материалы (ADR-055); в итерации 57 в WebDemo добавлена подсветка отличий ручной и автоматической раскладок (`src/diff.ts`, допуск 20 мм, максимальное паросочетание, розовые несовпавшие коробки, переключатель «Подсветить отличия» и сводка; ADR-056); в итерации 58 добавлены отображение `PickingPlan` и пошаговая авто-анимация комплектации после завершения (панель плана, чанки, пауза/шаги/скорость, клавиатура; ADR-057); в итерации 59 упрощены карточка финиша (только счёт, статус, «Размещено», «Время» и кнопки) и панель плана (без выбора чанка и строки-подсказки, сокращённые сведения шага), а web-сборка использует только алгоритм по умолчанию `SolveDefault` без `HostOptimizer` и выбора стратегий/генераторов (ADR-058); в итерации 60 удаление коробки переведено на `Ctrl+Z`/«Отменить» (ПКМ больше не удаляет коробку, а перетаскиванием передвигает камеру), удалены подсветка удаляемой коробки и неиспользуемые `pickBox`/`setHighlightedItem` (ADR-059); в итерации 61 Electron-клиент переведён на `electron-builder` с NSIS-установщиком, поддержкой подписи кода через `CSC_LINK`/`CSC_KEY_PASSWORD` и авто-обновлением через `electron-updater` (generic-фид, `latest.yml`/`app-update.yml`) (ADR-060).
 > Язык и технологическая основа утверждены (C# / .NET, Q-01). Контракты в разделах 5, 7–11 соответствуют коду `src/Compacty.Palletization`; расширения, помеченные «план», в MVP не реализованы.
 
 ## 1. Принципы
@@ -692,20 +692,44 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   `registration.update()` и перезагружает страницу по `controllerchange`, если страницей уже управлял
   старый SW, чтобы новая сборка подхватывалась без ручной чистки кэша; при протоколе не `http(s)`
   (Electron `app://`) регистрация пропускается.
-- **Десктоп-упаковка (Electron, ADR-054).** Tauri не используется из-за отсутствия Rust-тулчейна в
-  окружении; выбран Electron 45 (`desktop/main.cjs`) с `@electron/packager`. Main-процесс регистрирует
-  привилегированную схему `app://bundle/` (`standard`, `secure`, `supportFetchAPI`, `corsEnabled`,
-  `stream`) и отдаёт файлы из `dist/` (в упакованной версии — из `resources/app.asar`) с MIME
-  (`application/wasm` и т.д.), что снимает ограничения `file://` для `fetch`, ES-модулей и WASM.
-  Окно 1280×900 (минимум 960×640), `contextIsolation: true`, `nodeIntegration: false`, `sandbox:
-  true`, меню скрыто, `F12` — DevTools, внешние ссылки открываются системным браузером. `scripts/
-  package-desktop.mjs` собирает staging (`dist/` без `sw.js`/`.br`/`.gz`, `desktop/main.cjs`,
-  минимальный `package.json`) и упаковывает в ASAR с `desktop/icon.ico` и метаданными Windows;
-  результат — `release/Compacty-win32-x64/Compacty.exe` (ASAR ~4,6 МБ; папка ~362 МБ из-за Chromium,
-  zip ~153 МБ; `release/` в `.gitignore`). `scripts/smoke-desktop.mjs` и `--smoke-test` в main
-  запускают скрытое окно, ждут загрузку приложения (протокол `app:`, `loadingVisible: false`,
-  текущий товар/габариты, `finishDisabled: true`) и пишут JSON-результат; проверено для dev и
-  упакованного exe (код 0).
+- **Десктоп-упаковка (Electron, ADR-054/ADR-060).** Tauri не используется из-за отсутствия
+  Rust-тулчейна в окружении; выбран Electron 45 (`desktop/main.cjs`) с `electron-builder` 26.18.0
+  (`electron-builder.config.cjs`). Main-процесс регистрирует привилегированную схему `app://bundle/`
+  (`standard`, `secure`, `supportFetchAPI`, `corsEnabled`, `stream`) и отдаёт файлы из `dist/` (в
+  упакованной версии — из `resources/app.asar`) с MIME (`application/wasm` и т.д.), что снимает
+  ограничения `file://` для `fetch`, ES-модулей и WASM. Окно 1280×900 (минимум 960×640),
+  `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, меню скрыто, `F12` — DevTools,
+  внешние ссылки открываются системным браузером. Конфигурация `electron-builder`: `appId:
+  com.compacty.web`, `productName: Compacty`, `asar: true`, `win.target = nsis (x64)`, `files` —
+  `dist/` без `sw.js`/`.br`/`.gz`, `desktop/main.cjs`, `package.json` (production-зависимость
+  `electron-updater` с транзитивными пакетами попадает в `app.asar/node_modules`; `three` перенесён в
+  `devDependencies`, так как встроен Vite). NSIS: `oneClick: false`, `perMachine: false`, выбор
+  каталога установки, ярлыки рабочего стола/меню «Пуск», деинсталлятор; поддержка `/S /D=...` и
+  `Uninstall Compacty.exe /S`. `scripts/package-desktop.mjs` запускает electron-builder
+  (`--win nsis --x64 --publish never`) и переименовывает `release/win-unpacked` в
+  `release/Compacty-win32-x64`. Артефакты: `release/Compacty-win32-x64/Compacty.exe` (ASAR ~6,5 МБ;
+  папка ~364 МБ из-за Chromium), `release/Compacty-Setup-0.1.0.exe` (~117 МБ),
+  `Compacty-Setup-0.1.0.exe.blockmap`, `release/latest.yml`, `resources/app-update.yml`, zip ~153 МБ
+  (`release/` в `.gitignore`).
+- **Подпись кода и авто-обновление (ADR-060).** `electron-builder` подписывает `Compacty.exe`,
+  uninstaller и установщик через `signtool.exe`, если заданы `CSC_LINK`/`CSC_KEY_PASSWORD` (или
+  `WIN_CSC_LINK`/`WIN_CSC_KEY_PASSWORD`); опционально `COMPACTY_PUBLISHER_NAME`,
+  `COMPACTY_TIMESTAMP_URL` (default `http://timestamp.digicert.com`), `COMPACTY_REQUIRE_SIGNING=1`
+  (ранняя ошибка без сертификата). При подписи `publisherName` из сертификата попадает в
+  `app-update.yml`. Проверено временным самоподписанным сертификатом `CN=Compacty Test`: подписи и
+  timestamp есть, `Get-AuthenticodeSignature` возвращает `UnknownError` (недоверенный корень) — для
+  распространения нужен доверенный сертификат. `desktop/main.cjs` в упакованном приложении (кроме
+  smoke/`--update-smoke-test`, при `COMPACTY_DISABLE_UPDATES !== '1'`) загружает `electron-updater`,
+  применяет generic-фид из `app-update.yml` или `COMPACTY_UPDATE_URL`, ставит `autoDownload` и
+  `autoInstallOnAppQuit`, через 4 с вызывает `checkForUpdates()`; ошибки только логируются. На
+  `update-downloaded` показывается диалог «Установить и перезапустить»/«Позже» →
+  `quitAndInstall(false, true)`. Обновление проверяется по SHA-512 и подписи (если в `app-update.yml`
+  есть `publisherName`). `--update-smoke-test` + `--smoke-out` и `scripts/smoke-update.mjs`
+  (`desktop:update-smoke`) проверяют локальный generic-фид: текущий `latest.yml` → обновлений нет,
+  подменённый `version: 0.1.1` → `updateAvailable: true`. `scripts/smoke-desktop.mjs` и
+  `--smoke-test` запускают скрытое окно, ждут загрузку (протокол `app:`, `loadingVisible: false`,
+  товар/габариты, `finishDisabled: true`) и пишут JSON-результат; проверено для dev, упакованной
+  папки и установленного из NSIS приложения (код 0).
 - **Игровой слой, управление и правила финиша.** `src/main.ts` загружает единственную базу продуктов
   `public/data/sample_request.json` (24 пака, 2 палеты; дополнительные наборы удалены), ведёт состояние
   ручной укладки и показывает упрощённый HUD: цвет типа, название, габариты, справочный вес (без
@@ -767,9 +791,10 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   по полу/коробкам и плоскости пола, орбитальная камера (`OrbitControls`: ЛКМ-перетаскивание —
   вращение, ПКМ-перетаскивание — панорама, колесо — масштаб) с мышью и touch.
 - **Ограничения.** По сети с Brotli передаётся ~1,26 МБ (плюс `index.html` и `sw.js`); Electron-пакет
-  занимает ~362 МБ в папке (~153 МБ zip) из-за Chromium, собран только Windows x64 без инсталлятора,
-  код-подписи и автообновления. Ядро не менялось; JSON-контракт хоста (source-gen DTO) покрыт тестами
-  `Host/`.
+  занимает ~364 МБ в папке (~117 МБ NSIS-установщик, ~153 МБ zip) из-за Chromium; собран только
+  Windows x64. Доверенный сертификат подписи кода и хостинг update-фида в репозиторий не входят
+  (текущий установщик подписан временным самоподписанным сертификатом). Ядро не менялось;
+  JSON-контракт хоста (source-gen DTO) покрыт тестами `Host/`.
 
 - **Единственный клиент.** `samples/WebDemo` (web/PWA + Electron) — основной клиент Compacty; прежний
   отдельный движковый демо-клиент и его данные удалены в итерации 56 (ADR-055), поэтому в репозитории
@@ -812,8 +837,9 @@ src/Compacty.Palletization.Host/          # sidecar-хост (Exe, net11.0): JSO
 samples/WebDemo/                          # web-first PWA + Electron: TypeScript + Vite + Three.js + C# WASM
   wasm/Compacty.Wasm.csproj, wasm/CompactyWasm.cs  # JSExport-мост; full trim + source-gen JSON
   src/main.ts, placement.ts, diff.ts, pwa.ts, scene.ts, wasm.ts, types.ts, styles.css  # PWA, магнит, отличия, план, Three.js
-  desktop/main.cjs, desktop/icon.ico        # Electron: app://bundle, окно, безопасность, smoke, иконка
-  scripts/build-wasm.mjs, pwa-postbuild.mjs, serve-dist.mjs, smoke-desktop.mjs, package-desktop.mjs
+  desktop/main.cjs, desktop/icon.ico        # Electron: app://bundle, окно, безопасность, авто-обновление, smoke, иконка
+  scripts/build-wasm.mjs, pwa-postbuild.mjs, serve-dist.mjs, smoke-desktop.mjs, smoke-update.mjs, package-desktop.mjs
+  electron-builder.config.cjs              # NSIS, ASAR, files, подпись (signtool), generic publish
   public/data/sample_request.json          # единственная база продуктов
   public/manifest.webmanifest, public/icons/icon-192.png, icon-512.png  # PWA-манифест и иконки
   index.html, package.json, tsconfig.json, vite.config.ts, README.md

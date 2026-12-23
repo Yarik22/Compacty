@@ -3,10 +3,10 @@
 Web-first прототип ручной палетизации: **TypeScript + Vite + Three.js + C# WASM**.
 Алгоритмическое ядро `Compacty.Palletization` не переписывалось — оно собирается в
 WebAssembly и вызывается из браузера через JSON-контракт sidecar-хоста. Приложение — статическая
-SPA/PWA без серверной части; та же сборка упаковывается в десктоп-приложение на Electron
-(`desktop/main.cjs`, `@electron/packager`). WASM-бандл собран с полным trimming и
-source-generated JSON (~3,85 МБ, 15 файлов), статика предсжата Brotli/gzip (суммарно ~1,26 МБ `.br`
-для сжимаемых файлов).
+SPA/PWA без серверной части; та же сборка упаковывается в десктоп-приложение на Electron 45
+(`electron-builder`: NSIS-установщик, опциональная подпись кода и `electron-updater` для
+авто-обновлений). WASM-бандл собран с полным trimming и source-generated JSON (~3,85 МБ, 15 файлов),
+статика предсжата Brotli/gzip (суммарно ~1,26 МБ `.br` для сжимаемых файлов).
 
 ## Запуск
 
@@ -146,18 +146,66 @@ Vite использует `base: './'`, поэтому `dist/` можно раз
   (`controllerchange`, если страницей уже управлял старый SW) перезагружает страницу, чтобы новая
   сборка подхватилась без ручного сброса кэша.
 
-## Десктоп-упаковка (Electron)
+## Десктоп-упаковка (Electron, NSIS, подпись и авто-обновление)
 
 Tauri требует Rust-тулчейн (в окружении сборки его нет), поэтому десктоп-обёртка сделана на
-Electron 45 с упаковкой через `@electron/packager`:
+Electron 45 с упаковкой через `electron-builder` 26.18.0 и обновлениями через `electron-updater`
+6.8.11:
 
 ```powershell
 cd samples/WebDemo
-npm run desktop         # запустить уже собранный dist/ в Electron (нужен npm run build)
-npm run desktop:smoke   # скрытый smoke-тест: app://, загрузка WASM/данных, проверка HUD
-npm run desktop:pack    # упаковать dist/ + desktop/main.cjs в release/Compacty-win32-x64
-npm run desktop:build   # полный цикл: npm run build + desktop:pack
+npm run desktop               # запустить уже собранный dist/ в Electron (нужен npm run build)
+npm run desktop:smoke         # скрытый smoke-тест: app://, загрузка WASM/данных, проверка HUD
+npm run desktop:pack          # electron-builder: папка Compacty-win32-x64 + NSIS-установщик + latest.yml
+npm run desktop:update-smoke  # проверка авто-обновления на локальном update-фиде
+npm run desktop:build         # полный цикл: npm run build + desktop:pack
 ```
+
+**Сборка и артефакты.** `electron-builder.config.cjs` задаёт `appId: com.compacty.web`,
+`productName: Compacty`, `asar: true`, `win.target = nsis (x64)` и состав приложения: `dist/` без
+`sw.js`/`.br`/`.gz`, `desktop/main.cjs`, `package.json` и production-зависимость `electron-updater`
+(она попадает в `app.asar/node_modules`; `three` перенесён в `devDependencies`, так как Vite
+встраивает его в бандл). `scripts/package-desktop.mjs` запускает electron-builder и переименовывает
+`release/win-unpacked` в `release/Compacty-win32-x64`. Артефакты (`release/` в `.gitignore`):
+
+- `release/Compacty-win32-x64/Compacty.exe` — портативная папка (~364 МБ из-за Chromium; ASAR ~6,5 МБ
+  вместе с `electron-updater` и его зависимостями);
+- `release/Compacty-Setup-0.1.0.exe` — NSIS-установщик (~117 МБ / ~123 МБ decimal);
+  `oneClick: false`, `perMachine: false` (установка в пользовательский каталог без прав
+  администратора), выбор каталога установки, ярлыки на рабочем столе и в меню «Пуск», штатный
+  деинсталлятор; поддерживается тихая установка `/S /D=<каталог>` и тихое удаление `Uninstall
+  Compacty.exe /S`;
+- `release/Compacty-Setup-0.1.0.exe.blockmap` (~130 КБ) и `release/latest.yml` — метаданные
+  differential-обновлений и generic-фида;
+- `release/Compacty-win32-x64.zip` (~153 МБ) — архив портативной папки (создаётся `tar.exe`/
+  вручную при необходимости);
+- `resources/app-update.yml` внутри установки/папки — конфигурация обновлений (`provider: generic`,
+  `url`, `updaterCacheDirName`, при подписи — `publisherName`).
+
+**Подпись кода.** `electron-builder` подписывает `Compacty.exe`, uninstaller и установщик через
+`signtool.exe` (winCodeSign), если заданы `CSC_LINK` (путь или base64 PFX) и `CSC_KEY_PASSWORD` (или
+`WIN_CSC_LINK`/`WIN_CSC_KEY_PASSWORD`). Дополнительно: `COMPACTY_PUBLISHER_NAME` (CN сертификата
+через запятую для `publisherName` в `app-update.yml`), `COMPACTY_TIMESTAMP_URL` (по умолчанию
+`http://timestamp.digicert.com`), `COMPACTY_REQUIRE_SIGNING=1` — сборка падает с понятной ошибкой,
+если сертификат не задан. Проверено с временным самоподписанным сертификатом `CN=Compacty Test`:
+подписи и timestamp присутствуют у `Compacty.exe` и установщика, `app-update.yml` получает
+`publisherName: [Compacty Test]`; статус `Get-AuthenticodeSignature` — `UnknownError` (корень не
+доверен), поэтому для распространения нужен доверенный сертификат подписи кода. Текущий артефакт
+`release/Compacty-Setup-0.1.0.exe` подписан именно временным тестовым сертификатом.
+
+**Авто-обновление.** `desktop/main.cjs` (только в упакованном приложении и не в smoke-режиме)
+загружает `electron-updater`, использует generic-фид из `app-update.yml` или переопределяет его
+через `COMPACTY_UPDATE_URL`, включает `autoDownload` и `autoInstallOnAppQuit`, через 4 с после
+старта вызывает `checkForUpdates()`. Ошибки сети/фида пишутся в консоль и не мешают работе офлайн;
+`COMPACTY_DISABLE_UPDATES=1` отключает проверку. При скачивании обновления показывается диалог
+«Установить и перезапустить» / «Позже» (`quitAndInstall(false, true)`), скачанный установщик
+проверяется по SHA-512 из `latest.yml` и подписи (если в `app-update.yml` есть `publisherName`).
+Публикация обновления: поднять `version` в `package.json`, пересобрать с
+`COMPACTY_UPDATE_URL=https://host/compacty/updates/`, выложить на статический хостинг `latest.yml`,
+`Compacty-Setup-<version>.exe` и `.blockmap` из `release/`. `npm run desktop:update-smoke`
+поднимает локальный HTTP-фид: текущий `latest.yml` → `updateAvailable: false`, подменённый
+`version: 0.1.1` → `updateAvailable: true, version: "0.1.1"`; для теста в приложении есть флаг
+`--update-smoke-test --smoke-out=<json>` (без скачивания и установки).
 
 - `desktop/main.cjs` регистрирует привилегированную схему `app://bundle/` и отдаёт файлы из
   `dist/` (в упакованной версии — из `resources/app.asar`) с корректными MIME-типами
@@ -165,16 +213,10 @@ npm run desktop:build   # полный цикл: npm run build + desktop:pack
   service worker в Electron не регистрируется (протокол не `http(s)`), офлайн обеспечивается самим
   ASAR. Окно 1280×900 (минимум 960×640), `contextIsolation: true`, `nodeIntegration: false`,
   `sandbox: true`, меню скрыто, `F12` — DevTools, внешние ссылки открываются в системном браузере.
-- `scripts/package-desktop.mjs` собирает staging из `dist/` (без `sw.js` и `.br/.gz`), `desktop/main.cjs`
-  и минимального `package.json`, затем упаковывает в ASAR с иконкой `desktop/icon.ico` и метаданными
-  Windows. Результат: `release/Compacty-win32-x64/Compacty.exe` (папка ~362 МБ из-за Chromium;
-  архив `release/Compacty-win32-x64.zip` ~153 МБ создаётся вручную/при необходимости; `release/`
-  в `.gitignore`). Внутри ASAR только `dist/`, `desktop/main.cjs` и `package.json` (~4,6 МБ).
 - `scripts/smoke-desktop.mjs` запускает Electron со скрытым окном и `--smoke-test`: main-процесс
   ждёт загрузку приложения и пишет JSON-результат (протокол `app:`, `loadingVisible: false`,
-  текущий товар `Zabka Tray`, габариты/вес, `finishDisabled: true`). Проверено как для
-  `node_modules/electron`, так и для упакованного `release/Compacty-win32-x64/Compacty.exe`
-  (код выхода 0).
+  текущий товар `Zabka Tray`, габариты/вес, `finishDisabled: true`). Проверено для dev-Electron
+  (`npm run desktop:smoke`), упакованной папки и установленного из NSIS приложения (код выхода 0).
 
 ## Архитектура
 
@@ -194,14 +236,16 @@ samples/WebDemo/
 │   ├── styles.css
 │   └── vite-env.d.ts
 ├── desktop/
-│   ├── main.cjs               # Electron main: app://bundle, окно, безопасность, smoke-test
+│   ├── main.cjs               # Electron main: app://bundle, окно, безопасность, авто-обновление, smoke
 │   └── icon.ico               # иконка Windows-приложения (из PNG-иконки)
 ├── scripts/
 │   ├── build-wasm.mjs         # чистая публикация WASM + копирование _framework в public/wasm
 │   ├── pwa-postbuild.mjs      # dist/sw.js (precache), .br/.gz-предсжатие, статистика
 │   ├── serve-dist.mjs         # preview-сервер dist с Accept-Encoding и MIME
 │   ├── smoke-desktop.mjs      # скрытая проверка Electron-приложения (dev)
-│   └── package-desktop.mjs    # упаковка dist/ в release/Compacty-<platform>-<arch>
+│   ├── smoke-update.mjs       # локальный update-фид и проверка поиска обновлений
+│   └── package-desktop.mjs    # electron-builder: папка + NSIS-установщик + latest.yml
+├── electron-builder.config.cjs # appId, files, NSIS, подпись, generic publish
 ├── public/
 │   ├── data/sample_request.json   # единственная база продуктов
 │   ├── icons/icon-192.png, icon-512.png
@@ -246,9 +290,10 @@ samples/WebDemo/
 
 - Основную часть оставшихся ~3,85 МБ занимают нативный runtime (~1,48 МБ) и `System.Private.CoreLib`
   (~1,28 МБ); по сети с Brotli передаётся ~1,26 МБ (плюс `index.html` и `sw.js`).
-- Electron-сборка значительно больше web-версии (~362 МБ папка / ~153 МБ zip) из-за Chromium;
-  собран Windows x64-пакет без инсталлятора/код-подписи/автообновления. Для другой ОС/архитектуры
-  `package-desktop.mjs` запускается на соответствующей платформе.
+- Electron-сборка значительно больше web-версии (~364 МБ папка, ~117 МБ установщик, ~153 МБ zip)
+  из-за Chromium; собран Windows x64-установщик. Доверенный сертификат подписи кода и хостинг
+  update-фида в репозиторий не входят (текущий установщик подписан временным самоподписанным
+  сертификатом); для другой ОС/архитектуры нужна отдельная настройка `electron-builder`.
 - Это отдельный прототип; `docs/ALGORITHMS.md` не изменялся.
 
 ## Проверка
@@ -278,6 +323,13 @@ pong`, `SolveDefault(sample_request) → Solved 24/24`, `EvaluateLayout` и ош
 контролов; карточка финиша содержит только счёт, статус, «Размещено», «Время» и три кнопки; панель
 плана — без выбора чанка и строки-подсказки, сведения шага в формате
 `Тип · pallet (x; y; z) мм · Ш×Г×В мм`; нижняя панель сравнения не менялась; ошибок консоли нет;
-плавающий контейнер подсказки отсутствует. Для десктопа `npm run desktop:smoke`, `npm run
-desktop:pack` и smoke-запуск упакованного `release/Compacty-win32-x64/Compacty.exe --smoke-test`
-завершаются с кодом 0 и подтверждают загрузку приложения через `app://` (WASM и данные из ASAR).
+плавающий контейнер подсказки отсутствует. Для десктопа проверено: `npm run desktop:smoke`
+(dev-Electron), `npm run desktop:pack` (electron-builder 26.18.0: папка `release/Compacty-win32-x64`,
+NSIS-установщик `release/Compacty-Setup-0.1.0.exe` ~117 МБ, `.blockmap` и `latest.yml`), smoke
+упакованного `release/Compacty-win32-x64/Compacty.exe --smoke-test` (код 0, `app://`, WASM и данные
+из ASAR), подпись временным самоподписанным сертификатом (Authenticode-подписи и timestamp у
+`Compacty.exe` и установщика, `publisherName: [Compacty Test]` в `app-update.yml`), тихая установка
+NSIS `/S /D=<temp>` и smoke установленного `Compacty.exe --smoke-test` (код 0), тихое удаление
+`Uninstall Compacty.exe /S` (каталог удалён), `npm run desktop:update-smoke` (текущий фид → нет
+обновлений; `version: 0.1.1` → `updateAvailable: true`), а также `COMPACTY_REQUIRE_SIGNING=1` без
+сертификата (ранняя ошибка, код 1).

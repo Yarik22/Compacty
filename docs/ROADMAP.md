@@ -1,6 +1,6 @@
 # Roadmap
 
-> **Статус:** принято; синхронизировано с реализацией (обновлено 2026-12-23, итерация 60). Все принципиальные вопросы Q-01…Q-15 закрыты; Phase 0–4 и задачи MVP-00…MVP-12 выполнены (168 тестов проходят в Debug и Release). В Phase 4 выделены `ICandidateGenerator`, состояние палеты и ветки, реализованы `BeamSearchOptimizer` и `LayerBasedOptimizer`, режим `--compare` пишет отчёт сравнения; стратегия по умолчанию — Beam Search ширины 4 (ADR-016), в итерации 48 усиленная контактной эвристикой, box-top якорями и портфелем эвристик (ADR-047), в итерации 49 добавлен EMS-генератор кандидатов (ADR-048), в итерации 50 — best-fit по остаточному объёму и портфель профилей (ADR-049), в итерации 51 EMS стал генератором по умолчанию (ADR-050). В Phase 5 действуют три правила: `food` только наверху (ADR-017), `water` нельзя на `water` (ADR-018), `fragile` только upright (ADR-019). Бенчмарк-инфраструктура MVP-11 готова (`benchmarks/`, 7 наборов, baseline-отчёт, время ≤ 10 с). В итерациях 52–55 добавлено web-first приложение `samples/WebDemo` (TypeScript + Vite + Three.js + C# WASM, source-gen JSON и полный trimming: `_framework` 15 файлов / ~3,85 МБ; магнит 25 мм и автопоиск; ПКМ-удаление; ручной финиш после 24/24; PWA с precache/офлайн-режимом и `.br`/`.gz`-предсжатием 4,40 МБ → 1,26 МБ Brotli; Electron 45-упаковка `release/Compacty-win32-x64/Compacty.exe` и smoke-проверки) (ADR-051…ADR-054). В итерации 56 удалён отдельный движковый демо-клиент и все связанные с ним материалы; единственный клиент — `samples/WebDemo` (ADR-055); в итерации 57 в WebDemo добавлена подсветка отличий ручной и автоматической раскладок (ADR-056); в итерации 58 — отображение `PickingPlan` и пошаговая авто-анимация комплектации после завершения (ADR-057); в итерации 59 упрощены карточка финиша и панель плана, а web-сборка переведена на алгоритм по умолчанию `SolveDefault` без `HostOptimizer` и выбора стратегий/генераторов (ADR-058); в итерации 60 удаление коробки переведено на `Ctrl+Z`/«Отменить», ПКМ с перетаскиванием передвигает камеру, удалены подсветка удаляемой коробки и неиспользуемые `pickBox`/`setHighlightedItem` (ADR-059). Числовые сроки сознательно не указаны.
+> **Статус:** принято; синхронизировано с реализацией (обновлено 2026-12-23, итерация 61). Все принципиальные вопросы Q-01…Q-15 закрыты; Phase 0–4 и задачи MVP-00…MVP-12 выполнены (168 тестов проходят в Debug и Release). В Phase 4 выделены `ICandidateGenerator`, состояние палеты и ветки, реализованы `BeamSearchOptimizer` и `LayerBasedOptimizer`, режим `--compare` пишет отчёт сравнения; стратегия по умолчанию — Beam Search ширины 4 (ADR-016), в итерации 48 усиленная контактной эвристикой, box-top якорями и портфелем эвристик (ADR-047), в итерации 49 добавлен EMS-генератор кандидатов (ADR-048), в итерации 50 — best-fit по остаточному объёму и портфель профилей (ADR-049), в итерации 51 EMS стал генератором по умолчанию (ADR-050). В Phase 5 действуют три правила: `food` только наверху (ADR-017), `water` нельзя на `water` (ADR-018), `fragile` только upright (ADR-019). Бенчмарк-инфраструктура MVP-11 готова (`benchmarks/`, 7 наборов, baseline-отчёт, время ≤ 10 с). В итерациях 52–55 добавлено web-first приложение `samples/WebDemo` (TypeScript + Vite + Three.js + C# WASM, source-gen JSON и полный trimming: `_framework` 15 файлов / ~3,85 МБ; магнит 25 мм и автопоиск; ПКМ-удаление; ручной финиш после 24/24; PWA с precache/офлайн-режимом и `.br`/`.gz`-предсжатием 4,40 МБ → 1,26 МБ Brotli; Electron 45-упаковка `release/Compacty-win32-x64/Compacty.exe` и smoke-проверки) (ADR-051…ADR-054). В итерации 56 удалён отдельный движковый демо-клиент и все связанные с ним материалы; единственный клиент — `samples/WebDemo` (ADR-055); в итерации 57 в WebDemo добавлена подсветка отличий ручной и автоматической раскладок (ADR-056); в итерации 58 — отображение `PickingPlan` и пошаговая авто-анимация комплектации после завершения (ADR-057); в итерации 59 упрощены карточка финиша и панель плана, а web-сборка переведена на алгоритм по умолчанию `SolveDefault` без `HostOptimizer` и выбора стратегий/генераторов (ADR-058); в итерации 60 удаление коробки переведено на `Ctrl+Z`/«Отменить», ПКМ с перетаскиванием передвигает камеру, удалены подсветка удаляемой коробки и неиспользуемые `pickBox`/`setHighlightedItem` (ADR-059); в итерации 61 Electron-клиент переведён на `electron-builder` с NSIS-установщиком, добавлены подпись кода через `CSC_LINK`/`CSC_KEY_PASSWORD` и авто-обновление через `electron-updater` (generic-фид) (ADR-060). Числовые сроки сознательно не указаны.
 
 ## 1. Принцип нарезки
 
@@ -127,7 +127,7 @@
 
 - [x] Sidecar-хост `src/Compacty.Palletization.Host` (JSON-контракт, `--optimizer beam[:N]|greedy|layer`,
       `--generator ep|ems`, `--layout`, source-generated DTO, тесты `Host/HostContractTests`) — ADR-015.
-- [x] Web-first приложение `samples/WebDemo` (ADR-051…ADR-059): TypeScript + Vite + Three.js + C# WASM,
+- [x] Web-first приложение `samples/WebDemo` (ADR-051…ADR-060): TypeScript + Vite + Three.js + C# WASM,
       PWA с precache/офлайн-режимом и `.br`/`.gz`-предсжатием; ручная укладка на одной базе продуктов
       `sample_request.json` (24 пака Żabka), сетка 10 мм, магнит 25 мм к граням палеты/коробок,
       автопоиск ближайшего свободного места и другого уровня, прижатие призрака к краю, проверка ходов
@@ -148,8 +148,14 @@
       187 файлов); в WASM только `Ping`, `SolveDefault`, `EvaluateLayout`.
 - [x] Десктоп-упаковка Electron 45 (ADR-054): `desktop/main.cjs` с привилегированным протоколом
       `app://bundle/` (файлы из `dist/`/`app.asar`), `contextIsolation`/`sandbox`, без
-      `nodeIntegration`; `@electron/packager` → `release/Compacty-win32-x64/Compacty.exe` (ASAR
-      ~4,6 МБ; папка ~362 МБ, zip ~153 МБ); `desktop:smoke` и smoke-запуск упакованного exe.
+      `nodeIntegration`; `release/Compacty-win32-x64/Compacty.exe`, `desktop:smoke` и smoke-запуск
+      упакованного exe.
+- [x] NSIS-установщик, подпись кода и авто-обновление Electron-клиента (ADR-060): `electron-builder`
+      26.18.0 (`electron-builder.config.cjs`), `release/Compacty-Setup-0.1.0.exe` (~117 МБ),
+      `.blockmap` и `latest.yml`, подпись через `CSC_LINK`/`CSC_KEY_PASSWORD` (+ `signtool.exe`,
+      timestamp, `publisherName` в `app-update.yml`, `COMPACTY_REQUIRE_SIGNING=1`), `electron-updater`
+      6.8.11 (generic-фид, `COMPACTY_UPDATE_URL`/`COMPACTY_DISABLE_UPDATES=1`, диалог установки),
+      `desktop:update-smoke`; установка `/S /D=<temp>`, smoke установленного exe и удаление `/S`.
 - [x] В итерации 56 удалён отдельный движковый демо-клиент и связанные с ним данные/документация
       (ADR-055); базовый набор продуктов сохранён в `samples/WebDemo/public/data/sample_request.json`
       (`docs/PACK_SIZES.md`).
@@ -185,7 +191,7 @@
 
 В MVP не входит: движения погрузчика, взвешенные суммы критериев, физические прокладки,
 весовые/хрупкостные правила, anytime-режим, графика/UI внутри ядра, персистентность. Sidecar-хост,
-web/PWA и Electron-клиент реализованы отдельно (ADR-015, ADR-051…ADR-059).
+web/PWA и Electron-клиент реализованы отдельно (ADR-015, ADR-051…ADR-060).
 
 ## 4. Задачи MVP
 
@@ -205,7 +211,7 @@ web/PWA и Electron-клиент реализованы отдельно (ADR-01
 | MVP-11 | Бенчмарк: наборы данных (в т. ч. 100–300 товаров, несколько палет), замеры M-01…M-08, проверка цели ≤ 10 с, baseline-отчёт | MVP-10 | Воспроизводимые отчёты; сравнение запусков |
 | MVP-12 | Синхронизация документации и ADR по итогам реализации | MVP-11 | Документы соответствуют коду; решения обновлены |
 
-**Состояние по задачам (итерация 60):**
+**Состояние по задачам (итерация 61):**
 
 - **Выполнено:** MVP-00…MVP-10 — библиотека `Compacty.Palletization` реализована целиком (Domain,
   Geometry, Rules, Optimization, Analysis, Scoring, Validation, Picking, Api), интеграционные
@@ -213,7 +219,7 @@ web/PWA и Electron-клиент реализованы отдельно (ADR-01
   300 товарах (≤ 10 с).
 - **Выполнено (интеграция):** sidecar-хост `Compacty.Palletization.Host` (JSON-контракт,
   source-generated DTO, тесты `Host/HostContractTests`) и web-first PWA + Electron-приложение
-  `samples/WebDemo` (TypeScript + Three.js + C# WASM, ADR-051…ADR-059) — см. Phase 6.
+  `samples/WebDemo` (TypeScript + Three.js + C# WASM, ADR-051…ADR-060) — см. Phase 6.
 - **Выполнено (MVP-11):** бенчмарк-инфраструктура `benchmarks/Compacty.Palletization.Benchmarks` —
   BenchmarkDotNet 0.16.0-preview.2 (поддержка `net11.0`), 7 детерминированных наборов
   (`Datasets/*.json`), режимы `--baseline` (M-01…M-09, Markdown+JSON, проверка ≤ 10 с) и `--generate`.
@@ -479,6 +485,30 @@ web/PWA и Electron-клиент реализованы отдельно (ADR-01
   1,56 МБ gz); `desktop:smoke`, `desktop:pack`, smoke упакованного `Compacty.exe --smoke-test`
   (exit 0) и `dotnet test Compacty.slnx -c Debug --no-restore` (168/168) прошли; ядро и sidecar-хост
   не менялись, `docs/ALGORITHMS.md` не изменялся.
+
+- **Выполнено (Phase 6, итерация 61 — NSIS-установщик, подпись и авто-обновление Electron, ADR-060):**
+  упаковка переведена с `@electron/packager` на `electron-builder` 26.18.0
+  (`electron-builder.config.cjs`, `scripts/package-desktop.mjs`): `appId com.compacty.web`,
+  `productName Compacty`, `asar: true`, `win.target = nsis x64`, `files` без `sw.js`/`.br`/`.gz`,
+  production-зависимость `electron-updater` 6.8.11 (в `app.asar/node_modules`), `three` перенесён в
+  `devDependencies`; `desktop:pack` собирает `release/Compacty-win32-x64/Compacty.exe` (ASAR ~6,5 МБ,
+  папка ~364 МБ), `release/Compacty-Setup-0.1.0.exe` (~117 МБ), `.blockmap` (~130 КБ) и `latest.yml`,
+  затем переименовывает `win-unpacked`. NSIS: `oneClick: false`, `perMachine: false`, выбор каталога
+  установки, ярлыки рабочего стола/меню «Пуск», деинсталлятор. Подпись кода: `CSC_LINK`/
+  `CSC_KEY_PASSWORD` (или `WIN_*`), `COMPACTY_PUBLISHER_NAME`, `COMPACTY_TIMESTAMP_URL`,
+  `COMPACTY_REQUIRE_SIGNING=1`; проверено временным самоподписанным сертификатом `CN=Compacty Test`
+  (подписи и timestamp у `Compacty.exe` и установщика, `publisherName: [Compacty Test]` в
+  `app-update.yml`, статус `UnknownError` из-за недоверенного корня). Авто-обновление в
+  `desktop/main.cjs`: `electron-updater` + generic-фид (`app-update.yml`/`COMPACTY_UPDATE_URL`),
+  `autoDownload`/`autoInstallOnAppQuit`, проверка через 4 с, диалог «Установить и перезапустить»/
+  «Позже» → `quitAndInstall(false, true)`, `COMPACTY_DISABLE_UPDATES=1`, безопасные ошибки офлайн;
+  флаг `--update-smoke-test --smoke-out=...` и `scripts/smoke-update.mjs` (`desktop:update-smoke`):
+  текущий `latest.yml` → `updateAvailable: false`, `version: 0.1.1` → `updateAvailable: true`.
+  Проверено: `npm run desktop:pack`, `desktop:smoke`, smoke упакованного и установленного exe (код 0),
+  тихая установка `/S /D=<temp>` и удаление `Uninstall Compacty.exe /S` (каталог удалён),
+  `desktop:update-smoke`, `COMPACTY_REQUIRE_SIGNING=1` без сертификата (код 1), `npx tsc --noEmit` (0
+  ошибок), `npm run build`, `dotnet test` (168/168); ядро и sidecar-хост не менялись,
+  `docs/ALGORITHMS.md` не изменялся. `release/Compacty-win32-x64.zip` (~153 МБ) пересобран `tar.exe`.
 
 ## 5. Definition of Done для MVP
 

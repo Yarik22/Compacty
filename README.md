@@ -2,23 +2,26 @@
 
 Независимое от игровых движков и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-23, итерация 60). Библиотека `Compacty.Palletization`
+> **Статус:** MVP реализован (обновлено 2026-12-23, итерация 61). Библиотека `Compacty.Palletization`
 > (`net11.0`, без внешних зависимостей) и 168 тестов готовы и проходят в Debug и Release. Sidecar-хост
 > `Compacty.Palletization.Host` (JSON-контракт, `--optimizer`, `--generator ep|ems`, `--layout`)
 > и web-first приложение `samples/WebDemo` — TypeScript + Vite + Three.js + C# WASM, PWA с
-> офлайн-режимом и `.br`/`.gz`-предсжатием, а также Electron 45-упаковка (ADR-051…ADR-058).
+> офлайн-режимом и `.br`/`.gz`-предсжатием, а также Electron 45-упаковка (ADR-051…ADR-060).
 > В итерации 53 JSON-контракт переведён на source-generated `System.Text.Json`, включён полный
 > trimming: WASM-бандл ~3,85 МБ (15 файлов) вместо ~24,3 МБ. В итерациях 54–55: одна база продуктов
 > `sample_request.json` (24 пака Żabka; `docs/PACK_SIZES.md`, веса справочные), упрощённый HUD,
 > магнит 25 мм и автопоиск позиции/уровня, отмена/удаление последней коробки (`Ctrl+Z`), подтверждение сброса, ручной финиш
 > только после 24/24, PWA (precache 23 файлов, офлайн-режим, сжатие 4,40 МБ → 1,26 МБ Brotli),
-> Electron-пакет `release/Compacty-win32-x64/Compacty.exe` (ASAR ~4,6 МБ) и smoke-проверки.
+> Electron-пакет `release/Compacty-win32-x64/Compacty.exe`, NSIS-установщик
+> `release/Compacty-Setup-0.1.0.exe`, подпись кода (опционально `CSC_LINK`) и авто-обновление
+> (`electron-updater`, generic-фид) и smoke-проверки.
 > В итерации 56 удалён отдельный движковый демо-клиент и все связанные с ним материалы (ADR-055), в
 > итерации 57 в WebDemo добавлена подсветка отличий ручной и автоматической раскладок (розовые
 > несовпавшие коробки, допуск 20 мм; ADR-056), в итерации 58 — отображение `PickingPlan` и пошаговая
 > авто-анимация комплектации (ADR-057), в итерации 59 интерфейс финиша и плана упрощён, а web-сборка
 > использует только алгоритм по умолчанию `SolveDefault` (ADR-058), в итерации 60 удаление коробки
-> переведено на `Ctrl+Z` («Отменить»), ПКМ с перетаскиванием передвигает камеру (ADR-059). Бенчмарк-инфраструктура
+> переведено на `Ctrl+Z` («Отменить»), ПКМ с перетаскиванием передвигает камеру (ADR-059), в итерации
+> 61 добавлены NSIS-установщик, поддержка подписи кода и авто-обновление Electron-клиента (ADR-060). Бенчмарк-инфраструктура
 > (`benchmarks/`, baseline M-01…M-09, ≤ 10 с), Beam Search ширины 4 (ADR-016/ADR-047), Layer-Based
 > и EMS-генератор по умолчанию (ADR-048…ADR-050) готовы; `--compare` сравнивает стратегии и
 > генераторы EP/EMS. В Phase 5 действуют правила `food` (только наверху), `water` (не на `water`) и
@@ -129,9 +132,10 @@ Console.WriteLine($"{result.Status}: {result.Evaluation?.PlacedCount}/{items.Len
 
 `samples/WebDemo/` — статическая SPA с ручной палетизацией; ядро `Compacty.Palletization` не
 переписывалось и вызывается из браузера через C# WASM (`Microsoft.NET.Sdk.WebAssembly`) и тот же
-JSON-контракт, что у sidecar-хоста (`EvaluateLayout`, `Solve`, авторасчёт Beam-4 + EMS). Код не
-использует серверные API; та же сборка упакована в десктоп-приложение на Electron
-(`desktop/main.cjs`, `@electron/packager`, ADR-054) и при необходимости может быть обёрнута в Tauri
+JSON-контракт, что у sidecar-хоста (`EvaluateLayout`, `SolveDefault` — авторасчёт Beam-4 + EMS). Код
+не использует серверные API; та же сборка упакована в десктоп-приложение на Electron
+(`desktop/main.cjs`, `electron-builder`, ADR-054/ADR-060) с NSIS-установщиком, поддержкой подписи
+кода и авто-обновлением через `electron-updater`; при необходимости может быть обёрнута в Tauri
 (ADR-051). JSON-контракт хоста переведён на source-generated `System.Text.Json` (`HostJsonContext`,
 `HostResponseDtos`), WASM собирается с `PublishTrimmed=true` и
 `JsonSerializerIsReflectionEnabledByDefault=false`: `_framework` занимает ~3,85 МБ (15 файлов) вместо
@@ -141,7 +145,9 @@ JSON-контракт, что у sidecar-хоста (`EvaluateLayout`, `Solve`, 
 по `Accept-Encoding` (ADR-053). Десктоп-сборка работает через привилегированный протокол
 `app://bundle/` (файлы из `dist/`/ASAR, без ограничений `file://`), с `contextIsolation`,
 `sandbox` и `nodeIntegration: false`; smoke-тест проверяет загрузку приложения в скрытом окне и
-упакованном `Compacty.exe` (ADR-054).
+упакованном/установленном `Compacty.exe` (ADR-054). `electron-builder` собирает портативную папку и
+NSIS-установщик, подписывает `Compacty.exe`/установщик при наличии `CSC_LINK` и генерирует
+`latest.yml`/`app-update.yml` для generic-фида авто-обновлений (ADR-060).
 
 Требования: .NET SDK 11.0 с рабочей нагрузкой WASM (`dotnet workload install wasm-tools` — один раз),
 Node.js 20+ и npm.
@@ -155,7 +161,8 @@ npm run build      # WASM + tsc --noEmit + Vite + sw.js/PWA precache + .br/.gz
 npm run preview    # статический сервер dist с Accept-Encoding (br/gzip) → http://127.0.0.1:4173
 npm run desktop    # запуск собранного dist/ в Electron
 npm run desktop:smoke  # скрытая smoke-проверка Electron (app://, WASM, данные)
-npm run desktop:pack   # упаковка в release/Compacty-win32-x64/Compacty.exe
+npm run desktop:pack   # electron-builder: папка Compacty-win32-x64 + NSIS-установщик + latest.yml
+npm run desktop:update-smoke  # проверка авто-обновления на локальном update-фиде
 npm run desktop:build  # build + desktop:pack
 ```
 
@@ -180,10 +187,13 @@ Three.js (палеты, коробки, призрак, орбитальная �
 допуском 20 мм (независимо от `itemId`), несовпавшие коробки текущей раскладки подсвечиваются
 розовым, в нижней панели есть переключатель «Отличия» (карточка финиша содержит только счёт, статус,
 «Размещено», «Время» и кнопки). **Заново** спрашивает подтверждение
-сброса и приостанавливает таймер. Для десктопа `desktop:pack` собирает
-`release/Compacty-win32-x64/Compacty.exe` (ASAR ~4,6 МБ; папка ~362 МБ из-за Chromium, zip ~153 МБ);
-Electron выбран вместо Tauri, так как Rust-тулчейн в окружении отсутствует. Подробности, архитектура
-и ограничения — в [samples/WebDemo/README.md](samples/WebDemo/README.md).
+сброса и приостанавливает таймер. Для десктопа `desktop:pack` (electron-builder) собирает
+`release/Compacty-win32-x64/Compacty.exe` (ASAR ~6,5 МБ; папка ~364 МБ из-за Chromium, zip ~153 МБ),
+NSIS-установщик `release/Compacty-Setup-0.1.0.exe` (~117 МБ), `.blockmap` и `latest.yml`; подпись
+кода включается через `CSC_LINK`/`CSC_KEY_PASSWORD`, авто-обновление использует `electron-updater` и
+generic-фид (`COMPACTY_UPDATE_URL`); Electron выбран вместо Tauri, так как Rust-тулчейн в окружении
+отсутствует. Подробности, архитектура и ограничения — в
+[samples/WebDemo/README.md](samples/WebDemo/README.md).
 
 ## Бенчмарки
 
@@ -319,7 +329,7 @@ Compacty/
   тест производительности на 100 и 300 товарах (порог 10 с; стратегия по умолчанию укладывается с запасом).
 - **Sidecar-хост:** `Compacty.Palletization.Host` (JSON-контракт, `--optimizer`, `--generator ep|ems`,
   `--layout`, source-gen DTO, тесты `Host/`).
-- **Web-first PWA + десктоп (ADR-051…ADR-058):** `samples/WebDemo/` — TypeScript + Vite + Three.js +
+- **Web-first PWA + десктоп (ADR-051…ADR-060):** `samples/WebDemo/` — TypeScript + Vite + Three.js +
   C# WASM; ядро и JSON-контракт хоста переиспользуются через `[JSExport]`-мост `CompactyWasm` (`Ping`,
   `SolveDefault`, `EvaluateLayout`). JSON-контракт переведён на source-generated
   `System.Text.Json` (`HostJsonContext` + типизированные ответы `HostResponseDtos`), WASM собирается
@@ -357,10 +367,17 @@ Compacty/
   `dist/`, очисткой старых кэшей и `.br`/`.gz`-предсжатием (21 файл: 4,40 МБ → 1,26 МБ Brotli /
   1,56 МБ gzip); `scripts/serve-dist.mjs` (`npm run preview`) отдаёт предсжатие по
   `Accept-Encoding`. Десктоп-упаковка: Electron 45 (`desktop/main.cjs`, привилегированный
-  `app://bundle/` протокол, `contextIsolation`/`sandbox`, без `nodeIntegration`), `@electron/packager`
-  (`scripts/package-desktop.mjs`), скрипты `desktop`, `desktop:smoke`, `desktop:pack`, `desktop:build`;
-  собран `release/Compacty-win32-x64/Compacty.exe` (ASAR ~4,6 МБ, папка ~362 МБ, zip ~153 МБ).
-  Проверено: `npm run build`, service worker активен и кэширует 23 URL, офлайн-открытие при
+  `app://bundle/` протокол, `contextIsolation`/`sandbox`, без `nodeIntegration`), `electron-builder`
+  26.18.0 (`electron-builder.config.cjs`, `scripts/package-desktop.mjs`: `win.target = nsis x64`,
+  `asar`, `oneClick: false`, `perMachine: false`, выбор каталога установки, ярлыки, деинсталлятор),
+  `electron-updater` 6.8.11 (generic-фид, проверка через 4 с после старта, автозагрузка, диалог
+  «Установить и перезапустить»/«Позже», `COMPACTY_UPDATE_URL`, `COMPACTY_DISABLE_UPDATES=1`);
+  подпись кода через `CSC_LINK`/`CSC_KEY_PASSWORD` (плюс `COMPACTY_REQUIRE_SIGNING=1`,
+  `COMPACTY_PUBLISHER_NAME`, `COMPACTY_TIMESTAMP_URL`; `publisherName` пишется в `app-update.yml`);
+  скрипты `desktop`, `desktop:smoke`, `desktop:pack`, `desktop:update-smoke`, `desktop:build`;
+  собраны `release/Compacty-win32-x64/Compacty.exe` (ASAR ~6,5 МБ, папка ~364 МБ, zip ~153 МБ),
+  `release/Compacty-Setup-0.1.0.exe` (~117 МБ), `.blockmap` и `latest.yml`. Проверено: `npm run build`,
+  service worker активен и кэширует 23 URL, офлайн-открытие при
   остановленном сервере, HTTP `br`/`gzip`; Node-смоук (`Solved 24/24`, `EvaluateLayout`, ошибки
   протокола); браузерные сценарии (магнит/автопоиск, `R`/`Shift+R`, `Ctrl+Z`/«Отменить» и удаление
   последней коробки, ПКМ-панорама без удаления коробки, подтверждение
@@ -374,9 +391,17 @@ Compacty/
   шага 1 после последнего шага, прогресс/`aria-valuenow` 4→100 %, сведения шага в формате
   `Тип · pallet (x; y; z) мм · Ш×Г×В мм`, отсутствие выбора чанка и строки-подсказки, возврат
   «Результат»/`Esc` к карточке финиша и сброс контролов; ошибок консоли нет. `npm run desktop:smoke`,
-  `desktop:pack` и smoke-запуск упакованного `Compacty.exe` (код 0, `app://`, WASM/данные из ASAR)
-  проходят. Ядро не менялось; все 168 тестов проходят. Ограничения: Electron-пакет только Windows x64
-  без инсталлятора/подписи/автообновления.
+  `desktop:pack` (папка `Compacty-win32-x64`, NSIS-установщик `Compacty-Setup-0.1.0.exe` ~117 МБ,
+  blockmap, `latest.yml`) и smoke-запуск упакованного `Compacty.exe --smoke-test` (код 0, `app://`,
+  WASM/данные из ASAR) проходят; проверены тихая установка NSIS `/S /D=<temp>` и smoke установленного
+  `Compacty.exe` (код 0), тихое удаление `Uninstall Compacty.exe /S`, подпись временным
+  самоподписанным сертификатом `CN=Compacty Test` (подписи и timestamp у `Compacty.exe` и установщика,
+  `publisherName` в `app-update.yml`; статус `UnknownError` из-за недоверенного корня),
+  `npm run desktop:update-smoke` (текущий фид → `updateAvailable: false`, подменённый `version: 0.1.1`
+  → `updateAvailable: true`) и `COMPACTY_REQUIRE_SIGNING=1` без сертификата (ранняя ошибка, код 1).
+  Ядро не менялось; все 168 тестов проходят. Ограничения: Electron-сборка только Windows x64;
+  доверенный сертификат подписи кода и хостинг update-фида не входят в репозиторий (текущий
+  установщик подписан временным самоподписанным сертификатом).
 - **Бенчмарки (MVP-11):** `benchmarks/Compacty.Palletization.Benchmarks` — BenchmarkDotNet и
   `--baseline`-отчёт (M-01…M-09) по 7 детерминированным наборам для стратегии по умолчанию; время —
   от 0,07 до ~0,52 с на набор (запас до 10 с), нарушений жёстких ограничений 0.
@@ -418,7 +443,8 @@ Compacty/
   и автоматической раскладок (ADR-056), в итерации 58 — просмотр `PickingPlan` с пошаговой
   авто-анимацией комплектации (ADR-057), в итерации 59 — упрощение карточки финиша и панели плана, а
   также удаление из web-сборки нестандартных стратегий/генераторов (ADR-058), в итерации 60 —
-  `Ctrl+Z`/панорама ПКМ и удаление подсветки удаляемой коробки (ADR-059).
+  `Ctrl+Z`/панорама ПКМ и удаление подсветки удаляемой коробки (ADR-059), в итерации 61 — NSIS-установщик
+  Electron, опциональная подпись кода и авто-обновление через `electron-updater` (ADR-060).
 - Локальная эвристика оптимизатора: профиль по умолчанию `ContactFirst` — `z` меньше → площадь
   контакта с палетой/коробками больше → доля опоры больше → дисбаланс после установки (по всем палетам)
   меньше → индекс палеты → `y` → `x` → ориентация; в портфеле Beam-4 с EP также используются
