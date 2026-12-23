@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Compacty.Palletization.Api;
 using Compacty.Palletization.Domain;
 
@@ -50,15 +49,15 @@ public static partial class HostContract
                         "Manual layout evaluation requires pallets, itemTypes, items and settings.");
                 }
 
-                var layout = JsonSerializer.Deserialize<ManualLayoutDto>(layoutJson, InputOptions)
+                var layout = HostJson.DeserializeLayout(layoutJson)
                     ?? throw new HostProtocolException(ErrorInvalidRequest, "Layout JSON must not be null.");
                 var placements = ParseManualPlacements(layout.Placements);
                 var unplaced = ParseManualUnplaced(layout.Unplaced);
                 var result = new PalletizationEngine().EvaluateLayout(request, placements, unplaced);
                 var lookup = BuildItemLookup(request);
-                return JsonSerializer.Serialize(
+                return HostJson.SerializeResponse(
                     MapResult(result, lookup, optimizer: null),
-                    indented ? PrettyOutputOptions : OutputOptions);
+                    indented);
             },
             indented,
             mapArgumentErrors: true);

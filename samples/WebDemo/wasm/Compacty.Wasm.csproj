@@ -9,9 +9,17 @@
     <AssemblyName>Compacty.Wasm</AssemblyName>
     <RootNamespace>Compacty.Wasm</RootNamespace>
     <RunAOTCompilation>false</RunAOTCompilation>
-    <PublishTrimmed>false</PublishTrimmed>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>full</TrimMode>
     <InvariantGlobalization>true</InvariantGlobalization>
-    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+    <JsonSerializerIsReflectionEnabledByDefault>false</JsonSerializerIsReflectionEnabledByDefault>
+    <EventSourceSupport>false</EventSourceSupport>
+    <MetricsSupport>false</MetricsSupport>
+    <HttpActivityPropagationSupport>false</HttpActivityPropagationSupport>
+    <MetadataUpdaterSupport>false</MetadataUpdaterSupport>
+    <DebuggerSupport>false</DebuggerSupport>
+    <StackTraceSupport>false</StackTraceSupport>
+    <WasmEnableSIMD>false</WasmEnableSIMD>
   </PropertyGroup>
 
   <ItemGroup>
@@ -22,13 +30,14 @@
     <!-- Reuse the sidecar host JSON contract source files without referencing its Exe assembly. -->
     <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostContract.cs" Link="Host\HostContract.cs" />
     <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostDtos.cs" Link="Host\HostDtos.cs" />
+    <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostJsonContext.cs" Link="Host\HostJsonContext.cs" />
     <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostManualLayout.cs" Link="Host\HostManualLayout.cs" />
     <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostMapping.cs" Link="Host\HostMapping.cs" />
     <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostOptimizer.cs" Link="Host\HostOptimizer.cs" />
     <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostParsing.cs" Link="Host\HostParsing.cs" />
     <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostProtocolException.cs" Link="Host\HostProtocolException.cs" />
     <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostRequestParsing.cs" Link="Host\HostRequestParsing.cs" />
-    <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostSerialization.cs" Link="Host\HostSerialization.cs" />
+    <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostResponseDtos.cs" Link="Host\HostResponseDtos.cs" />
   </ItemGroup>
 
 </Project>

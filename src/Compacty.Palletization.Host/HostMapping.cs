@@ -11,194 +11,204 @@ namespace Compacty.Palletization.Host;
 
 public static partial class HostContract
 {
-    private static object MapResult(
+    private static SolveResponseDto MapResult(
         PalletizationResult result,
         Dictionary<string, (string TypeId, Size3 Size)> lookup,
         IPlacementOptimizer? optimizer)
     {
-        return new
+        return new SolveResponseDto
         {
-            ok = true,
-            error = (object?)null,
-            status = result.Status.ToString(),
-            optimizer = optimizer is null ? null : MapOptimizer(optimizer),
-            finalLayout = MapLayout(result.FinalLayout, lookup),
-            evaluation = MapEvaluation(result.Evaluation),
-            unplaced = result.Unplaced.Select(MapUnplaced).ToList(),
-            inputErrors = result.InputErrors.Select(e => new { code = e.Code, message = e.Message }).ToList(),
-            diagnostics = MapDiagnostics(result.Diagnostics),
-            pickingPlan = MapPickingPlan(result.PickingPlan, lookup),
+            Ok = true,
+            Error = null,
+            Status = result.Status.ToString(),
+            Optimizer = optimizer is null ? null : MapOptimizer(optimizer),
+            FinalLayout = MapLayout(result.FinalLayout, lookup),
+            Evaluation = MapEvaluation(result.Evaluation),
+            Unplaced = result.Unplaced.Select(MapUnplaced).ToList(),
+            InputErrors = result.InputErrors.Select(e => new InputErrorDto { Code = e.Code, Message = e.Message }).ToList(),
+            Diagnostics = MapDiagnostics(result.Diagnostics),
+            PickingPlan = MapPickingPlan(result.PickingPlan, lookup),
         };
     }
 
-    private static object MapOptimizer(IPlacementOptimizer optimizer) => optimizer switch
+    private static OptimizerDto MapOptimizer(IPlacementOptimizer optimizer) => optimizer switch
     {
-        BeamSearchOptimizer beam => new { id = beam.Id, beamWidth = (int?)beam.BeamWidth },
-        _ => new { id = optimizer.Id, beamWidth = (int?)null },
+        BeamSearchOptimizer beam => new OptimizerDto { Id = beam.Id, BeamWidth = beam.BeamWidth },
+        _ => new OptimizerDto { Id = optimizer.Id, BeamWidth = null },
     };
 
-    private static object? MapLayout(FinalLayout? layout, Dictionary<string, (string TypeId, Size3 Size)> lookup)
+    private static FinalLayoutDto? MapLayout(FinalLayout? layout, Dictionary<string, (string TypeId, Size3 Size)> lookup)
     {
         if (layout is null)
         {
             return null;
         }
 
-        return new
+        return new FinalLayoutDto
         {
-            pallets = layout.Pallets.Select(p => new
+            Pallets = layout.Pallets.Select(p => new PalletLayoutDto
             {
-                pallet = new { id = p.Pallet.Id.Value, width = p.Pallet.Width, depth = p.Pallet.Depth, maxHeight = p.Pallet.MaxHeight },
-                placements = p.Placements.Select(pl => MapPlacement(pl, lookup)).ToList(),
+                Pallet = new PalletOutDto
+                {
+                    Id = p.Pallet.Id.Value,
+                    Width = p.Pallet.Width,
+                    Depth = p.Pallet.Depth,
+                    MaxHeight = p.Pallet.MaxHeight,
+                },
+                Placements = p.Placements.Select(pl => MapPlacement(pl, lookup)).ToList(),
             }).ToList(),
-            unplacedItemIds = layout.Unplaced.Select(id => id.Value).ToList(),
-            notes = layout.Notes.Select(MapNote).ToList(),
+            UnplacedItemIds = layout.Unplaced.Select(id => id.Value).ToList(),
+            Notes = layout.Notes.Select(MapNote).ToList(),
         };
     }
 
-    private static object MapPlacement(Placement placement, Dictionary<string, (string TypeId, Size3 Size)> lookup)
+    private static PlacementOutDto MapPlacement(Placement placement, Dictionary<string, (string TypeId, Size3 Size)> lookup)
     {
         string typeId = string.Empty;
-        var size = new Size3Dto(0, 0, 0);
+        var size = new SizeOutDto();
         if (lookup.TryGetValue(placement.ItemId.Value, out var info))
         {
             typeId = info.TypeId;
             var applied = OrientationGeometry.Apply(placement.Orientation, info.Size);
-            size = new Size3Dto(applied.Width, applied.Depth, applied.Height);
+            size = new SizeOutDto { Width = applied.Width, Depth = applied.Depth, Height = applied.Height };
         }
 
-        return new
+        return new PlacementOutDto
         {
-            itemId = placement.ItemId.Value,
-            typeId,
-            palletId = placement.PalletId.Value,
-            orientation = placement.Orientation.ToString(),
-            origin = new { x = placement.Origin.X, y = placement.Origin.Y, z = placement.Origin.Z },
-            size = new { width = size.Width, depth = size.Depth, height = size.Height },
+            ItemId = placement.ItemId.Value,
+            TypeId = typeId,
+            PalletId = placement.PalletId.Value,
+            Orientation = placement.Orientation.ToString(),
+            Origin = new Vec3OutDto
+            {
+                X = placement.Origin.X,
+                Y = placement.Origin.Y,
+                Z = placement.Origin.Z,
+            },
+            Size = size,
         };
     }
 
-    private static object MapNote(InformationalNote note) => new
+    private static NoteDto MapNote(InformationalNote note) => new()
     {
-        kind = note.Kind.ToString(),
-        text = note.Text,
-        relatedItemId = note.RelatedItemId?.Value,
-        palletId = note.PalletId?.Value,
-        sourceRuleId = note.SourceRuleId,
+        Kind = note.Kind.ToString(),
+        Text = note.Text,
+        RelatedItemId = note.RelatedItemId?.Value,
+        PalletId = note.PalletId?.Value,
+        SourceRuleId = note.SourceRuleId,
     };
 
-    private static object? MapDiagnostics(OptimizationDiagnostics? d)
+    private static DiagnosticsDto? MapDiagnostics(OptimizationDiagnostics? d)
     {
         if (d is null) return null;
-        return new { candidatesEvaluated = d.CandidatesEvaluated, candidatesAccepted = d.CandidatesAccepted, itemsProcessed = d.ItemsProcessed };
-    }
-
-    private static object MapUnplaced(UnplacedItem u) => new
-    {
-        itemId = u.ItemId.Value,
-        code = u.Code.ToString(),
-        message = u.Message,
-        rejectionCounts = u.RejectionCounts.ToDictionary(kv => kv.Key, kv => kv.Value),
-    };
-
-    private static object? MapEvaluation(SolutionEvaluation? e)
-    {
-        if (e is null) return null;
-        return new
+        return new DiagnosticsDto
         {
-            hardConstraintsValid = e.HardConstraintsValid,
-            withinToleranceGates = e.WithinToleranceGates,
-            placedCount = e.PlacedCount,
-            totalItemCount = e.TotalItemCount,
-            status = e.Status.ToString(),
-            tieBreakKey = e.TieBreakKey,
-            violations = e.Violations.Select(MapViolation).ToList(),
-            gateViolations = e.GateViolations.Select(MapGateViolation).ToList(),
-            aggregate = MapAggregate(e.Aggregate),
-            pallets = e.PalletMetrics.Select(MapPalletMetrics).ToList(),
+            CandidatesEvaluated = d.CandidatesEvaluated,
+            CandidatesAccepted = d.CandidatesAccepted,
+            ItemsProcessed = d.ItemsProcessed,
         };
     }
 
-    private static object MapViolation(Violation v) => new
+    private static UnplacedDto MapUnplaced(UnplacedItem u) => new()
     {
-        code = v.Code,
-        message = v.Message,
-        itemId = v.ItemId?.Value,
-        palletId = v.PalletId?.Value,
+        ItemId = u.ItemId.Value,
+        Code = u.Code.ToString(),
+        Message = u.Message,
+        RejectionCounts = u.RejectionCounts.ToDictionary(kv => kv.Key, kv => kv.Value),
     };
 
-    private static object MapGateViolation(GateViolation g) => new
+    private static EvaluationDto? MapEvaluation(SolutionEvaluation? e)
     {
-        palletId = g.PalletId.Value,
-        gate = g.Gate,
-        actual = RatioString(g.Actual),
-        limit = RatioString(g.Limit),
-        message = g.Message,
-    };
-
-    private static object MapAggregate(AggregateMetrics a) => new
-    {
-        usedPalletCount = a.UsedPalletCount,
-        worstPerimeter = RatioString(a.WorstPerimeter),
-        worstTopDeviation = RatioString(a.WorstTopDeviation),
-        worstFreeSpace = RatioString(a.WorstFreeSpace),
-        weightedFreeSpace = RatioString(a.WeightedFreeSpace),
-        totalFreeSpace = RatioString(a.TotalFreeSpace),
-        imbalance = RatioString(a.Imbalance),
-        minOccupancy = RatioString(a.MinOccupancy),
-        maxOccupancy = RatioString(a.MaxOccupancy),
-    };
-
-    private static object MapPalletMetrics(PalletMetrics p) => new
-    {
-        palletId = p.Pallet.Id.Value,
-        itemCount = p.ItemCount,
-        occupiedVolumeMm3 = p.OccupiedVolumeMm3,
-        boundingVolumeMm3 = p.BoundingVolumeMm3,
-        occupancy = RatioString(p.Occupancy),
-        freeSpace = RatioString(p.FreeSpace),
-        perimeter = p.Perimeter is null ? null : new
+        if (e is null) return null;
+        return new EvaluationDto
         {
-            negativeX = RatioString(p.Perimeter.NegativeX),
-            positiveX = RatioString(p.Perimeter.PositiveX),
-            negativeY = RatioString(p.Perimeter.NegativeY),
-            positiveY = RatioString(p.Perimeter.PositiveY),
-            worst = RatioString(p.Perimeter.Worst),
-            average = RatioString(p.Perimeter.Average),
-        },
-        topSurface = p.TopSurface is null ? null : new
+            HardConstraintsValid = e.HardConstraintsValid,
+            WithinToleranceGates = e.WithinToleranceGates,
+            PlacedCount = e.PlacedCount,
+            TotalItemCount = e.TotalItemCount,
+            Status = e.Status.ToString(),
+            TieBreakKey = e.TieBreakKey,
+            Violations = e.Violations.Select(MapViolation).ToList(),
+            GateViolations = e.GateViolations.Select(MapGateViolation).ToList(),
+            Aggregate = MapAggregate(e.Aggregate),
+            Pallets = e.PalletMetrics.Select(MapPalletMetrics).ToList(),
+        };
+    }
+
+    private static ViolationDto MapViolation(Violation v) => new()
+    {
+        Code = v.Code,
+        Message = v.Message,
+        ItemId = v.ItemId?.Value,
+        PalletId = v.PalletId?.Value,
+    };
+
+    private static GateViolationDto MapGateViolation(GateViolation g) => new()
+    {
+        PalletId = g.PalletId.Value,
+        Gate = g.Gate,
+        Actual = g.Actual.ToString(),
+        Limit = g.Limit.ToString(),
+        Message = g.Message,
+    };
+
+    private static AggregateDto MapAggregate(AggregateMetrics a) => new()
+    {
+        UsedPalletCount = a.UsedPalletCount,
+        WorstPerimeter = a.WorstPerimeter?.ToString(),
+        WorstTopDeviation = a.WorstTopDeviation?.ToString(),
+        WorstFreeSpace = a.WorstFreeSpace?.ToString(),
+        WeightedFreeSpace = a.WeightedFreeSpace?.ToString(),
+        TotalFreeSpace = a.TotalFreeSpace?.ToString(),
+        Imbalance = a.Imbalance?.ToString(),
+        MinOccupancy = a.MinOccupancy?.ToString(),
+        MaxOccupancy = a.MaxOccupancy?.ToString(),
+    };
+
+    private static PalletMetricsDto MapPalletMetrics(PalletMetrics p) => new()
+    {
+        PalletId = p.Pallet.Id.Value,
+        ItemCount = p.ItemCount,
+        OccupiedVolumeMm3 = p.OccupiedVolumeMm3,
+        BoundingVolumeMm3 = p.BoundingVolumeMm3,
+        Occupancy = p.Occupancy.ToString(),
+        FreeSpace = p.FreeSpace?.ToString(),
+        Perimeter = p.Perimeter is null ? null : new PerimeterDto
         {
-            deviation = RatioString(p.TopSurface.Deviation),
-            maxDropMm = p.TopSurface.MaxDropMm,
-            topHeightMm = p.TopSurface.TopHeightMm,
-            epsilonMm = p.TopSurface.EpsilonMm,
-            footprintAreaMm2 = p.TopSurface.FootprintAreaMm2,
+            NegativeX = p.Perimeter.NegativeX.ToString(),
+            PositiveX = p.Perimeter.PositiveX.ToString(),
+            NegativeY = p.Perimeter.NegativeY.ToString(),
+            PositiveY = p.Perimeter.PositiveY.ToString(),
+            Worst = p.Perimeter.Worst.ToString(),
+            Average = p.Perimeter.Average.ToString(),
+        },
+        TopSurface = p.TopSurface is null ? null : new TopSurfaceDto
+        {
+            Deviation = p.TopSurface.Deviation.ToString(),
+            MaxDropMm = p.TopSurface.MaxDropMm,
+            TopHeightMm = p.TopSurface.TopHeightMm,
+            EpsilonMm = p.TopSurface.EpsilonMm,
+            FootprintAreaMm2 = p.TopSurface.FootprintAreaMm2,
         },
     };
 
-    private static object? MapPickingPlan(PickingPlan? plan, Dictionary<string, (string TypeId, Size3 Size)> lookup)
+    private static PickingPlanDto? MapPickingPlan(PickingPlan? plan, Dictionary<string, (string TypeId, Size3 Size)> lookup)
     {
         if (plan is null) return null;
-        return new
+        return new PickingPlanDto
         {
-            notes = plan.Notes.Select(MapNote).ToList(),
-            chunks = plan.Chunks.Select(c => new
+            Notes = plan.Notes.Select(MapNote).ToList(),
+            Chunks = plan.Chunks.Select(c => new PickingChunkDto
             {
-                number = c.Number,
-                totalVolumeMm3 = c.TotalVolumeMm3,
-                steps = c.Steps.Select(s => new
+                Number = c.Number,
+                TotalVolumeMm3 = c.TotalVolumeMm3,
+                Steps = c.Steps.Select(s => new PickingStepDto
                 {
-                    inputIndex = s.InputIndex,
-                    placement = MapPlacement(s.Placement, lookup),
-                    notes = s.Notes.Select(MapNote).ToList(),
+                    InputIndex = s.InputIndex,
+                    Placement = MapPlacement(s.Placement, lookup),
+                    Notes = s.Notes.Select(MapNote).ToList(),
                 }).ToList(),
             }).ToList(),
         };
     }
-
-    private static string RatioString(Ratio ratio) => ratio.ToString();
-    private static string? RatioString(Ratio? ratio) => ratio?.ToString();
-
-    private readonly record struct Size3Dto(int Width, int Depth, int Height);
 }
-

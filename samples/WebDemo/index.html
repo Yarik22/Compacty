@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-    <meta name="theme-color" content="#10131a" />
+    <meta name="theme-color" content="#0b1018" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
     <title>Compacty Web — ручная палетизация</title>
   </head>
@@ -12,18 +12,50 @@
       <div id="viewport"></div>
 
       <header class="hud panel">
-        <div class="hud-row hud-top">
+        <div class="hud-top">
           <div class="brand">
             <span class="brand-dot"></span>
-            <span>Compacty Web</span>
+            <span>Compacty</span>
+            <span class="brand-tag">Web</span>
           </div>
           <select id="set-select" aria-label="Набор товаров"></select>
         </div>
 
-        <div class="hud-current">
-          <div class="label">Текущий товар</div>
-          <div id="current-name" class="current-name">Загрузка…</div>
-          <div id="current-meta" class="current-meta"></div>
+        <section class="item-card" aria-label="Текущий товар">
+          <div class="item-main">
+            <span id="item-swatch" class="item-swatch" aria-hidden="true"></span>
+            <div class="item-text">
+              <div class="label">Текущий товар</div>
+              <div id="current-name" class="current-name">Загрузка…</div>
+              <div id="current-meta" class="current-meta"></div>
+            </div>
+          </div>
+
+          <div id="orientation-block" class="orientation-block">
+            <div class="orientation-head">
+              <div>
+                <div class="label">Ориентация</div>
+                <div class="orientation-title-row">
+                  <span id="orientation-title" class="orientation-title">Стоя · WDH</span>
+                  <span id="orientation-count" class="orientation-count">1 / 6</span>
+                </div>
+              </div>
+            </div>
+            <div id="orientation-chips" class="orientation-chips" aria-label="Цикл ориентаций"></div>
+            <div class="orientation-tip">
+              <kbd>R</kbd> — следующая, <kbd>Shift</kbd>+<kbd>R</kbd> — предыдущая
+            </div>
+          </div>
+        </section>
+
+        <div class="progress-block">
+          <div class="progress-head">
+            <span class="label">Размещено</span>
+            <span id="progress" class="progress-value">0 / 0</span>
+          </div>
+          <div class="progress-track">
+            <div id="progress-bar" class="progress-fill"></div>
+          </div>
         </div>
 
         <div class="stats">
@@ -32,11 +64,7 @@
             <span id="timer" class="stat-value">0.0 с</span>
           </div>
           <div class="stat">
-            <span class="stat-label">Размещено</span>
-            <span id="progress" class="stat-value">0 / 0</span>
-          </div>
-          <div class="stat">
-            <span class="stat-label">Рекорд</span>
+            <span class="stat-label">Рекорд набора</span>
             <span id="record" class="stat-value">—</span>
           </div>
         </div>
@@ -44,18 +72,36 @@
         <div id="message" class="message" role="status" aria-live="polite"></div>
       </header>
 
+      <div id="placement-feedback" class="placement-feedback neutral" role="status" aria-live="polite">
+        <span class="feedback-dot"></span>
+        <span id="feedback-text">Наведите на палету — коробка примагнитится к краям</span>
+      </div>
+
       <nav class="toolbar panel" aria-label="Управление">
-        <button id="rotate-left" class="tool-btn" title="Повернуть (Q)">⟲</button>
-        <button id="rotate-right" class="tool-btn" title="Повернуть (E)">⟳</button>
-        <button id="undo-btn" class="tool-btn text-btn" title="Отменить последний ход">Отменить</button>
-        <button id="finish-btn" class="tool-btn primary text-btn">Завершить</button>
-        <button id="restart-btn" class="tool-btn text-btn">Заново</button>
+        <button id="rotate-btn" class="tool-btn rotate-btn" title="Повернуть (R). Shift+R — в обратную сторону">
+          <span class="btn-icon" aria-hidden="true">⟳</span>
+          <span>Повернуть</span>
+          <kbd class="btn-kbd">R</kbd>
+        </button>
+        <button id="undo-btn" class="tool-btn text-btn" title="Отменить последний ход">
+          <span class="btn-icon" aria-hidden="true">↶</span>
+          <span>Отменить</span>
+        </button>
+        <button id="finish-btn" class="tool-btn primary text-btn" title="Завершить сборку и узнать счёт">
+          <span class="btn-icon" aria-hidden="true">✓</span>
+          <span>Завершить</span>
+        </button>
+        <button id="restart-btn" class="tool-btn text-btn" title="Начать набор заново">
+          <span class="btn-icon" aria-hidden="true">↺</span>
+          <span>Заново</span>
+        </button>
       </nav>
 
-      <aside class="hint panel">
-        <div><b>ЛКМ</b> — поставить коробку</div>
-        <div><b>Q / E</b> — повернуть, <b>колесо</b> — масштаб</div>
-        <div><b>Перетаскивание</b> — вращать камеру</div>
+      <aside class="hint panel" aria-label="Подсказки">
+        <div><b>ЛКМ / тап</b> — поставить коробку</div>
+        <div><b>R</b> — повернуть, <b>Shift+R</b> — назад</div>
+        <div><b>Перетаскивание</b> — камера, <b>колесо</b> — масштаб</div>
+        <div class="hint-magnet">Коробка примагничивается к краям палеты и соседним коробкам.</div>
       </aside>
 
       <nav id="finish-bar" class="finish-bar panel" aria-label="Просмотр результата">

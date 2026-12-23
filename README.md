@@ -2,7 +2,7 @@
 
 Независимое от Godot и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-23, итерация 52). Библиотека `Compacty.Palletization`
+> **Статус:** MVP реализован (обновлено 2026-12-23, итерация 53). Библиотека `Compacty.Palletization`
 > (`net11.0`, без внешних зависимостей) и 168 тестов готовы и проходят в Debug и Release. Интеграция со
 > стандартным Godot через sidecar-хост `Compacty.Palletization.Host` (JSON-контракт, выбор стратегии
 > `--optimizer`, проверка ручной раскладки `--layout`) и игровое демо на чистом GDScript
@@ -30,7 +30,10 @@
 > `--compare` сохраняет отчёт сравнения стратегий и генераторов EP/EMS; в итерации 52 добавлен
 > web-first прототип `samples/WebDemo` — TypeScript + Vite + Three.js + C# WASM (ADR-051): та же
 > библиотека ядра и JSON-контракт хоста собираются в WebAssembly, статическая SPA готова к
-> размещению на любом хостинге и будущей упаковке в Tauri/Electron; в Phase 5 действуют правила `food` (только
+> размещению на любом хостинге и будущей упаковке в Tauri/Electron; в итерации 53 JSON-контракт
+> переведён на source-generated `System.Text.Json`, включён полный trimming (WASM-бандл уменьшен
+> с ~24,3 до ~3,9 МБ), добавлены магнит 25 мм с автопоиском позиции/уровня, понятный HUD и поворот
+> одной кнопкой `R`/`Shift+R` по кругу всех ориентаций (ADR-052); в Phase 5 действуют правила `food` (только
 > наверху), `water` (не на `water`) и `fragile` (только upright) (ADR-017…ADR-019);
 > см. [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -181,7 +184,10 @@ $env:COMPACTY_AUTOTEST = "1"
 `samples/WebDemo/` — статическая SPA с ручной палетизацией; ядро `Compacty.Palletization` не
 переписывалось и вызывается из браузера через C# WASM (`Microsoft.NET.Sdk.WebAssembly`) и тот же
 JSON-контракт, что у sidecar-хоста (`EvaluateLayout`, `Solve`, авторасчёт Beam-4 + EMS). Код не
-использует серверные API и готов к упаковке в Tauri/Electron для десктопа (ADR-051).
+использует серверные API и готов к упаковке в Tauri/Electron для десктопа (ADR-051). JSON-контракт
+хоста переведён на source-generated `System.Text.Json` (`HostJsonContext`, `HostResponseDtos`),
+WASM собирается с `PublishTrimmed=true` и `JsonSerializerIsReflectionEnabledByDefault=false`:
+`_framework` занимает ~3,86 МБ (15 файлов) вместо ~24,3 МБ без trimming (ADR-052).
 
 Требования: .NET SDK 11.0 с рабочей нагрузкой WASM (`dotnet workload install wasm-tools` — один раз),
 Node.js 20+ и npm.
@@ -196,11 +202,16 @@ npm run preview
 ```
 
 В прототипе: базовый и 4 сезонных набора, 3D-сцена Three.js (палеты, коробки, призрак, орбитальная
-камера), ручная укладка с сеткой 10 мм и поворотами `Q`/`E`, проверка каждого хода через
-`EvaluateLayout`, отмена хода, завершение, счёт и рекорды в `localStorage`, после финиша — авторасчёт
-`Beam-4 + EMS` и переключение вида между своей и автоматической раскладкой. WASM собирается без
-trimming (~24,3 МБ `_framework`), оптимизация размера отложена. Подробности, архитектура и ограничения
-— в [samples/WebDemo/README.md](samples/WebDemo/README.md).
+камера), ручная укладка с сеткой 10 мм и одной кнопкой поворота: `R` перебирает все разрешённые
+ориентации по кругу (`WDH → DWH → WHD → HWD → DHW → HDW`), `Shift+R` — в обратную сторону; состояние
+показано понятным названием, номером `N / 6` и чипами цикла. Механика примагничивания (`placement.ts`)
+притягивает коробку к граням палеты и соседних коробок в радиусе 25 мм, при недопустимой позиции
+автопоиском находит ближайшее свободное место (включая другие уровни палеты), при уводе курсора за
+палету прижимает призрак к краю; жёлтый призрак — примагничен, зелёный — сетка, красный — нельзя, а
+итоговую проверку хода выполняет `EvaluateLayout` C# WASM. Есть отмена хода, завершение, счёт и
+рекорды в `localStorage`, после финиша — авторасчёт `Beam-4 + EMS` и переключение вида между своей и
+автоматической раскладкой. Подробности, архитектура и ограничения — в
+[samples/WebDemo/README.md](samples/WebDemo/README.md).
 
 ## Бенчмарки
 
@@ -287,8 +298,8 @@ Compacty/
 │   │   ├── scripts/main.gd                   # 3D-сцена, HUD, легенда, ручная укладка, карточка финиша
 │   │   └── data/                             # sample_request.json, seasonal_*.json и примеры JSON для хоста/доков
 │   └── WebDemo/                         # web-first прототип: TypeScript + Vite + Three.js + C# WASM
-│       ├── wasm/Compacty.Wasm.csproj, wasm/CompactyWasm.cs  # JSExport-мост к ядру и контракту хоста
-│       ├── src/                              # main.ts, scene.ts, wasm.ts, types.ts, styles.css
+│       ├── wasm/Compacty.Wasm.csproj, wasm/CompactyWasm.cs  # JSExport-мост; full trim + source-gen JSON
+│       ├── src/                              # main.ts, placement.ts, scene.ts, wasm.ts, types.ts, styles.css
 │       ├── scripts/build-wasm.mjs            # чистая публикация WASM + копирование _framework
 │       └── public/data/                      # sample_request.json, seasonal_*.json
 ├── src/
@@ -309,6 +320,7 @@ Compacty/
 │   │   ├── Picking/                     # PickingPlanner: чанки по V_chunk, шаги, пометки
 │   │   └── Api/                         # PalletizationEngine, Request/Result, InputErrorCodes
 │   └── Compacty.Palletization.Host/     # sidecar-хост: JSON-запрос → PalletizationEngine → JSON-ответ
+│                                        # HostJsonContext/HostResponseDtos (source-gen JSON),
 │                                        # --optimizer beam[:N]|greedy|layer, --generator ep|ems, --layout
 ├── benchmarks/
 │   └── Compacty.Palletization.Benchmarks/  # BenchmarkDotNet + baseline-отчёт (MVP-11)
@@ -343,15 +355,22 @@ Compacty/
   управление мышью, поворот коробки кнопками `⟲`/`⟳` и `Q`/`E`, лимит пропуска 10%, счёт, рекорды и
   сравнение с авторасчётом после финиша; headless-проверка (`COMPACTY_AUTOTEST=1`) стартует ручную игру
   и проверяет первый ход через хост (`MANUAL_OK`/`OK`, код 0).
-- **Web-first прототип (ADR-051):** `samples/WebDemo/` — TypeScript + Vite + Three.js + C# WASM;
-  ядро и JSON-контракт хоста переиспользуются через `[JSExport]`-мост `CompactyWasm` (`Ping`,
-  `SolveDefault`, `Solve`, `EvaluateLayout`). Реализованы базовый и сезонные наборы, 3D-сцена,
-  ручная укладка с проверкой ходов через `EvaluateLayout`, повороты, отмена, финиш, счёт и рекорды в
-  `localStorage`, авторасчёт `Beam-4 + EMS` и переключение раскладок через компактную нижнюю панель.
-  `npm run build` (чистая публикация WASM → `tsc --noEmit` → `dist/`) проходит; проверено в браузере
-  (dev и preview) и Node-скриптом (`Ping → pong`, `SolveDefault → Solved 24/24`, `EvaluateLayout`
-  пустой раскладки → `ok=true`). Ограничения: `PublishTrimmed=false` (~24,3 МБ `_framework`), без
-  PWA/service worker и без десктоп-обёртки; ядро и 168 тестов не менялись.
+- **Web-first прототип (ADR-051, ADR-052):** `samples/WebDemo/` — TypeScript + Vite + Three.js + C#
+  WASM; ядро и JSON-контракт хоста переиспользуются через `[JSExport]`-мост `CompactyWasm` (`Ping`,
+  `SolveDefault`, `Solve`, `EvaluateLayout`). JSON-контракт переведён на source-generated
+  `System.Text.Json` (`HostJsonContext` + типизированные ответы `HostResponseDtos`), WASM собирается
+  с `PublishTrimmed=true`, `TrimMode=full`, `JsonSerializerIsReflectionEnabledByDefault=false`,
+  `InvariantGlobalization=true` и отключёнными EventSource/Metrics/MetadataUpdater/Debugger:
+  `_framework` уменьшен с ~24,3 МБ (187 файлов) до **~3,86 МБ (15 файлов)**. Реализованы базовый и
+  сезонные наборы, 3D-сцена, ручная укладка с сеткой 10 мм, магнит 25 мм к граням палеты/коробок,
+  автопоиск ближайшего свободного места и другого уровня, прижатие призрака к краю палеты, жёлтый
+  призрак при примагничивании, понятный HUD с чипами ориентаций и одной кнопкой поворота (`R` —
+  вперёд по кругу всех состояний, `Shift+R` — назад), русская подсказка допустимости хода, отмена,
+  финиш, счёт и рекорды в `localStorage`, авторасчёт `Beam-4 + EMS` и переключение раскладок через
+  компактную нижнюю панель. `npm run build` (чистая публикация WASM → `tsc --noEmit` → `dist/`)
+  проходит; проверено Node-смоуком (все 5 наборов `Solved`, `EvaluateLayout`, `Solve`, ошибки
+  протокола) и в браузере (dev и preview). Ядро не менялось; все 168 тестов проходят. Ограничения:
+  без PWA/service worker и без десктоп-обёртки; подсветка отличий и `PickingPlan` не переносились.
 - **Бенчмарки (MVP-11):** `benchmarks/Compacty.Palletization.Benchmarks` — BenchmarkDotNet и
   `--baseline`-отчёт (M-01…M-09) по 7 детерминированным наборам для стратегии по умолчанию; время —
   от 0,07 до ~0,52 с на набор (запас до 10 с), нарушений жёстких ограничений 0.

@@ -1,4 +1,3 @@
-using System.Text.Encodings.Web;
 using System.Text.Json;
 using Compacty.Palletization.Api;
 using Compacty.Palletization.Domain;
@@ -15,25 +14,6 @@ public static partial class HostContract
     public const string ErrorInternal = "InternalError";
 
     private static readonly string[] OrientationNames = Enum.GetNames<Orientation>();
-
-    private static readonly JsonSerializerOptions InputOptions = new()
-    {
-        PropertyNameCaseInsensitive = true,
-        ReadCommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true,
-    };
-
-    private static readonly JsonSerializerOptions OutputOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
-        WriteIndented = false,
-    };
-
-    private static readonly JsonSerializerOptions PrettyOutputOptions = new(OutputOptions)
-    {
-        WriteIndented = true,
-    };
 
     /// <summary>
     /// Builds a <see cref="PalletizationRequest"/> from JSON request text without solving it.
@@ -67,9 +47,9 @@ public static partial class HostContract
                 var lookup = BuildItemLookup(request);
                 var engine = new PalletizationEngine(selectedOptimizer);
                 var result = engine.Solve(request);
-                return JsonSerializer.Serialize(
+                return HostJson.SerializeResponse(
                     MapResult(result, lookup, selectedOptimizer),
-                    indented ? PrettyOutputOptions : OutputOptions);
+                    indented);
             },
             indented,
             mapArgumentErrors: false);
@@ -101,25 +81,18 @@ public static partial class HostContract
 
     internal static string ProtocolErrorJson(string code, string message, bool indented = false)
     {
-        return JsonSerializer.Serialize(
-            new
+        return HostJson.SerializeResponse(
+            new SolveResponseDto
             {
-                ok = false,
-                error = new { code, message },
-                status = (string?)null,
-                finalLayout = (object?)null,
-                evaluation = (object?)null,
-                unplaced = (object?)null,
-                inputErrors = (object?)null,
-                diagnostics = (object?)null,
-                pickingPlan = (object?)null,
+                Ok = false,
+                Error = new ErrorDto { Code = code, Message = message },
             },
-            indented ? PrettyOutputOptions : OutputOptions);
+            indented);
     }
 
     private static PalletizationRequest ParseRequest(string requestJson)
     {
-        var dto = JsonSerializer.Deserialize<SolveRequestDto>(requestJson, InputOptions);
+        var dto = HostJson.DeserializeRequest(requestJson);
 
         if (dto is null)
         {

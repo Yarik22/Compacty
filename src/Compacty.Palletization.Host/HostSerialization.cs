@@ -88,7 +88,7 @@ public static partial class HostContract
             };
         }
 
-        return JsonSerializer.Serialize(dto, indented ? PrettyOutputOptions : OutputOptions);
+        return HostJson.SerializeRequest(dto, indented);
     }
 
     private static List<string>? OrientationsToNames(OrientationSet set) =>

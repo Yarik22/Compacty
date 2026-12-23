@@ -1,8 +1,23 @@
 export const SCALE = 0.001;
 export const GRID_MM = 10;
+export const MAGNET_RADIUS_MM = 25;
 
 export const ORIENTATION_ORDER = ['WDH', 'DWH', 'WHD', 'HWD', 'DHW', 'HDW'] as const;
 export type Orientation = (typeof ORIENTATION_ORDER)[number];
+
+export const ORIENTATION_INFO: Record<Orientation, { title: string; baseHint: string }> = {
+  WDH: { title: 'Стоя', baseHint: 'основание ширина × глубина' },
+  DWH: { title: 'Стоя, повёрнут', baseHint: 'основание глубина × ширина' },
+  WHD: { title: 'На боку', baseHint: 'вертикаль — глубина' },
+  HWD: { title: 'На боку, повёрнут', baseHint: 'вертикаль — глубина' },
+  DHW: { title: 'На торце', baseHint: 'вертикаль — ширина' },
+  HDW: { title: 'На торце, повёрнут', baseHint: 'вертикаль — ширина' },
+};
+
+export const TYPE_COLOR_HEX = [
+  0x5a9ee6, 0xeb9440, 0x6bc784, 0xdc6773, 0xb88cdb, 0xf2d659,
+  0x40c7d1, 0xadd14d, 0xb8845c, 0xc7ccd6, 0x8ca6f2, 0x809959,
+];
 
 export interface Size3 {
   width: number;
@@ -35,6 +50,7 @@ export interface Item {
   id: string;
   typeId: string;
   allowedOrientations?: string[];
+  extraTags?: string[];
 }
 
 export interface SupportSettings {
@@ -235,4 +251,20 @@ export function snap(value: number, step = GRID_MM): number {
 
 export function clamp(value: number, min: number, max: number): number {
   return Math.max(min, Math.min(max, value));
+}
+
+export function typeColorHex(request: RequestData, typeId: string): number {
+  const index = request.itemTypes.findIndex((type) => type.id === typeId);
+  if (index < 0) {
+    return 0x8fa3bf;
+  }
+  return TYPE_COLOR_HEX[index % TYPE_COLOR_HEX.length];
+}
+
+export function formatTypeName(typeId: string): string {
+  return typeId
+    .split('-')
+    .filter(Boolean)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join(' ');
 }

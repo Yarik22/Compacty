@@ -1,6 +1,6 @@
 # Architecture
 
-> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-23, итерация 52). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). В итерациях 5–6 добавлены интеграция со стандартным Godot через sidecar-хост (§15, ADR-015) и бенчмарк-инфраструктура MVP-11 (§14, `benchmarks/`); в Phase 4 генерация координат вынесена в `ICandidateGenerator`, состояние палеты — в клонируемый `PalletSearchState`, добавлены `BeamSearchOptimizer`, `LayerBasedOptimizer` и отчёт сравнения `--compare`; стратегия по умолчанию — Beam Search ширины 4 (ADR-016), в итерации 48 усиленная контактной эвристикой, box-top якорями и портфелем эвристик (ADR-047); в итерации 49 добавлен отдельный EMS-генератор `EmptyMaximalSpaceCandidateGenerator` (ADR-048), в итерации 50 — best-fit EMS по остаточному объёму пространства и портфель из трёх профилей `ContactFirst` (ADR-049), в итерации 51 EMS выбран генератором кандидатов по умолчанию (ADR-050). В Phase 5 добавлены правила `food` (ADR-017), `water` (ADR-018) и `fragile` (ADR-019); в итерации 21 начат игровой слой — ручная укладка через `EvaluateLayout`/`--layout`, счёт и рекорды (ADR-020); в итерациях 22–47 Godot-демо сведено к минимальному ручному режиму: HUD без XYZ/паллеты/ориентации/лимита и без кнопок, `R` — рестарт с подтверждением, `Shift+Q`/`Shift+E` — вертикальный поворот, `Q`/`E` — горизонтальный наклон с автопоиском места после поворота (включая другие уровни палеты) и подбором видимой разрешённой оси при симметрии/ограничениях, удаление коробок ПКМ с подсветкой при удержании и обязательной повторной установкой (пропуск и отмена по `S` удалены), автопоиск ближайшей допустимой позиции с межуровневым fallback (включая увод курсора за край палеты), удержание призрака у края палеты, плавная анимация, переключение 3D-сцены между ручной и автоматической раскладкой после финиша, компактная карточка финиша (счёт, «Подсветить отличия», смена раскладки, «Начать заново») и подсветка различий раскладок (сопоставление одинаковых коробок по месту, допуск сдвига 2 см, подсветка строго по своей стороне), базовый набор из 12 SKU Żabka и 4 сезонных набора по 8 уникальных SKU (всего 32 уникальных сезонных SKU, без базовых якорей) с автовыбором по месяцу, справочные веса без критериев (ADR-021…ADR-050). В итерации 52 добавлен web-first прототип `samples/WebDemo` на TypeScript + Vite + Three.js с ядром, собранным в C# WASM, и тем же JSON-контрактом хоста (ADR-051).
+> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-23, итерация 53). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). В итерациях 5–6 добавлены интеграция со стандартным Godot через sidecar-хост (§15, ADR-015) и бенчмарк-инфраструктура MVP-11 (§14, `benchmarks/`); в Phase 4 генерация координат вынесена в `ICandidateGenerator`, состояние палеты — в клонируемый `PalletSearchState`, добавлены `BeamSearchOptimizer`, `LayerBasedOptimizer` и отчёт сравнения `--compare`; стратегия по умолчанию — Beam Search ширины 4 (ADR-016), в итерации 48 усиленная контактной эвристикой, box-top якорями и портфелем эвристик (ADR-047); в итерации 49 добавлен отдельный EMS-генератор `EmptyMaximalSpaceCandidateGenerator` (ADR-048), в итерации 50 — best-fit EMS по остаточному объёму пространства и портфель из трёх профилей `ContactFirst` (ADR-049), в итерации 51 EMS выбран генератором кандидатов по умолчанию (ADR-050). В Phase 5 добавлены правила `food` (ADR-017), `water` (ADR-018) и `fragile` (ADR-019); в итерации 21 начат игровой слой — ручная укладка через `EvaluateLayout`/`--layout`, счёт и рекорды (ADR-020); в итерациях 22–47 Godot-демо сведено к минимальному ручному режиму: HUD без XYZ/паллеты/ориентации/лимита и без кнопок, `R` — рестарт с подтверждением, `Shift+Q`/`Shift+E` — вертикальный поворот, `Q`/`E` — горизонтальный наклон с автопоиском места после поворота (включая другие уровни палеты) и подбором видимой разрешённой оси при симметрии/ограничениях, удаление коробок ПКМ с подсветкой при удержании и обязательной повторной установкой (пропуск и отмена по `S` удалены), автопоиск ближайшей допустимой позиции с межуровневым fallback (включая увод курсора за край палеты), удержание призрака у края палеты, плавная анимация, переключение 3D-сцены между ручной и автоматической раскладкой после финиша, компактная карточка финиша (счёт, «Подсветить отличия», смена раскладки, «Начать заново») и подсветка различий раскладок (сопоставление одинаковых коробок по месту, допуск сдвига 2 см, подсветка строго по своей стороне), базовый набор из 12 SKU Żabka и 4 сезонных набора по 8 уникальных SKU (всего 32 уникальных сезонных SKU, без базовых якорей) с автовыбором по месяцу, справочные веса без критериев (ADR-021…ADR-050). В итерации 52 добавлен web-first прототип `samples/WebDemo` на TypeScript + Vite + Three.js с ядром, собранным в C# WASM, и тем же JSON-контрактом хоста (ADR-051); в итерации 53 JSON-контракт переведён на source-generated `System.Text.Json`, включён полный trimming WASM (бандл ~3,86 МБ вместо ~24,3 МБ), добавлены магнит 25 мм с автопоиском позиции/уровня, понятный HUD и поворот одной кнопкой `R`/`Shift+R` по кругу всех ориентаций (ADR-052).
 > Язык и технологическая основа утверждены (C# / .NET, Q-01). Контракты в разделах 5, 7–11 соответствуют коду `src/Compacty.Palletization`; расширения, помеченные «план», в MVP не реализованы.
 
 ## 1. Принципы
@@ -638,7 +638,9 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   {id, beamWidth}|null, finalLayout, evaluation, unplaced, inputErrors, diagnostics, pickingPlan }`.
   При `--layout` вход — `{ placements:[{itemId,palletId,orientation,origin:{x,y,z}}], unplaced:[itemId] }`;
   ответ тот же, `optimizer = null`, `diagnostics = null`, а нарушения хода/раскладки перечислены в
-  `evaluation.violations`.
+  `evaluation.violations`. Сериализация/десериализация контракта — source-generated
+  (`HostJsonContext`, типизированные `HostResponseDtos`), без reflection; это позволяет включать
+  trimming в WASM-сборке (§15, `samples/WebDemo`).
 - **Семантика ошибок.** Ошибки протокола (не JSON / неверная форма / доменные исключения конструкторов)
   → `ok=false`, `error.code` ∈ `InvalidJson`/`InvalidRequest`/`InternalError`. Ошибки входа движка →
   `ok=true`, `status="InvalidInput"`, `inputErrors` (канонические коды `InputErrorCodes`), остальные поля
@@ -804,39 +806,60 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   `COMPACTY_AUTOTEST=1` запускает ручную игру на демо-наборе, проверяет первый ход через `--layout`,
   печатает `MANUAL_OK`/`OK` и завершается с кодом 0/1.
 
-### Web-first прототип (`samples/WebDemo`, ADR-051)
+### Web-first прототип (`samples/WebDemo`, ADR-051, ADR-052)
 
 - **Назначение.** Статическая SPA без серверной части: TypeScript + Vite + Three.js, ядро
   `Compacty.Palletization` не переписывается, а компилируется в WebAssembly. Та же сборка позже
   упаковывается в Tauri/Electron для десктопа (`base: './'` в Vite, ресурсы по относительным путям).
-- **C# WASM-мост.** `samples/WebDemo/wasm/Compacty.Wasm.csproj` использует
-  `Microsoft.NET.Sdk.WebAssembly` (`net11.0`, `OutputType=Exe`, `PublishTrimmed=false`,
-  `InvariantGlobalization=true`, `JsonSerializerIsReflectionEnabledByDefault=true`), ссылается на
-  `src/Compacty.Palletization` и подключает исходники JSON-контракта хоста (`Host*.cs`, кроме
-  `Program.cs`/`HostCli.cs`) связанными `Compile`-файлами. Так контракт остаётся единым источником
-  истины без ссылки на Exe-проект хоста (иначе `NETSDK1150`). `CompactyWasm` экспортирует
-  `[JSExport]`: `Ping()`, `SolveDefault(requestJson)`, `Solve(requestJson, optimizerSpec,
-  generatorSpec)`, `EvaluateLayout(requestJson, layoutJson)`.
+- **C# WASM-мост и trimming.** `samples/WebDemo/wasm/Compacty.Wasm.csproj` использует
+  `Microsoft.NET.Sdk.WebAssembly` (`net11.0`, `OutputType=Exe`, `PublishTrimmed=true`,
+  `TrimMode=full`, `JsonSerializerIsReflectionEnabledByDefault=false`, `InvariantGlobalization=true`,
+  `StackTraceSupport=false`, `WasmEnableSIMD=false`, отключённые EventSource/Metrics/
+  MetadataUpdater/Debugger), ссылается на `src/Compacty.Palletization` и подключает исходники
+  JSON-контракта хоста (`HostContract.cs`, `HostDtos.cs`, `HostResponseDtos.cs`,
+  `HostJsonContext.cs`, `HostMapping.cs`, `HostManualLayout.cs`, `HostParsing.cs`,
+  `HostRequestParsing.cs`, `HostOptimizer.cs`, `HostProtocolException.cs`; без `Program.cs`/
+  `HostCli.cs`/`HostSerialization.cs`) связанными `Compile`-файлами. Так контракт остаётся единым
+  источником истины без ссылки на Exe-проект хоста (иначе `NETSDK1150`). JSON-контракт хоста
+  использует source-generated `System.Text.Json`: `HostJsonContext` (`JsonSerializerContext`)
+  покрывает DTO запроса, ручной раскладки и типизированный ответ (`HostResponseDtos.cs`), а
+  `HostJson` пишет компактный/`--pretty` JSON через `Utf8JsonWriter` с `UnsafeRelaxedJsonEscaping`.
+  Reflection-based сериализация в WASM отключена. `CompactyWasm` экспортирует `[JSExport]`:
+  `Ping()`, `SolveDefault(requestJson)`, `Solve(requestJson, optimizerSpec, generatorSpec)`,
+  `EvaluateLayout(requestJson, layoutJson)`.
+- **Размер бандла.** `_framework` содержит 15 файлов общим размером ~3,86 МБ (нативный runtime
+  ~1,48 МБ, `System.Private.CoreLib` ~1,28 МБ) против ~24,3 МБ / 187 файлов без trimming.
 - **Загрузка в браузере.** `src/wasm.ts` динамически импортирует
   `${BASE_URL}wasm/_framework/dotnet.js`, вызывает `dotnet.create()`, получает
   `getAssemblyExports('Compacty.Wasm')` и возвращает `CompactyWasm`. `scripts/build-wasm.mjs`
   очищает `.wasm-publish` и Release-выходы `wasm/bin`, `wasm/obj`, публикует WASM и копирует
   `_framework` (без `.br`/`.gz`) в `public/wasm/_framework`; очистка обязательна, чтобы старые
-  хешированные ассеты (например, от trimming-экспериментов) не расходились с манифестом `dotnet.js`.
-- **Игровой слой.** `src/main.ts` загружает `public/data/sample_request.json` и `seasonal_*.json`
-  (те же данные, что в Godot-демо), ведёт состояние ручной укладки, перебор разрешённых ориентаций
-  (`WDH`/`DWH`/`WHD`/`HWD`/`DHW`/`HDW`), сетку 10 мм, проверку каждого хода через `EvaluateLayout`
-  (зелёный/красный призрак, при нарушении ход отклоняется с текстом нарушения), отмену последнего
-  хода, финиш, счёт `100×placed + 25×placed при воротах + 500 за Solved − штраф за время`, рекорды в
-  `localStorage` (`compacty-web-records-v1`). После финиша `Solve(requestJson, 'beam:4', 'ems')`
-  считает автораскладку; карточка результата показывает сравнение, кнопка «Показать авторасчёт»
-  скрывает карточку и открывает компактную нижнюю панель для переключения своей/автоматической
-  раскладки и возврата к результату. `src/scene.ts` строит сцену Three.js: палеты с рамками
-  предельной высоты и подписями, коробки цветов типов, призрак, raycast по полу/коробкам, орбитальная
-  камера (`OrbitControls`) с мышью и touch.
-- **Ограничения.** `PublishTrimmed=false` из-за reflection-based `System.Text.Json` в `HostContract`:
-  `_framework` занимает ~24,3 МБ (187 файлов); PWA/service worker и десктоп-обёртка не добавлены;
-  подсветка отличий раскладок и `PickingPlan` в прототипе отсутствуют. Ядро и хост не менялись.
+  хешированные ассеты не расходились с манифестом `dotnet.js`.
+- **Игровой слой и примагничивание.** `src/main.ts` загружает `public/data/sample_request.json` и
+  `seasonal_*.json` (те же данные, что в Godot-демо), ведёт состояние ручной укладки и показывает
+  понятный HUD (цвет типа, артикул, габариты, вес, прогресс-бар, время, рекорд, русская подсказка
+  допустимости хода). Повороты — одной кнопкой «Повернуть» и клавишами `R` (вперёд) / `Shift+R`
+  (назад): перебираются все разрешённые ориентации по кругу
+  (`WDH → DWH → WHD → HWD → DHW → HDW`), состояние показывается названием («Стоя», «На боку»,
+  «На торце» и т.п.), номером `N / 6` и чипами цикла. `src/placement.ts` повторяет механику Godot:
+  сетка 10 мм, магнитный радиус 25 мм к граням палеты и соседних коробок (приоритет — совмещение
+  по обеим осям), при недопустимой позиции автопоиск идёт по граням/кольцам сетки (до 10 шагов),
+  затем по другим уровням палеты (пол и верхушки коробок), при уводе курсора за палету призрак
+  прижимается к краю (луч пересекает плоскость пола активной палеты). Итоговую допустимость хода
+  проверяет `EvaluateLayout` C# WASM (границы, высота, пересечения, опора, `food`/`water`/`fragile`);
+  призрак плавно подтягивается, зелёный — сетка, жёлтый — примагничен, красный — нельзя; нарушения
+  показываются понятными русскими фразами. Отмена хода, финиш, счёт
+  `100×placed + 25×placed при воротах + 500 за Solved − штраф за время`, рекорды в `localStorage`
+  (`compacty-web-records-v1`). После финиша `Solve(requestJson, 'beam:4', 'ems')` считает
+  автораскладку; карточка результата показывает сравнение, кнопка «Показать авторасчёт» скрывает
+  карточку и открывает компактную нижнюю панель для переключения своей/автоматической раскладки и
+  возврата к результату. `src/scene.ts` строит сцену Three.js: палеты с рамками предельной высоты и
+  подписями, коробки цветов типов, призрак с плавной анимацией, raycast по полу/коробкам и плоскости
+  пола, орбитальная камера (`OrbitControls`) с мышью и touch.
+- **Ограничения.** Оставшиеся ~3,86 МБ — в основном нативный runtime и CoreLib; сжатие `.br`/`.gz`
+  на сервере не настроено. PWA/service worker и десктоп-обёртка не добавлены; подсветка отличий
+  раскладок и `PickingPlan` в прототипе отсутствуют. Ядро не менялось; JSON-контракт хоста
+  (source-gen DTO) покрыт тестами `Host/`.
 
 ## 16. Структура проекта (фактическая)
 
@@ -864,9 +887,11 @@ src/Compacty.Palletization/              # class library net11.0, без NuGet-�
 src/Compacty.Palletization.Host/          # sidecar-хост (Exe, net11.0): JSON-контракт
   HostContract.cs  # SolveToJson, конверт { ok, error, ... }, режимы вызова
   HostDtos.cs      # DTO запроса (палеты, типы, товары, настройки)
+  HostResponseDtos.cs # типизированные DTO ответа (раскладка, оценка, план, диагностика, optimizer)
+  HostJsonContext.cs  # source-generated JsonSerializerContext + HostJson (Utf8JsonWriter, UnsafeRelaxed)
   HostRequestParsing.cs / HostParsing.cs  # DTO → Domain, парсинг Ratio/ориентаций, пути ошибок
-  HostMapping.cs   # PalletizationResult → JSON-ответ (раскладка, оценка, план, диагностика, optimizer)
-  HostSerialization.cs # PalletizationRequest → JSON (round-trip с BuildRequest)
+  HostMapping.cs   # PalletizationResult → DTO ответа (раскладка, оценка, план, диагностика, optimizer)
+  HostSerialization.cs # PalletizationRequest → JSON (round-trip с BuildRequest; только хост)
   HostOptimizer.cs, HostCli.cs            # разбор --optimizer (beam[:N]/greedy/layer), --generator (ep/ems), --layout, CLI
   HostManualLayout.cs                     # EvaluateLayoutToJson: проверка/оценка ручной раскладки
   HostProtocolException.cs, Program.cs    # ошибки протокола; main (file/--stdio, коды выхода)
@@ -875,8 +900,8 @@ samples/GodotDemo/                        # игровое демо на GDScrip
   data/                                   # демо-набор sample_request.json и примеры JSON для хоста/доков
   scripts/palletization_client.gd, scripts/main.gd  # клиент хоста; 3D, HUD, легенда, игра
 samples/WebDemo/                          # web-first прототип: TypeScript + Vite + Three.js + C# WASM
-  wasm/Compacty.Wasm.csproj, wasm/CompactyWasm.cs  # JSExport-мост к ядру и JSON-контракту хоста
-  src/main.ts, scene.ts, wasm.ts, types.ts, styles.css  # SPA, Three.js-сцена, загрузка dotnet.js
+  wasm/Compacty.Wasm.csproj, wasm/CompactyWasm.cs  # JSExport-мост; full trim + source-gen JSON
+  src/main.ts, placement.ts, scene.ts, wasm.ts, types.ts, styles.css  # SPA, магнит/автопоиск, Three.js, dotnet.js
   scripts/build-wasm.mjs                  # чистая публикация WASM и копирование _framework
   public/data/                            # sample_request.json, seasonal_*.json
   index.html, package.json, tsconfig.json, vite.config.ts, README.md

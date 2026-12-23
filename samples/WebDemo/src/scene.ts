@@ -1,12 +1,16 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
-import { SCALE, type Pallet, type RenderPlacement, type RequestData, type Size3, type Vec3Mm } from './types';
+import {
+  SCALE,
+  TYPE_COLOR_HEX,
+  type Pallet,
+  type RenderPlacement,
+  type RequestData,
+  type Size3,
+  type Vec3Mm,
+} from './types';
 
 const PALLET_GAP_MM = 300;
-const TYPE_COLOR_HEX = [
-  0x5a9ee6, 0xeb9440, 0x6bc784, 0xdc6773, 0xb88cdb, 0xf2d659,
-  0x40c7d1, 0xadd14d, 0xb8845c, 0xc7ccd6, 0x8ca6f2, 0x809959,
-];
 
 interface PalletVisual {
   pallet: Pallet;
@@ -19,6 +23,7 @@ export interface PickedPoint {
   localX: number;
   localY: number;
   topZ: number;
+  kind: 'box' | 'floor' | 'plane';
 }
 
 export interface GhostPlacement {
@@ -26,6 +31,7 @@ export interface GhostPlacement {
   size: Size3;
   origin: Vec3Mm;
   valid: boolean;
+  magnetized?: boolean;
 }
 
 export class PackingScene {
@@ -39,6 +45,10 @@ export class PackingScene {
   private readonly ghostRoot = new THREE.Group();
   private readonly ghostMesh: THREE.Mesh;
   private readonly ghostMaterial: THREE.MeshStandardMaterial;
+  private readonly ghostEdgesMaterial: THREE.LineBasicMaterial;
+  private readonly ghostTargetPosition = new THREE.Vector3();
+  private readonly ghostTargetScale = new THREE.Vector3(1, 1, 1);
+  private readonly clock = new THREE.Clock();
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
   private readonly palletVisuals = new Map<string, PalletVisual>();
@@ -46,6 +56,8 @@ export class PackingScene {
   private basePickables: THREE.Mesh[] = [];
   private pickables: THREE.Mesh[] = [];
   private request: RequestData | null = null;
+  private activePalletId: string | null = null;
+  private ghostValid = true;
   private readonly resizeObserver: ResizeObserver;
 
   constructor(container: HTMLElement) {
@@ -96,9 +108,14 @@ export class PackingScene {
     });
     this.ghostMesh = new THREE.Mesh(ghostGeometry, this.ghostMaterial);
     this.ghostRoot.add(this.ghostMesh);
+    this.ghostEdgesMaterial = new THREE.LineBasicMaterial({
+      color: 0xffffff,
+      transparent: true,
+      opacity: 0.9,
+    });
     const ghostEdges = new THREE.LineSegments(
       new THREE.EdgesGeometry(ghostGeometry),
-      new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }),
+      this.ghostEdgesMaterial,
     );
     this.ghostMesh.add(ghostEdges);
     this.ghostRoot.visible = false;
@@ -130,6 +147,7 @@ export class PackingScene {
       this.typeColors.set(type.id, new THREE.Color(TYPE_COLOR_HEX[index % TYPE_COLOR_HEX.length]));
     });
 
+    this.activePalletId = request.pallets[0]?.id ?? null;
     const totalWidthMm =
       request.pallets.reduce((sum, pallet) => sum + pallet.width, 0) +
       PALLET_GAP_MM * Math.max(0, request.pallets.length - 1);
@@ -218,19 +236,33 @@ export class PackingScene {
     }
 
     const size = candidate.size;
-    this.ghostMesh.scale.set(
+    this.ghostTargetScale.set(
       Math.max(0.001, size.width * SCALE),
       Math.max(0.001, size.height * SCALE),
       Math.max(0.001, size.depth * SCALE),
     );
-    this.ghostMesh.position.copy(this.toWorld(candidate.palletId, size, candidate.origin));
-    this.ghostMaterial.color.set(candidate.valid ? 0x4ade80 : 0xf87171);
+    this.ghostTargetPosition.copy(this.toWorld(candidate.palletId, size, candidate.origin));
+    this.ghostValid = candidate.valid;
+    const magnetized = candidate.valid && candidate.magnetized === true;
+    const mainColor = candidate.valid ? (magnetized ? 0xfacc15 : 0x4ade80) : 0xf87171;
+    this.ghostMaterial.color.set(mainColor);
+    this.ghostMaterial.emissive.set(mainColor);
+    this.ghostMaterial.emissiveIntensity = magnetized ? 0.32 : 0.16;
     this.ghostMaterial.opacity = candidate.valid ? 0.42 : 0.34;
+    this.ghostEdgesMaterial.color.set(
+      candidate.valid ? (magnetized ? 0xfff3bf : 0xffffff) : 0xffd6d6,
+    );
+
+    const wasVisible = this.ghostRoot.visible;
+    if (!wasVisible) {
+      this.ghostMesh.position.copy(this.ghostTargetPosition);
+      this.ghostMesh.scale.copy(this.ghostTargetScale);
+    }
     this.ghostRoot.visible = true;
   }
 
-  pick(clientX: number, clientY: number): PickedPoint | null {
-    if (!this.request || this.pickables.length === 0) {
+  pickOrPlane(clientX: number, clientY: number): PickedPoint | null {
+    if (!this.request || this.request.pallets.length === 0) {
       return null;
     }
     const rect = this.renderer.domElement.getBoundingClientRect();
@@ -240,26 +272,53 @@ export class PackingScene {
     this.pointerNdc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
     this.pointerNdc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
+
     const hits = this.raycaster.intersectObjects(this.pickables, false);
-    if (hits.length === 0) {
-      return null;
+    if (hits.length > 0) {
+      const hit = hits[0];
+      const palletId = hit.object.userData.palletId;
+      if (typeof palletId !== 'string') {
+        return null;
+      }
+      const visual = this.palletVisuals.get(palletId);
+      if (!visual) {
+        return null;
+      }
+      const rawTopZ = hit.object.userData.topZ;
+      const topZ = typeof rawTopZ === 'number' ? rawTopZ : 0;
+      const isBox = typeof hit.object.userData.itemId === 'string';
+      this.activePalletId = palletId;
+      return {
+        palletId,
+        localX: (hit.point.x - visual.offsetX) / SCALE + visual.pallet.width / 2,
+        localY: (hit.point.z - visual.offsetZ) / SCALE + visual.pallet.depth / 2,
+        topZ,
+        kind: isBox ? 'box' : 'floor',
+      };
     }
-    const hit = hits[0];
-    const palletId = hit.object.userData.palletId;
-    if (typeof palletId !== 'string') {
-      return null;
-    }
-    const visual = this.palletVisuals.get(palletId);
+
+    const activePallet =
+      (this.activePalletId ? this.palletVisuals.get(this.activePalletId)?.pallet : undefined) ??
+      this.request.pallets[0];
+    const visual = this.palletVisuals.get(activePallet.id);
     if (!visual) {
       return null;
     }
-    const rawTopZ = hit.object.userData.topZ;
-    const topZ = typeof rawTopZ === 'number' ? rawTopZ : 0;
+    const ray = this.raycaster.ray;
+    if (ray.direction.y >= -0.0001) {
+      return null;
+    }
+    const planeT = -ray.origin.y / ray.direction.y;
+    if (planeT <= 0) {
+      return null;
+    }
+    const point = ray.origin.clone().addScaledVector(ray.direction, planeT);
     return {
-      palletId,
-      localX: (hit.point.x - visual.offsetX) / SCALE + visual.pallet.width / 2,
-      localY: (hit.point.z - visual.offsetZ) / SCALE + visual.pallet.depth / 2,
-      topZ,
+      palletId: activePallet.id,
+      localX: (point.x - visual.offsetX) / SCALE + activePallet.width / 2,
+      localY: (point.z - visual.offsetZ) / SCALE + activePallet.depth / 2,
+      topZ: 0,
+      kind: 'plane',
     };
   }
 
@@ -330,6 +389,7 @@ export class PackingScene {
     }
     this.clearBoxes();
     this.palletVisuals.clear();
+    this.activePalletId = null;
     this.basePickables = [];
     this.pickables = [];
     this.updateGhost(null);
@@ -366,7 +426,17 @@ export class PackingScene {
   }
 
   private animate(): void {
+    const delta = Math.min(0.05, this.clock.getDelta());
+    const elapsed = this.clock.elapsedTime;
     this.controls.update();
+    if (this.ghostRoot.visible) {
+      const factor = 1 - Math.exp(-delta * 20);
+      this.ghostMesh.position.lerp(this.ghostTargetPosition, factor);
+      this.ghostMesh.scale.lerp(this.ghostTargetScale, factor);
+      if (this.ghostValid) {
+        this.ghostMaterial.opacity = 0.4 + 0.06 * Math.sin(elapsed * 5);
+      }
+    }
     this.renderer.render(this.scene, this.camera);
     requestAnimationFrame(() => this.animate());
   }

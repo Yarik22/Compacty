@@ -2,15 +2,21 @@ import './styles.css';
 import { PackingScene, type GhostPlacement } from './scene';
 import { loadCompactyWasm, type CompactyWasmApi } from './wasm';
 import {
+  findMagnetPlacement,
+  placedBoxesForPallet,
+  type PickedSurfacePoint,
+} from './placement';
+import {
+  ORIENTATION_INFO,
   SET_DEFINITIONS,
   allowedOrientationsFor,
   applyOrientation,
   buildLookups,
-  clamp,
   formatSeconds,
+  formatTypeName,
   formatWeight,
-  snap,
   statusLabel,
+  typeColorHex,
   type HostEvaluation,
   type HostResult,
   type Item,
@@ -28,6 +34,12 @@ interface HoverCandidate {
   ghost: GhostPlacement;
   valid: boolean;
   reason: string;
+  violationCode: string;
+  magnetX: boolean;
+  magnetY: boolean;
+  levelFallback: boolean;
+  autoAdjusted: boolean;
+  clampedToEdge: boolean;
 }
 
 interface RecordEntry {
@@ -40,6 +52,7 @@ interface RecordEntry {
 }
 
 const RECORDS_KEY = 'compacty-web-records-v1';
+const FEEDBACK_IDLE = 'Наведите на палету — коробка примагнитится к краям';
 
 function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -54,12 +67,19 @@ const elements = {
   setSelect: byId<HTMLSelectElement>('set-select'),
   currentName: byId<HTMLDivElement>('current-name'),
   currentMeta: byId<HTMLDivElement>('current-meta'),
+  itemSwatch: byId<HTMLSpanElement>('item-swatch'),
+  orientationBlock: byId<HTMLDivElement>('orientation-block'),
+  orientationTitle: byId<HTMLSpanElement>('orientation-title'),
+  orientationCount: byId<HTMLSpanElement>('orientation-count'),
+  orientationChips: byId<HTMLDivElement>('orientation-chips'),
   timer: byId<HTMLSpanElement>('timer'),
   progress: byId<HTMLSpanElement>('progress'),
+  progressBar: byId<HTMLDivElement>('progress-bar'),
   record: byId<HTMLSpanElement>('record'),
   message: byId<HTMLDivElement>('message'),
-  rotateLeft: byId<HTMLButtonElement>('rotate-left'),
-  rotateRight: byId<HTMLButtonElement>('rotate-right'),
+  feedback: byId<HTMLDivElement>('placement-feedback'),
+  feedbackText: byId<HTMLSpanElement>('feedback-text'),
+  rotateBtn: byId<HTMLButtonElement>('rotate-btn'),
   undo: byId<HTMLButtonElement>('undo-btn'),
   finish: byId<HTMLButtonElement>('finish-btn'),
   restart: byId<HTMLButtonElement>('restart-btn'),
@@ -149,8 +169,7 @@ function bindUi(): void {
     });
   });
 
-  elements.rotateLeft.addEventListener('click', () => rotate(-1));
-  elements.rotateRight.addEventListener('click', () => rotate(1));
+  elements.rotateBtn.addEventListener('click', () => rotate(1));
   elements.undo.addEventListener('click', () => undo());
   elements.finish.addEventListener('click', () => finishGame());
   elements.restart.addEventListener('click', () => resetGame());
@@ -165,16 +184,13 @@ function bindUi(): void {
     if (target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) {
       return;
     }
-    if (finished) {
+    if (finished || event.ctrlKey || event.metaKey || event.altKey) {
       return;
     }
     const key = event.key.toLowerCase();
-    if (key === 'q' || key === 'й') {
+    if (event.code === 'KeyR' || key === 'r' || key === 'к') {
       event.preventDefault();
-      rotate(-1);
-    } else if (key === 'e' || key === 'у') {
-      event.preventDefault();
-      rotate(1);
+      rotate(event.shiftKey ? -1 : 1);
     }
   });
 }
@@ -194,6 +210,9 @@ function bindSceneInput(): void {
       if (dx * dx + dy * dy > 36) {
         pointerMoved = true;
       }
+      if (pointerMoved) {
+        return;
+      }
     }
     if (event.pointerType === 'mouse' || !pointerDown) {
       scheduleHover(event.clientX, event.clientY);
@@ -206,23 +225,34 @@ function bindSceneInput(): void {
     if (!down || down.pointerId !== event.pointerId) {
       return;
     }
-    if (!pointerMoved && down.button === 0) {
+    const moved = pointerMoved;
+    pointerMoved = false;
+    if (!moved && down.button === 0) {
+      lastPointer = { x: event.clientX, y: event.clientY };
       updateHover(event.clientX, event.clientY);
       tryPlace();
+      if (!finished) {
+        scheduleHover(event.clientX, event.clientY);
+      }
+    } else if (event.pointerType === 'mouse') {
+      scheduleHover(event.clientX, event.clientY);
     }
   });
 
   canvas.addEventListener('pointercancel', () => {
     pointerDown = null;
+    pointerMoved = false;
   });
 
-  canvas.addEventListener('pointerleave', () => {
-    if (!pointerDown) {
-      lastPointer = null;
-      hover = null;
-      lastValidationKey = '';
-      scene.updateGhost(null);
+  canvas.addEventListener('pointerleave', (event) => {
+    if (pointerDown || event.pointerType === 'touch') {
+      return;
     }
+    lastPointer = null;
+    hover = null;
+    lastValidationKey = '';
+    scene.updateGhost(null);
+    setFeedback('neutral', FEEDBACK_IDLE);
   });
 }
 
@@ -256,7 +286,7 @@ function resetGame(): void {
   pointerMoved = false;
   scene.updateGhost(null);
   scene.renderPlacements([]);
-  document.body.classList.remove('viewing-auto');
+  document.body.classList.remove('viewing-auto', 'finished');
   elements.finishOverlay.classList.remove('visible');
   elements.finishBar.classList.remove('visible');
   elements.finishCompare.textContent = '';
@@ -267,6 +297,7 @@ function resetGame(): void {
   clearMessage();
   updateTimerDisplay();
   updateHud();
+  setFeedback('neutral', FEEDBACK_IDLE);
 }
 
 function currentItemInfo(): { item: Item; type: ItemType } | null {
@@ -301,6 +332,21 @@ function currentOrientation(): Orientation {
   return currentChoices[orientationIndex];
 }
 
+function renderOrientationChips(choices: Orientation[], activeIndex: number): void {
+  const chips = choices.map((choice, index) => {
+    const chip = document.createElement('span');
+    chip.className = index === activeIndex ? 'orientation-chip active' : 'orientation-chip';
+    chip.textContent = choice;
+    const orientationInfo = ORIENTATION_INFO[choice];
+    chip.title = `${orientationInfo.title} · ${orientationInfo.baseHint}`;
+    if (index === activeIndex) {
+      chip.setAttribute('aria-current', 'true');
+    }
+    return chip;
+  });
+  elements.orientationChips.replaceChildren(...chips);
+}
+
 function updateHud(): void {
   if (!request) {
     return;
@@ -310,24 +356,44 @@ function updateHud(): void {
   if (info) {
     const oriented = applyOrientation(orientation, info.type.size);
     const weight = formatWeight(info.type.weightGrams);
-    elements.currentName.textContent = info.type.id;
+    elements.currentName.textContent = formatTypeName(info.type.id);
     elements.currentMeta.textContent = [
       `Артикул: ${info.item.id}`,
       `${oriented.width}×${oriented.depth}×${oriented.height} мм`,
-      orientation,
       weight,
     ]
       .filter(Boolean)
       .join(' · ');
+    const hex = typeColorHex(request, info.type.id).toString(16).padStart(6, '0');
+    elements.itemSwatch.style.backgroundColor = `#${hex}`;
+    elements.itemSwatch.classList.remove('done');
+    elements.itemSwatch.textContent = '';
+    elements.orientationBlock.classList.remove('hidden');
+    const orientationInfo = ORIENTATION_INFO[orientation];
+    elements.orientationTitle.textContent = `${orientationInfo.title} · ${orientation}`;
+    elements.orientationTitle.title = orientationInfo.baseHint;
+    elements.orientationCount.textContent = `${orientationIndex + 1} / ${currentChoices.length}`;
+    renderOrientationChips(currentChoices, orientationIndex);
   } else {
     elements.currentName.textContent = 'Все товары размещены';
-    elements.currentMeta.textContent = 'Можно завершить сборку и сравнить с авторасчётом.';
+    elements.currentMeta.textContent = 'Нажмите «Завершить», чтобы узнать счёт и сравнить с авторасчётом.';
+    elements.itemSwatch.style.backgroundColor = '';
+    elements.itemSwatch.classList.add('done');
+    elements.itemSwatch.textContent = '✓';
+    elements.orientationBlock.classList.add('hidden');
+    elements.orientationChips.replaceChildren();
   }
 
   elements.progress.textContent = `${placements.length} / ${request.items.length}`;
+  const percent =
+    request.items.length > 0 ? Math.round((placements.length / request.items.length) * 100) : 0;
+  elements.progressBar.style.width = `${percent}%`;
   elements.record.textContent = formatRecord(currentSet.recordKey);
-  elements.rotateLeft.disabled = finished || !info || currentChoices.length <= 1;
-  elements.rotateRight.disabled = finished || !info || currentChoices.length <= 1;
+  elements.rotateBtn.disabled = finished || !info || currentChoices.length <= 1;
+  elements.rotateBtn.title =
+    info && currentChoices.length <= 1
+      ? 'Для этого товара доступна одна ориентация'
+      : 'Повернуть (R). Shift+R — в обратную сторону';
   elements.undo.disabled = finished || placements.length === 0;
   elements.finish.disabled = finished || placements.length === 0;
   elements.restart.disabled = false;
@@ -338,20 +404,30 @@ function formatRecord(recordKey: string): string {
   return record ? `${record.score} очков` : '—';
 }
 
-function rotate(delta: number): void {
-  if (finished || !currentItemInfo()) {
+function rotate(direction: 1 | -1): void {
+  if (finished || !request || !lookups) {
     return;
   }
-  const choices = allowedOrientationsFor(currentItemInfo()!.item, lookups!.typesById);
+  const info = currentItemInfo();
+  if (!info) {
+    return;
+  }
+  const choices = allowedOrientationsFor(info.item, lookups.typesById);
   if (choices.length <= 1) {
     return;
   }
   currentChoices = choices;
-  orientationIndex = (orientationIndex + delta + choices.length) % choices.length;
+  orientationIndex = (orientationIndex + direction + choices.length) % choices.length;
   clearMessage();
   updateHud();
+  const orientation = choices[orientationIndex];
   if (lastPointer) {
     scheduleHover(lastPointer.x, lastPointer.y);
+  } else {
+    setFeedback(
+      'neutral',
+      `Поворот: ${ORIENTATION_INFO[orientation].title} · ${orientationIndex + 1} из ${choices.length}`,
+    );
   }
 }
 
@@ -371,8 +447,59 @@ function scheduleHover(clientX: number, clientY: number): void {
   });
 }
 
+function friendlyViolation(code: string, message: string): string {
+  const haystack = `${code} ${message}`.toLowerCase();
+  if (haystack.includes('overlap')) {
+    return 'пересечение с другой коробкой';
+  }
+  if (haystack.includes('support')) {
+    return 'недостаточно опоры';
+  }
+  if (haystack.includes('height')) {
+    return 'превышена высота палеты';
+  }
+  if (haystack.includes('bounds') || haystack.includes('overhang')) {
+    return 'выход за границы палеты';
+  }
+  if (haystack.includes('belowpalletbase')) {
+    return 'ниже основания палеты';
+  }
+  if (haystack.includes('water')) {
+    return 'воду нельзя ставить на воду';
+  }
+  if (haystack.includes('food') || haystack.includes('stackontagged')) {
+    return 'на этот товар нельзя ставить сверху';
+  }
+  if (haystack.includes('fragile') || haystack.includes('upright') || haystack.includes('orientation')) {
+    return 'недопустимая ориентация';
+  }
+  return message || 'нарушение правил размещения';
+}
+
+function magnetLabel(candidate: HoverCandidate): string {
+  if (candidate.levelFallback) {
+    return 'автопоиск: другой уровень';
+  }
+  if (candidate.clampedToEdge) {
+    return candidate.autoAdjusted
+      ? 'прижат к краю · автопоиск'
+      : 'прижат к краю палеты';
+  }
+  if (candidate.magnetX && candidate.magnetY) {
+    return 'примагничено к граням';
+  }
+  if (candidate.magnetX || candidate.magnetY) {
+    return 'примагничено к грани';
+  }
+  if (candidate.autoAdjusted) {
+    return 'автопоиск: ближайшее свободное место';
+  }
+  return 'сетка 10 мм';
+}
+
 function updateHover(clientX: number, clientY: number): void {
   if (!request || !lookups || finished) {
+    hover = null;
     scene.updateGhost(null);
     return;
   }
@@ -380,35 +507,39 @@ function updateHover(clientX: number, clientY: number): void {
   if (!info) {
     hover = null;
     scene.updateGhost(null);
+    setFeedback('neutral', 'Все товары размещены');
     return;
   }
-  const picked = scene.pick(clientX, clientY);
+  const picked = scene.pickOrPlane(clientX, clientY);
   if (!picked) {
     hover = null;
     lastValidationKey = '';
     scene.updateGhost(null);
+    setFeedback('neutral', FEEDBACK_IDLE);
     return;
   }
   const pallet = lookups.palletsById.get(picked.palletId);
   if (!pallet) {
+    hover = null;
     scene.updateGhost(null);
     return;
   }
-
+  const pickedSurface: PickedSurfacePoint = picked;
   const orientation = currentOrientation();
-  const oriented = applyOrientation(orientation, info.type.size);
-  const maxX = Math.max(0, pallet.width - oriented.width);
-  const maxY = Math.max(0, pallet.depth - oriented.depth);
-  const originX = clamp(snap(picked.localX - oriented.width / 2), 0, maxX);
-  const originY = clamp(snap(picked.localY - oriented.depth / 2), 0, maxY);
-  const originZ = Math.max(0, picked.topZ);
-  const placement: Placement = {
-    itemId: info.item.id,
-    palletId: pallet.id,
+  const placedOnPallet = placedBoxesForPallet(lookups, placements, pallet.id);
+  const magnet = findMagnetPlacement({
+    request,
+    item: info.item,
+    type: info.type,
+    pallet,
     orientation,
-    origin: { x: originX, y: originY, z: originZ },
-  };
-  const key = `${placement.itemId}|${placement.palletId}|${orientation}|${originX}|${originY}|${originZ}|${placements.length}`;
+    picked: pickedSurface,
+    placedBoxesOnPallet: placedOnPallet,
+    allowLevelFallback: true,
+  });
+  const placement = magnet.placement;
+  const oriented = applyOrientation(orientation, info.type.size);
+  const key = `${placement.itemId}|${placement.palletId}|${orientation}|${placement.origin.x}|${placement.origin.y}|${placement.origin.z}|${placements.length}`;
 
   if (key !== lastValidationKey) {
     lastValidationKey = key;
@@ -418,6 +549,7 @@ function updateHover(clientX: number, clientY: number): void {
     };
     let valid = false;
     let reason = '';
+    let violationCode = '';
     try {
       const response = JSON.parse(
         api.EvaluateLayout(requestText, JSON.stringify(layout)),
@@ -427,13 +559,19 @@ function updateHover(clientX: number, clientY: number): void {
           response.evaluation.hardConstraintsValid &&
           response.evaluation.violations.length === 0;
         if (!valid) {
+          const first = response.evaluation.violations[0];
+          violationCode = first?.code ?? '';
           reason =
-            response.evaluation.violations[0]?.message ??
+            first?.message ??
             response.evaluation.status ??
             'нарушение правил размещения';
         }
       } else {
-        reason = response.error?.message ?? response.inputErrors?.[0]?.message ?? 'ошибка проверки хода';
+        violationCode = response.error?.code ?? response.inputErrors?.[0]?.code ?? '';
+        reason =
+          response.error?.message ??
+          response.inputErrors?.[0]?.message ??
+          'ошибка проверки хода';
       }
     } catch (error) {
       reason = error instanceof Error ? error.message : String(error);
@@ -441,28 +579,48 @@ function updateHover(clientX: number, clientY: number): void {
     hover = {
       key,
       placement,
-      ghost: { palletId: pallet.id, size: oriented, origin: placement.origin, valid },
+      ghost: {
+        palletId: pallet.id,
+        size: oriented,
+        origin: placement.origin,
+        valid,
+        magnetized: magnet.magnetX || magnet.magnetY,
+      },
       valid,
       reason,
+      violationCode,
+      magnetX: magnet.magnetX,
+      magnetY: magnet.magnetY,
+      levelFallback: magnet.levelFallback,
+      autoAdjusted: magnet.autoAdjusted,
+      clampedToEdge: magnet.clampedToEdge,
     };
   }
 
   if (hover) {
     scene.updateGhost(hover.ghost);
+    if (hover.valid) {
+      setFeedback('valid', `Можно ставить · ${magnetLabel(hover)}`);
+    } else {
+      setFeedback('invalid', `Нельзя: ${friendlyViolation(hover.violationCode, hover.reason)}`);
+    }
   } else {
     scene.updateGhost(null);
   }
 }
 
 function tryPlace(): void {
-  if (finished) {
+  if (finished || !request || !lookups) {
     return;
   }
   if (!hover) {
+    setFeedback('invalid', 'Наведите коробку на палету');
+    shakeFeedback();
     return;
   }
   if (!hover.valid) {
-    setMessage(`Нельзя: ${hover.reason}`, true);
+    setFeedback('invalid', `Нельзя: ${friendlyViolation(hover.violationCode, hover.reason)}`);
+    shakeFeedback();
     return;
   }
   const placement = hover.placement;
@@ -476,7 +634,7 @@ function tryPlace(): void {
   lastValidationKey = '';
   clearMessage();
   updatePlacementsScene();
-  if (placements.length >= request!.items.length) {
+  if (placements.length >= request.items.length) {
     finishGame();
     return;
   }
@@ -485,6 +643,7 @@ function tryPlace(): void {
     scheduleHover(lastPointer.x, lastPointer.y);
   } else {
     scene.updateGhost(null);
+    setFeedback('neutral', FEEDBACK_IDLE);
   }
 }
 
@@ -533,6 +692,7 @@ function undo(): void {
     scheduleHover(lastPointer.x, lastPointer.y);
   } else {
     scene.updateGhost(null);
+    setFeedback('neutral', FEEDBACK_IDLE);
   }
 }
 
@@ -575,6 +735,7 @@ function finishGame(): void {
     return;
   }
   finished = true;
+  document.body.classList.add('finished');
   if (startAt !== null) {
     elapsedMs = performance.now() - startAt;
   }
@@ -615,14 +776,18 @@ function finishGame(): void {
   elements.finishStatus.textContent = statusLabel(status);
   const details = [
     `Размещено: ${placed} / ${total}`,
-    `Ворота: ${evaluation?.withinToleranceGates ? 'пройдены' : 'не пройдены'}`,
-    `Нарушений: ${evaluation?.violations.length ?? 0}`,
+    `Ворота: ${evaluation?.withinToleranceGates ? 'пройдены' : 'не пройдены'} · Нарушений: ${evaluation?.violations.length ?? 0}`,
     `Время: ${formatSeconds(elapsedMs)}`,
   ];
   if (evaluation?.violations.length) {
-    details.push(`Первое нарушение: ${evaluation.violations[0].message}`);
+    details.push(
+      `Первое нарушение: ${friendlyViolation(
+        evaluation.violations[0].code,
+        evaluation.violations[0].message,
+      )}`,
+    );
   }
-  elements.finishDetails.textContent = details.join(' · ');
+  elements.finishDetails.textContent = details.join('\n');
   elements.finishCompare.textContent = 'Считаем авторасчёт…';
   elements.finishBar.classList.remove('visible');
   elements.toggleLayout.disabled = true;
@@ -647,8 +812,8 @@ function finishGame(): void {
       if (result.ok && autoEval && result.finalLayout) {
         elements.finishCompare.textContent =
           `Авторасчёт (Beam-4 + EMS): ${autoEval.placedCount}/${autoEval.totalItemCount}, ` +
-          `статус «${statusLabel(result.status)}», нарушений ${autoEval.violations.length}.`;
-        elements.finishCompare.textContent += ' Нажмите «Показать авторасчёт», чтобы осмотреть раскладку.';
+          `статус «${statusLabel(result.status)}», нарушений ${autoEval.violations.length}. ` +
+          'Нажмите «Показать авторасчёт», чтобы осмотреть раскладку.';
         elements.toggleLayout.disabled = false;
         elements.barToggle.disabled = false;
       } else {
@@ -729,6 +894,18 @@ function saveRecord(key: string, entry: RecordEntry): void {
   } catch {
     // Ignore unavailable storage (private mode / quota).
   }
+}
+
+function setFeedback(state: 'neutral' | 'valid' | 'invalid', text: string): void {
+  elements.feedback.classList.remove('neutral', 'valid', 'invalid');
+  elements.feedback.classList.add(state);
+  elements.feedbackText.textContent = text;
+}
+
+function shakeFeedback(): void {
+  elements.feedback.classList.remove('shake');
+  void elements.feedback.offsetWidth;
+  elements.feedback.classList.add('shake');
 }
 
 function setMessage(text: string, error = false): void {
