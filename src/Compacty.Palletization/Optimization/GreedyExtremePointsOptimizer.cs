@@ -97,13 +97,12 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
                 {
                     var baseArea = (long)orientedSize.Width * orientedSize.Depth;
 
-                    candidateOrigins.Clear();
-                    _candidateGenerator.Generate(
-                        state.Pallet,
+                    CandidateOrigins.Generate(
+                        _candidateGenerator,
+                        useBoxAnchors: true,
+                        state,
                         orientedSize,
                         overhangTolerance,
-                        state.ExtremePoints,
-                        state.ExtremePointSet,
                         state.ZLevels,
                         candidateOrigins);
                     foreach (var point in candidateOrigins)
@@ -164,6 +163,7 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
                     Box = check.Box,
                     SupportArea = check.SupportArea,
                     BaseArea = baseArea,
+                    ContactArea = SearchHeuristics.ComputeContactArea(check.Box, states[palletIndex]),
                     Imbalance = imbalanceAfter,
                 };
 

@@ -1,9 +1,10 @@
 using Compacty.Palletization.Domain;
+using Compacty.Palletization.Rules;
 
 namespace Compacty.Palletization.Optimization;
 
-/// <summary>Generates the MVP's extreme points and wall-aligned anchors.</summary>
-public sealed class ExtremePointCandidateGenerator : ICandidateGenerator
+/// <summary>Generates the MVP's extreme points, wall-aligned anchors and optional box-top anchors.</summary>
+public sealed class ExtremePointCandidateGenerator : IBoxAwareCandidateGenerator
 {
     public void Generate(
         PalletSpec pallet,
@@ -54,6 +55,67 @@ public sealed class ExtremePointCandidateGenerator : ICandidateGenerator
                     }
                 }
             }
+        }
+    }
+
+    public void Generate(
+        PalletSpec pallet,
+        Size3 orientedSize,
+        int overhangToleranceMm,
+        IReadOnlyList<Vec3> extremePoints,
+        IReadOnlySet<Vec3> extremePointSet,
+        IReadOnlyCollection<int> zLevels,
+        IReadOnlyList<PlacedBox> placedBoxes,
+        List<Vec3> destination)
+    {
+        ArgumentNullException.ThrowIfNull(placedBoxes);
+        Generate(
+            pallet,
+            orientedSize,
+            overhangToleranceMm,
+            extremePoints,
+            extremePointSet,
+            zLevels,
+            destination);
+
+        if (placedBoxes.Count == 0)
+        {
+            return;
+        }
+
+        var minX = -overhangToleranceMm;
+        var maxX = pallet.Width + overhangToleranceMm - orientedSize.Width;
+        var minY = -overhangToleranceMm;
+        var maxY = pallet.Depth + overhangToleranceMm - orientedSize.Depth;
+        HashSet<Vec3>? seen = null;
+
+        void Add(int x, int y, int z)
+        {
+            if (x < minX || x > maxX || y < minY || y > maxY || z < 0)
+            {
+                return;
+            }
+
+            var point = new Vec3(x, y, z);
+            if (seen is null)
+            {
+                seen = new HashSet<Vec3>(destination);
+            }
+
+            if (seen.Add(point))
+            {
+                destination.Add(point);
+            }
+        }
+
+        foreach (var placed in placedBoxes)
+        {
+            var box = placed.Box;
+            // Top-surface anchors: align the new box to any corner of an existing box top.
+            Add(box.MinX, box.MinY, box.MaxZ);
+            Add(box.MaxX - orientedSize.Width, box.MinY, box.MaxZ);
+            Add(box.MinX, box.MaxY - orientedSize.Depth, box.MaxZ);
+            Add(box.MaxX - orientedSize.Width, box.MaxY - orientedSize.Depth, box.MaxZ);
         }
     }
 

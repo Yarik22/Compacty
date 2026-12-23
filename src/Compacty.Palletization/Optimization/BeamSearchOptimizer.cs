@@ -8,9 +8,12 @@ namespace Compacty.Palletization.Optimization;
 /// Deterministic beam search over the fixed item sequence. Every branch considers all pallets,
 /// allowed distinct orientations and the candidate origins from <see cref="ICandidateGenerator"/>,
 /// filters them by the same admissibility checks as Greedy, expands the best <see cref="BeamWidth"/>
-/// candidates by the local greedy heuristic, and keeps the best <see cref="BeamWidth"/> resulting
+/// candidates by the local heuristic, and keeps the best <see cref="BeamWidth"/> resulting
 /// branches by placed count, imbalance, worst free space, height and deterministic order.
 /// A beam width of 1 reproduces <see cref="GreedyExtremePointsOptimizer"/> exactly.
+/// For widths greater than one the search runs a small deterministic portfolio of heuristic profiles
+/// (and box-aware candidate origins when the generator supports them) and returns the best resulting
+/// branch by the same branch ranking (placed count, imbalance, worst free space, height, sequence).
 /// </summary>
 public sealed class BeamSearchOptimizer : IPlacementOptimizer
 {
@@ -45,6 +48,63 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
         ArgumentNullException.ThrowIfNull(problem);
         ArgumentNullException.ThrowIfNull(rules);
 
+        if (_beamWidth == 1)
+        {
+            var single = RunProfile(
+                problem,
+                rules,
+                HeuristicProfile.ContactFirst,
+                useBoxAnchors: true,
+                cancellationToken);
+            return ToSolution(single);
+        }
+
+        SearchBranch? bestBranch = null;
+        BranchScore bestScore = default;
+        foreach (var (profile, useBoxAnchors) in PortfolioRuns())
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var branch = RunProfile(problem, rules, profile, useBoxAnchors, cancellationToken);
+            var score = Score(branch);
+            if (bestBranch is null || CompareScores(score, bestScore) < 0)
+            {
+                bestBranch = branch;
+                bestScore = score;
+            }
+        }
+
+        return ToSolution(bestBranch!);
+    }
+
+    private (HeuristicProfile Profile, bool UseBoxAnchors)[] PortfolioRuns()
+    {
+        var hasBoxAwareGenerator = _candidateGenerator is IBoxAwareCandidateGenerator;
+        if (!hasBoxAwareGenerator)
+        {
+            return new[]
+            {
+                (HeuristicProfile.ContactFirst, false),
+                (HeuristicProfile.SupportFirst, false),
+                (HeuristicProfile.SupportAboveHeight, false),
+            };
+        }
+
+        return new[]
+        {
+            (HeuristicProfile.ContactFirst, true),
+            (HeuristicProfile.SupportFirst, true),
+            (HeuristicProfile.SupportAboveHeight, true),
+            (HeuristicProfile.ContactFirst, false),
+        };
+    }
+
+    private SearchBranch RunProfile(
+        PalletizationProblem problem,
+        RuleSet rules,
+        HeuristicProfile profile,
+        bool useBoxAnchors,
+        CancellationToken cancellationToken)
+    {
         var settings = problem.Settings;
         var pallets = problem.Pallets;
         var overhangTolerance = settings.Boundaries.OverhangToleranceMm;
@@ -110,13 +170,12 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
                     {
                         var baseArea = (long)orientedSize.Width * orientedSize.Depth;
 
-                        candidateOrigins.Clear();
-                        _candidateGenerator.Generate(
-                            state.Pallet,
+                        CandidateOrigins.Generate(
+                            _candidateGenerator,
+                            useBoxAnchors,
+                            state,
                             orientedSize,
                             overhangTolerance,
-                            state.ExtremePoints,
-                            state.ExtremePointSet,
                             state.ZLevels,
                             candidateOrigins);
 
@@ -151,13 +210,14 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
                                 Box = check.Box,
                                 SupportArea = check.SupportArea,
                                 BaseArea = baseArea,
+                                ContactArea = SearchHeuristics.ComputeContactArea(check.Box, state),
                                 Imbalance = SearchHeuristics.ComputeImbalanceAfter(
                                     branch.States,
                                     palletIndex,
                                     itemVolume),
                             };
 
-                            InsertBestCandidate(bestCandidates, candidate, _beamWidth);
+                            InsertBestCandidate(bestCandidates, candidate, _beamWidth, profile);
                         }
                     }
                 }
@@ -202,28 +262,31 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var best = SelectBest(beam, 1)[0];
-        return new PlacementSolution(
-            best.Placements,
-            best.Unplaced,
-            new OptimizationDiagnostics(
-                best.CandidatesEvaluated,
-                best.CandidatesAccepted,
-                best.ItemsProcessed));
+        return SelectBest(beam, 1)[0];
     }
+
+    private static PlacementSolution ToSolution(SearchBranch branch) =>
+        new(
+            branch.Placements,
+            branch.Unplaced,
+            new OptimizationDiagnostics(
+                branch.CandidatesEvaluated,
+                branch.CandidatesAccepted,
+                branch.ItemsProcessed));
 
     private static void InsertBestCandidate(
         List<PlacementCandidate> best,
         in PlacementCandidate candidate,
-        int capacity)
+        int capacity,
+        HeuristicProfile profile)
     {
-        if (best.Count == capacity && !SearchHeuristics.IsBetterGreedy(candidate, best[^1]))
+        if (best.Count == capacity && !SearchHeuristics.IsBetterGreedy(candidate, best[^1], profile))
         {
             return;
         }
 
         var index = 0;
-        while (index < best.Count && !SearchHeuristics.IsBetterGreedy(candidate, best[index]))
+        while (index < best.Count && !SearchHeuristics.IsBetterGreedy(candidate, best[index], profile))
         {
             index++;
         }

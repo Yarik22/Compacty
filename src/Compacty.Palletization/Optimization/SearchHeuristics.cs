@@ -6,6 +6,18 @@ namespace Compacty.Palletization.Optimization;
 
 internal readonly record struct ImbalanceKey(Int128 Numerator, Int128 Denominator);
 
+internal enum HeuristicProfile
+{
+    /// <summary>Lower z, then maximum contact area, then support share, then balance.</summary>
+    ContactFirst,
+
+    /// <summary>Lower z, then support share, then contact area, then balance.</summary>
+    SupportFirst,
+
+    /// <summary>Support share first, then lower z, contact area and balance.</summary>
+    SupportAboveHeight,
+}
+
 internal struct PlacementCandidate
 {
     public int PalletIndex;
@@ -14,6 +26,7 @@ internal struct PlacementCandidate
     public Box3 Box;
     public long SupportArea;
     public long BaseArea;
+    public long ContactArea;
     public ImbalanceKey Imbalance;
 }
 
@@ -67,21 +80,99 @@ internal static class SearchHeuristics
         return left.CompareTo(right);
     }
 
-    /// <summary>
-    /// Local heuristic: larger support share, lower z, lower pallet imbalance after placement,
-    /// then deterministic bottom-left fill order by pallet, y, x and orientation.
-    /// </summary>
-    public static bool IsBetterGreedy(in PlacementCandidate a, in PlacementCandidate b)
+    public static long ComputeContactArea(Box3 box, PalletSearchState state)
     {
-        var supportComparison = ((Int128)a.SupportArea * b.BaseArea).CompareTo((Int128)b.SupportArea * a.BaseArea);
-        if (supportComparison != 0)
+        var pallet = state.Pallet;
+        long area = 0;
+
+        if (box.Min.X == 0) area += (long)box.Depth * box.Height;
+        if (box.Max.X == pallet.Width) area += (long)box.Depth * box.Height;
+        if (box.Min.Y == 0) area += (long)box.Width * box.Height;
+        if (box.Max.Y == pallet.Depth) area += (long)box.Width * box.Height;
+        if (box.Min.Z == 0) area += (long)box.Width * box.Depth;
+
+        foreach (var placed in state.Boxes)
         {
-            return supportComparison > 0;
+            var other = placed.Box;
+            if (box.Min.X == other.Max.X || box.Max.X == other.Min.X)
+            {
+                area += OverlapLength(box.Min.Y, box.Max.Y, other.Min.Y, other.Max.Y) *
+                    OverlapLength(box.Min.Z, box.Max.Z, other.Min.Z, other.Max.Z);
+            }
+
+            if (box.Min.Y == other.Max.Y || box.Max.Y == other.Min.Y)
+            {
+                area += OverlapLength(box.Min.X, box.Max.X, other.Min.X, other.Max.X) *
+                    OverlapLength(box.Min.Z, box.Max.Z, other.Min.Z, other.Max.Z);
+            }
+
+            if (box.Min.Z == other.Max.Z || box.Max.Z == other.Min.Z)
+            {
+                area += OverlapLength(box.Min.X, box.Max.X, other.Min.X, other.Max.X) *
+                    OverlapLength(box.Min.Y, box.Max.Y, other.Min.Y, other.Max.Y);
+            }
         }
 
-        if (a.Origin.Z != b.Origin.Z)
+        return area;
+    }
+
+    private static long OverlapLength(int aMin, int aMax, int bMin, int bMax) =>
+        Math.Max(0, Math.Min(aMax, bMax) - Math.Max(aMin, bMin));
+
+    public static bool IsBetterGreedy(in PlacementCandidate a, in PlacementCandidate b) =>
+        IsBetterGreedy(a, b, HeuristicProfile.ContactFirst);
+
+    /// <summary>
+    /// Local heuristic with one of the supported priority profiles. Every profile uses the same
+    /// deterministic bottom-left fill order (pallet, y, x, orientation) as the final tie-break.
+    /// </summary>
+    public static bool IsBetterGreedy(
+        in PlacementCandidate a,
+        in PlacementCandidate b,
+        HeuristicProfile profile)
+    {
+        if (profile == HeuristicProfile.SupportAboveHeight)
         {
-            return a.Origin.Z < b.Origin.Z;
+            var support = CompareSupport(a, b);
+            if (support != 0) return support > 0;
+
+            if (a.Origin.Z != b.Origin.Z)
+            {
+                return a.Origin.Z < b.Origin.Z;
+            }
+
+            if (a.ContactArea != b.ContactArea)
+            {
+                return a.ContactArea > b.ContactArea;
+            }
+        }
+        else
+        {
+            if (a.Origin.Z != b.Origin.Z)
+            {
+                return a.Origin.Z < b.Origin.Z;
+            }
+
+            if (profile == HeuristicProfile.ContactFirst)
+            {
+                if (a.ContactArea != b.ContactArea)
+                {
+                    return a.ContactArea > b.ContactArea;
+                }
+
+                var support = CompareSupport(a, b);
+                if (support != 0) return support > 0;
+            }
+            else
+            {
+                var support = CompareSupport(a, b);
+                if (support != 0) return support > 0;
+
+                if (a.ContactArea != b.ContactArea)
+                {
+                    return a.ContactArea > b.ContactArea;
+                }
+            }
         }
 
         var imbalanceComparison = CompareImbalance(a.Imbalance, b.Imbalance);
@@ -107,6 +198,9 @@ internal static class SearchHeuristics
 
         return (int)a.Orientation < (int)b.Orientation;
     }
+
+    private static int CompareSupport(in PlacementCandidate a, in PlacementCandidate b) =>
+        ((Int128)a.SupportArea * b.BaseArea).CompareTo((Int128)b.SupportArea * a.BaseArea);
 }
 
 internal sealed class SearchLayoutView : ILayoutView

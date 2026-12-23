@@ -184,13 +184,12 @@ public sealed class LayerBasedOptimizer : IPlacementOptimizer
 
                 layerZLevels.Clear();
                 layerZLevels.Add(baseZ);
-                candidateOrigins.Clear();
-                _candidateGenerator.Generate(
-                    state.Pallet,
+                CandidateOrigins.Generate(
+                    _candidateGenerator,
+                    useBoxAnchors: true,
+                    state,
                     orientedSize,
                     overhangTolerance,
-                    state.ExtremePoints,
-                    state.ExtremePointSet,
                     layerZLevels,
                     candidateOrigins);
 
