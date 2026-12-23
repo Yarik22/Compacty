@@ -107,10 +107,35 @@ export interface HostPalletLayout {
   placements: HostPlacement[];
 }
 
+export interface HostNote {
+  kind: string;
+  text: string;
+  relatedItemId?: string | null;
+  palletId?: string | null;
+  sourceRuleId?: string;
+}
+
 export interface HostFinalLayout {
   pallets: HostPalletLayout[];
   unplacedItemIds: string[];
-  notes: unknown[];
+  notes: HostNote[];
+}
+
+export interface HostPickingStep {
+  inputIndex: number;
+  placement: HostPlacement;
+  notes: HostNote[];
+}
+
+export interface HostPickingChunk {
+  number: number;
+  totalVolumeMm3: number;
+  steps: HostPickingStep[];
+}
+
+export interface HostPickingPlan {
+  notes: HostNote[];
+  chunks: HostPickingChunk[];
 }
 
 export interface HostViolation {
@@ -143,7 +168,7 @@ export interface HostResult {
   unplaced?: unknown[];
   inputErrors?: { code: string; message: string }[];
   diagnostics?: unknown;
-  pickingPlan?: unknown;
+  pickingPlan?: HostPickingPlan | null;
 }
 
 export function applyOrientation(orientation: Orientation, size: Size3): Size3 {

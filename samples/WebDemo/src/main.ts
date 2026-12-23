@@ -1,5 +1,9 @@
 import './styles.css';
-import { PackingScene, type GhostPlacement } from './scene';
+import {
+  PackingScene,
+  type GhostPlacement,
+  type RenderHighlightStyle,
+} from './scene';
 import { loadCompactyWasm, type CompactyWasmApi } from './wasm';
 import { registerServiceWorker } from './pwa';
 import {
@@ -25,6 +29,8 @@ import {
   statusLabel,
   typeColorHex,
   type HostEvaluation,
+  type HostPickingChunk,
+  type HostPickingStep,
   type HostResult,
   type Item,
   type ItemType,
@@ -51,6 +57,20 @@ interface RecordEntry {
 }
 
 const RECORDS_KEY = 'compacty-web-records-v1';
+const DIFF_HIGHLIGHT_STYLE = {
+  color: 0xf472d0,
+  emissive: 0xf472d0,
+  emissiveIntensity: 0.55,
+  edgeColor: 0xffe3f8,
+  edgeOpacity: 0.75,
+} as const;
+const PLAN_HIGHLIGHT_STYLE = {
+  color: 0xfff1a8,
+  emissive: 0xffb020,
+  emissiveIntensity: 0.85,
+  edgeColor: 0xffffff,
+  edgeOpacity: 0.95,
+} as const;
 
 function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -84,13 +104,27 @@ const elements = {
   diffToggle: byId<HTMLInputElement>('diff-toggle'),
   diffSummary: byId<HTMLDivElement>('diff-summary'),
   toggleLayout: byId<HTMLButtonElement>('toggle-layout-btn'),
+  openPlan: byId<HTMLButtonElement>('open-plan-btn'),
   finishRestart: byId<HTMLButtonElement>('finish-restart-btn'),
   finishBar: byId<HTMLElement>('finish-bar'),
   barDiffWrap: byId<HTMLLabelElement>('bar-diff-wrap'),
   barDiffToggle: byId<HTMLInputElement>('bar-diff-toggle'),
   barToggle: byId<HTMLButtonElement>('bar-toggle-btn'),
+  barPlan: byId<HTMLButtonElement>('bar-plan-btn'),
   barResult: byId<HTMLButtonElement>('bar-result-btn'),
   barRestart: byId<HTMLButtonElement>('bar-restart-btn'),
+  planStepCounter: byId<HTMLSpanElement>('plan-step-counter'),
+  planChunkLabel: byId<HTMLSpanElement>('plan-chunk-label'),
+  planChunkSelect: byId<HTMLSelectElement>('plan-chunk-select'),
+  planStepInfo: byId<HTMLDivElement>('plan-step-info'),
+  planStepNotes: byId<HTMLDivElement>('plan-step-notes'),
+  planProgress: byId<HTMLDivElement>('plan-progress'),
+  planProgressFill: byId<HTMLDivElement>('plan-progress-fill'),
+  planPrev: byId<HTMLButtonElement>('plan-prev-btn'),
+  planPlay: byId<HTMLButtonElement>('plan-play-btn'),
+  planNext: byId<HTMLButtonElement>('plan-next-btn'),
+  planSpeedBtn: byId<HTMLButtonElement>('plan-speed-btn'),
+  planResult: byId<HTMLButtonElement>('plan-result-btn'),
   restartOverlay: byId<HTMLDivElement>('restart-overlay'),
   restartCancel: byId<HTMLButtonElement>('restart-cancel-btn'),
   restartConfirm: byId<HTMLButtonElement>('restart-confirm-btn'),
@@ -118,6 +152,14 @@ let autoResult: HostResult | null = null;
 let showAuto = false;
 let layoutDiff: LayoutDiff | null = null;
 let diffHighlightEnabled = true;
+let planMode = false;
+let planSteps: HostPickingStep[] = [];
+let planChunks: HostPickingChunk[] = [];
+let planStepChunkIndex: number[] = [];
+let planStepIndex = 0;
+let planPlaying = false;
+let planSpeed = 1;
+let planTimer: number | null = null;
 let pointerDown: { x: number; y: number; pointerId: number; button: number } | null = null;
 let pointerMoved = false;
 let highlightedRemovalId: string | null = null;
@@ -156,9 +198,19 @@ function bindUi(): void {
   elements.toggleLayout.addEventListener('click', () => toggleLayout());
   elements.barToggle.addEventListener('click', () => toggleLayout());
   elements.barResult.addEventListener('click', () => showResultCard());
+  elements.openPlan.addEventListener('click', () => enterPlanMode());
+  elements.barPlan.addEventListener('click', () => enterPlanMode());
   elements.diffToggle.addEventListener('change', () => setDiffHighlight(elements.diffToggle.checked));
   elements.barDiffToggle.addEventListener('change', () =>
     setDiffHighlight(elements.barDiffToggle.checked),
+  );
+  elements.planPrev.addEventListener('click', () => planStepManual(-1));
+  elements.planNext.addEventListener('click', () => planStepManual(1));
+  elements.planPlay.addEventListener('click', () => togglePlanPlayback());
+  elements.planSpeedBtn.addEventListener('click', () => cyclePlanSpeed());
+  elements.planResult.addEventListener('click', () => exitPlanMode());
+  elements.planChunkSelect.addEventListener('change', () =>
+    jumpToPlanChunk(Number(elements.planChunkSelect.value)),
   );
   elements.restartCancel.addEventListener('click', () => closeRestartConfirm());
   elements.restartConfirm.addEventListener('click', () => confirmRestart());
@@ -177,6 +229,22 @@ function bindUi(): void {
       if (event.key === 'Escape') {
         event.preventDefault();
         closeRestartConfirm();
+      }
+      return;
+    }
+    if (planMode) {
+      if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        planStepManual(-1);
+      } else if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        planStepManual(1);
+      } else if (event.key === ' ') {
+        event.preventDefault();
+        togglePlanPlayback();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        exitPlanMode();
       }
       return;
     }
@@ -312,6 +380,7 @@ async function loadBase(): Promise<void> {
 }
 
 function resetGame(): void {
+  cleanupPlanMode();
   stopTimer();
   confirmOpen = false;
   placements = [];
@@ -666,16 +735,19 @@ function autoRenderPlacements(): RenderPlacement[] {
   return result;
 }
 
-function highlightedFor(side: 'manual' | 'auto'): Set<string> | undefined {
+function diffHighlightFor(side: 'manual' | 'auto'): RenderHighlightStyle | undefined {
   if (!finished || !diffHighlightEnabled || !layoutDiff) {
     return undefined;
   }
-  return side === 'manual' ? layoutDiff.manualUnmatched : layoutDiff.autoUnmatched;
+  return {
+    ids: side === 'manual' ? layoutDiff.manualUnmatched : layoutDiff.autoUnmatched,
+    ...DIFF_HIGHLIGHT_STYLE,
+  };
 }
 
 function updatePlacementsScene(): void {
   highlightedRemovalId = null;
-  scene.renderPlacements(manualRenderPlacements(), highlightedFor('manual'));
+  scene.renderPlacements(manualRenderPlacements(), diffHighlightFor('manual'));
 }
 
 function renderFinishedView(): void {
@@ -684,7 +756,7 @@ function renderFinishedView(): void {
   }
   if (showAuto && autoResult?.ok && autoResult.finalLayout) {
     highlightedRemovalId = null;
-    scene.renderPlacements(autoRenderPlacements(), highlightedFor('auto'));
+    scene.renderPlacements(autoRenderPlacements(), diffHighlightFor('auto'));
   } else {
     updatePlacementsScene();
   }
@@ -694,13 +766,45 @@ function hasAutoLayout(): boolean {
   return finished && Boolean(autoResult?.ok && autoResult.finalLayout && layoutDiff);
 }
 
+interface PlanData {
+  steps: HostPickingStep[];
+  chunks: HostPickingChunk[];
+  chunkIndexByStep: number[];
+}
+
+function buildPlanData(): PlanData | null {
+  const plan = autoResult?.pickingPlan;
+  if (!plan || !Array.isArray(plan.chunks)) {
+    return null;
+  }
+  const chunks = plan.chunks.filter((chunk) => chunk && Array.isArray(chunk.steps) && chunk.steps.length > 0);
+  if (chunks.length === 0) {
+    return null;
+  }
+  const steps: HostPickingStep[] = [];
+  const chunkIndexByStep: number[] = [];
+  chunks.forEach((chunk, index) => {
+    for (const step of chunk.steps) {
+      steps.push(step);
+      chunkIndexByStep.push(index);
+    }
+  });
+  if (steps.length === 0) {
+    return null;
+  }
+  return { steps, chunks, chunkIndexByStep };
+}
+
 function updateFinishUi(): void {
   const hasAuto = hasAutoLayout();
+  const hasPlan = finished && Boolean(autoResult?.ok && buildPlanData());
   const label = showAuto && hasAuto ? 'Показать мою раскладку' : 'Показать авторасчёт';
   elements.toggleLayout.textContent = label;
   elements.barToggle.textContent = label;
   elements.toggleLayout.disabled = !hasAuto;
   elements.barToggle.disabled = !hasAuto;
+  elements.openPlan.disabled = !hasPlan;
+  elements.barPlan.disabled = !hasPlan;
   elements.diffControls.classList.toggle('hidden', !hasAuto);
   elements.barDiffWrap.classList.toggle('hidden', !hasAuto);
   elements.diffToggle.disabled = !hasAuto;
@@ -725,6 +829,244 @@ function setDiffHighlight(enabled: boolean): void {
     renderFinishedView();
   }
   updateFinishUi();
+}
+
+function stopPlanTimer(): void {
+  if (planTimer !== null) {
+    window.clearInterval(planTimer);
+    planTimer = null;
+  }
+}
+
+function updatePlanUi(): void {
+  if (!planMode || planSteps.length === 0) {
+    return;
+  }
+  const total = planSteps.length;
+  const current = planSteps[planStepIndex];
+  const chunkIndex = planStepChunkIndex[planStepIndex] ?? 0;
+  const chunk = planChunks[chunkIndex];
+  let chunkFirstStep = planStepIndex;
+  while (chunkFirstStep > 0 && planStepChunkIndex[chunkFirstStep - 1] === chunkIndex) {
+    chunkFirstStep -= 1;
+  }
+  const within = planStepIndex - chunkFirstStep + 1;
+  elements.planStepCounter.textContent = `Шаг ${planStepIndex + 1} / ${total}`;
+  elements.planChunkLabel.textContent = chunk
+    ? `Чанк ${chunk.number} · ${within} / ${chunk.steps.length}`
+    : '';
+  elements.planChunkSelect.value = String(chunkIndex);
+  const placement = current.placement;
+  elements.planStepInfo.textContent = [
+    `Поз. ${current.inputIndex + 1}`,
+    formatTypeName(placement.typeId || '') || placement.typeId,
+    placement.itemId,
+    `палета ${placement.palletId}`,
+    `(${placement.origin.x}; ${placement.origin.y}; ${placement.origin.z}) мм`,
+    `${placement.size.width}×${placement.size.depth}×${placement.size.height} мм`,
+    placement.orientation,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const notes = (current.notes ?? []).map((note) => note.text || note.kind).filter(Boolean);
+  elements.planStepNotes.textContent = notes.length > 0 ? `Заметки: ${notes.join(' · ')}` : '';
+  const progressPercent = Math.round(((planStepIndex + 1) / total) * 100);
+  elements.planProgressFill.style.width = `${progressPercent}%`;
+  elements.planProgress.setAttribute('aria-valuenow', String(progressPercent));
+  elements.planPrev.disabled = planStepIndex <= 0;
+  elements.planNext.disabled = planStepIndex >= total - 1;
+  elements.planSpeedBtn.textContent = `${planSpeed}×`;
+  elements.planPlay.textContent = planPlaying
+    ? '⏸ Пауза'
+    : planStepIndex >= total - 1
+      ? '↺ Повторить'
+      : '▶ Авто';
+}
+
+function renderPlanScene(): void {
+  if (!planMode || planSteps.length === 0) {
+    return;
+  }
+  const visible: RenderPlacement[] = planSteps.slice(0, planStepIndex + 1).map((step) => {
+    const placement = step.placement;
+    return {
+      itemId: placement.itemId,
+      typeId: placement.typeId,
+      palletId: placement.palletId,
+      orientation: placement.orientation,
+      origin: placement.origin,
+      size: placement.size,
+    };
+  });
+  const current = planSteps[planStepIndex];
+  highlightedRemovalId = null;
+  scene.renderPlacements(visible, {
+    ids: new Set([current.placement.itemId]),
+    ...PLAN_HIGHLIGHT_STYLE,
+  });
+}
+
+function setPlanStep(index: number): void {
+  if (!planMode || planSteps.length === 0) {
+    return;
+  }
+  planStepIndex = Math.max(0, Math.min(planSteps.length - 1, index));
+  renderPlanScene();
+  updatePlanUi();
+}
+
+function schedulePlanTimer(): void {
+  stopPlanTimer();
+  if (!planPlaying) {
+    return;
+  }
+  planTimer = window.setInterval(() => {
+    if (!planMode || !planPlaying) {
+      return;
+    }
+    if (planStepIndex >= planSteps.length - 1) {
+      stopPlanPlayback();
+      return;
+    }
+    planStepIndex += 1;
+    renderPlanScene();
+    if (planStepIndex >= planSteps.length - 1) {
+      stopPlanPlayback();
+    } else {
+      updatePlanUi();
+    }
+  }, Math.round(1000 / planSpeed));
+}
+
+function startPlanPlayback(restartIfFinished = true): void {
+  if (!planMode || planSteps.length === 0) {
+    return;
+  }
+  if (planSteps.length <= 1) {
+    planPlaying = false;
+    updatePlanUi();
+    return;
+  }
+  if (restartIfFinished && planStepIndex >= planSteps.length - 1) {
+    planStepIndex = 0;
+    renderPlanScene();
+  }
+  planPlaying = true;
+  schedulePlanTimer();
+  updatePlanUi();
+}
+
+function stopPlanPlayback(): void {
+  stopPlanTimer();
+  planPlaying = false;
+  updatePlanUi();
+}
+
+function togglePlanPlayback(): void {
+  if (!planMode) {
+    return;
+  }
+  if (planPlaying) {
+    stopPlanPlayback();
+  } else {
+    startPlanPlayback(true);
+  }
+}
+
+function planStepManual(delta: number): void {
+  if (!planMode) {
+    return;
+  }
+  if (planPlaying) {
+    stopPlanTimer();
+    planPlaying = false;
+  }
+  setPlanStep(planStepIndex + delta);
+}
+
+function cyclePlanSpeed(): void {
+  planSpeed = planSpeed === 1 ? 2 : planSpeed === 2 ? 4 : 1;
+  if (planPlaying) {
+    schedulePlanTimer();
+  }
+  updatePlanUi();
+}
+
+function jumpToPlanChunk(chunkIndex: number): void {
+  if (!planMode) {
+    return;
+  }
+  const firstStep = planStepChunkIndex.indexOf(chunkIndex);
+  if (firstStep < 0) {
+    return;
+  }
+  stopPlanPlayback();
+  setPlanStep(firstStep);
+}
+
+function enterPlanMode(): void {
+  if (!finished) {
+    return;
+  }
+  const plan = buildPlanData();
+  if (!plan) {
+    return;
+  }
+  stopPlanTimer();
+  planPlaying = false;
+  planMode = true;
+  planSteps = plan.steps;
+  planChunks = plan.chunks;
+  planStepChunkIndex = plan.chunkIndexByStep;
+  planStepIndex = 0;
+  planSpeed = 1;
+  elements.planChunkSelect.replaceChildren(
+    ...planChunks.map((chunk, index) => {
+      const option = document.createElement('option');
+      const volumeM3 = chunk.totalVolumeMm3 / 1_000_000_000;
+      option.value = String(index);
+      option.textContent = `Чанк ${chunk.number} · ${chunk.steps.length} шагов · ${volumeM3.toFixed(2).replace('.', ',')} м³`;
+      return option;
+    }),
+  );
+  document.body.classList.remove('viewing-auto');
+  document.body.classList.add('viewing-plan');
+  elements.finishOverlay.classList.remove('visible');
+  elements.finishBar.classList.remove('visible');
+  renderPlanScene();
+  updatePlanUi();
+  startPlanPlayback(false);
+}
+
+function cleanupPlanMode(): void {
+  stopPlanTimer();
+  planMode = false;
+  planPlaying = false;
+  planSteps = [];
+  planChunks = [];
+  planStepChunkIndex = [];
+  planStepIndex = 0;
+  planSpeed = 1;
+  document.body.classList.remove('viewing-plan');
+  elements.planChunkSelect.replaceChildren();
+  elements.planStepCounter.textContent = 'Шаг 1 / 1';
+  elements.planChunkLabel.textContent = '';
+  elements.planStepInfo.textContent = '';
+  elements.planStepNotes.textContent = '';
+  elements.planProgressFill.style.width = '0%';
+  elements.planProgress.setAttribute('aria-valuenow', '0');
+  elements.planPrev.disabled = true;
+  elements.planNext.disabled = true;
+  elements.planPlay.textContent = '▶ Авто';
+  elements.planSpeedBtn.textContent = '1×';
+}
+
+function exitPlanMode(): void {
+  if (!planMode) {
+    return;
+  }
+  cleanupPlanMode();
+  showResultCard();
 }
 
 function resumeTimerIfNeeded(): void {
@@ -901,7 +1243,7 @@ function finishGame(): void {
         elements.finishCompare.textContent =
           `Авторасчёт (Beam-4 + EMS): ${autoEval.placedCount}/${autoEval.totalItemCount}, ` +
           `статус «${statusLabel(result.status)}», нарушений ${autoEval.violations.length}. ` +
-          'Нажмите «Показать авторасчёт», чтобы осмотреть раскладку и отличия.';
+          'Нажмите «Показать авторасчёт», чтобы осмотреть раскладку и отличия, или «План комплектации» для пошаговой сборки.';
       } else {
         layoutDiff = null;
         elements.finishCompare.textContent =

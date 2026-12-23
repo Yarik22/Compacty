@@ -91,9 +91,36 @@
           <span>Отличия</span>
         </label>
         <button id="bar-toggle-btn" class="tool-btn text-btn" disabled>Показать авторасчёт</button>
+        <button id="bar-plan-btn" class="tool-btn text-btn" title="План комплектации и авто-анимация" disabled>План комплектации</button>
         <button id="bar-result-btn" class="tool-btn text-btn">Результат</button>
         <button id="bar-restart-btn" class="tool-btn primary text-btn">Начать заново</button>
       </nav>
+
+      <section id="plan-panel" class="plan-panel panel" aria-label="План комплектации">
+        <div class="plan-head">
+          <div>
+            <div class="label">План комплектации</div>
+            <div class="plan-step-title">
+              <span id="plan-step-counter">Шаг 1 / 1</span>
+              <span id="plan-chunk-label" class="plan-chunk-label">Чанк 1</span>
+            </div>
+          </div>
+          <select id="plan-chunk-select" aria-label="Чанк плана"></select>
+        </div>
+        <div id="plan-step-info" class="plan-step-info"></div>
+        <div id="plan-step-notes" class="plan-step-notes"></div>
+        <div class="plan-progress" role="progressbar" aria-label="Прогресс плана" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="plan-progress">
+          <div id="plan-progress-fill" class="plan-progress-fill"></div>
+        </div>
+        <div class="plan-controls">
+          <button id="plan-prev-btn" class="tool-btn plan-btn" title="Предыдущий шаг (←)">◀ Назад</button>
+          <button id="plan-play-btn" class="tool-btn primary plan-btn" title="Авто-анимация (пробел)">⏸ Пауза</button>
+          <button id="plan-next-btn" class="tool-btn plan-btn" title="Следующий шаг (→)">Вперёд ▶</button>
+          <button id="plan-speed-btn" class="tool-btn plan-btn" title="Скорость анимации">1×</button>
+          <button id="plan-result-btn" class="tool-btn plan-btn" title="Вернуться к результату (Esc)">Результат</button>
+        </div>
+        <div class="plan-hint">Пробел — пауза/продолжить · ←/→ — шаги · Esc — результат</div>
+      </section>
 
       <div id="loading" class="overlay visible">
         <div class="overlay-card">
@@ -131,6 +158,7 @@
           </div>
           <div class="finish-actions">
             <button id="toggle-layout-btn" class="tool-btn text-btn" disabled>Показать авторасчёт</button>
+            <button id="open-plan-btn" class="tool-btn text-btn" title="План комплектации и авто-анимация" disabled>План комплектации</button>
             <button id="finish-restart-btn" class="tool-btn primary text-btn">Начать заново</button>
           </div>
         </div>
