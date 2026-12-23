@@ -2,8 +2,8 @@
 
 Независимое от Godot и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-23, итерация 48). Библиотека `Compacty.Palletization`
-> (`net11.0`, без внешних зависимостей) и 157 тестов готовы и проходят в Debug и Release. Интеграция со
+> **Статус:** MVP реализован (обновлено 2026-12-23, итерация 49). Библиотека `Compacty.Palletization`
+> (`net11.0`, без внешних зависимостей) и 166 тестов готовы и проходят в Debug и Release. Интеграция со
 > стандартным Godot через sidecar-хост `Compacty.Palletization.Host` (JSON-контракт, выбор стратегии
 > `--optimizer`, проверка ручной раскладки `--layout`) и игровое демо на чистом GDScript
 > (`samples/GodotDemo`): только ручная укладка на демо-наборе со счётом, рекордами и сравнением с
@@ -24,8 +24,9 @@
 > реальные форматы упаковок и каталоги коробов, справочный вес без критериев, см.
 > `docs/PACK_SIZES.md`) (ADR-020…ADR-046). Бенчмарк-инфраструктура (`benchmarks/`,
 > Baseline-отчёт M-01…M-09, время ≤ 10 с), Beam Search (стратегия по умолчанию, ширина 4; контактная
-> эвристика, box-top якоря и портфель эвристик — ADR-047) и Layer-Based готовы; `--compare` сохраняет
-> отчёт сравнения стратегий; в Phase 5 действуют правила `food` (только
+> эвристика, box-top якоря и портфель эвристик — ADR-047), Layer-Based и отдельный EMS-генератор
+> кандидатов (`EmptyMaximalSpaceCandidateGenerator`, ADR-048) готовы; `--compare` сохраняет
+> отчёт сравнения стратегий и генераторов EP/EMS; в Phase 5 действуют правила `food` (только
 > наверху), `water` (не на `water`) и `fragile` (только upright) (ADR-017…ADR-019);
 > см. [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -204,6 +205,12 @@ Baseline-результаты воспроизводимы и сравнимы �
 Дополнительно генератор реализует `IBoxAwareCandidateGenerator`: к EP и стеновым якорям добавляются
 box-top якоря — выравнивание новой коробки по любому углу верхней грани уже стоящей коробки, что
 уменьшает фрагментацию на смешанных размерах.
+Отдельный генератор `EmptyMaximalSpaceCandidateGenerator` (интерфейс `IEmptySpaceCandidateGenerator`)
+работает по пустым максимальным пространствам (EMS): состояние палеты поддерживает список
+максимальных пустых параллелепипедов (при фиксации коробки пересекающиеся пространства делятся на
+до шести частей и лишние вложенные удаляются), а генератор выдаёт нижние углы подходящих пространств
+(до четырёх углов основания на пространство). Генератор выбирается через `--generator ep|ems` или
+передаётся в оптимизатор явно.
 Состояние палеты вынесено в клонируемый `PalletSearchState`, состояние ветки поиска — в `SearchBranch`.
 `BeamSearchOptimizer(beamWidth: 4)` — стратегия по умолчанию (ADR-016) поверх того же генератора и
 проверок: ширина 1 точно воспроизводит Greedy, жадное продолжение всегда остаётся в луче, поэтому число
@@ -215,8 +222,9 @@ box-top якоря — выравнивание новой коробки по �
 `LayerBasedOptimizer` упаковывает товары в горизонтальные слои с одинаковой базовой высотой и высотой
 слоя не меньше высоты товара; на `homogeneous-200` он размещает 200/200 со статусом `Solved`, но на
 смешанных наборах уступает Greedy по числу товаров.
-`--compare 4` сохраняет сравнение трёх стратегий в `compare.md`/`compare.json`; `--baseline` и
-`EngineBenchmarks` измеряют стратегию по умолчанию (Beam-4). Greedy остаётся доступным явно:
+`--compare 4` сохраняет сравнение трёх стратегий с каждым из генераторов (`/ep` и `/ems`) в
+`compare.md`/`compare.json`; `--baseline` и `EngineBenchmarks` измеряют стратегию по умолчанию
+(Beam-4 с EP). Greedy остаётся доступным явно:
 `new PalletizationEngine(new GreedyExtremePointsOptimizer())`.
 
 Проверка Phase 4:
@@ -249,16 +257,18 @@ Compacty/
 │   │   ├── Geometry/                    # Box3, BoxGeometry, OrientationGeometry, SupportGeometry, HeightField
 │   │   ├── Rules/                       # IPlacementRule/IFinalLayoutRule/INoteRule, RuleSet,
 │   │   │                                # OrientationRule, SupportRule, PadNoteRule
-│   │   ├── Optimization/                # IPlacementOptimizer, ICandidateGenerator/IBoxAwareCandidateGenerator,
-│   │   │                                # GreedyExtremePointsOptimizer, BeamSearchOptimizer (портфель эвристик),
-│   │   │                                # LayerBasedOptimizer, PalletSearchState, SearchBranch,
-│   │   │                                # PlacementSolution, UnplacedItem, диагностика
+│   │   ├── Optimization/                # IPlacementOptimizer, ICandidateGenerator/IBoxAwareCandidateGenerator/
+│   │   │                                # IEmptySpaceCandidateGenerator, ExtremePointCandidateGenerator,
+│   │   │                                # EmptyMaximalSpaceCandidateGenerator, GreedyExtremePointsOptimizer,
+│   │   │                                # BeamSearchOptimizer (портфель эвристик), LayerBasedOptimizer,
+│   │   │                                # PalletSearchState, SearchBranch, PlacementSolution, UnplacedItem
 │   │   ├── Analysis/                    # LayoutAnalyzer: Free Space, Perimeter, Top Surface, баланс
 │   │   ├── Scoring/                     # EvaluationPolicy, SolutionComparer, ворота, статусы
 │   │   ├── Validation/                  # независимый LayoutValidator и ViolationCodes
 │   │   ├── Picking/                     # PickingPlanner: чанки по V_chunk, шаги, пометки
 │   │   └── Api/                         # PalletizationEngine, Request/Result, InputErrorCodes
 │   └── Compacty.Palletization.Host/     # sidecar-хост: JSON-запрос → PalletizationEngine → JSON-ответ
+│                                        # --optimizer beam[:N]|greedy|layer, --generator ep|ems, --layout
 ├── benchmarks/
 │   └── Compacty.Palletization.Benchmarks/  # BenchmarkDotNet + baseline-отчёт (MVP-11)
 │       └── Datasets/*.json              # 7 детерминированных наборов (JSON-фикстуры)
@@ -295,14 +305,19 @@ Compacty/
 - **Бенчмарки (MVP-11):** `benchmarks/Compacty.Palletization.Benchmarks` — BenchmarkDotNet и
   `--baseline`-отчёт (M-01…M-09) по 7 детерминированным наборам для стратегии по умолчанию; время —
   от десятых долей до ~1,7 с на набор (запас до 10 с), нарушений жёстких ограничений 0.
-- **Тесты:** 157/157 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
+- **Тесты:** 166/166 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
 - **Phase 4:** генерация кандидатов и состояние ветки выделены; `BeamSearchOptimizer`,
   `LayerBasedOptimizer` и `--compare` с отчётом готовы. Стратегия по умолчанию — Beam Search ширины 4
   (ADR-016): не уступает Greedy по числу товаров и укладывается в бюджет; Greedy и Layer-Based доступны
   явно. Итерация 48 (ADR-047): контактная эвристика, box-top якоря и портфель эвристик Beam-4;
   в `--baseline` размещено mixed-100 100/100 (было 97), mixed-300 171/300 (161),
   heights-150 119/150 (113), restricted-100 97/100 (84), multipallet-120 118/120 (107),
-  padded-100 100/100 (100), homogeneous-200 200/200 (200). EMS по-прежнему не реализован.
+  padded-100 100/100 (100), homogeneous-200 200/200 (200). Итерация 49 (ADR-048): EMS-генератор
+  кандидатов с инкрементальным списком максимальных пустых пространств и `--generator ep|ems`;
+  `--compare 4` сравнивает EP и EMS: `beam-4/ems` даёт mixed-300 166/300 при 0,40 с против 171/300
+  при 1,57 с у EP, restricted-100 97/100 при 0,07 с против 97/100 при 0,17 с, остальные наборы —
+  на уровне или чуть ниже EP (mixed-100 100/100, heights-150 117/150, multipallet-120 117/120,
+  padded-100 100/100, homogeneous-200 200/200).
 - **Phase 5:** в `RuleSet.Default` действуют три правила: `food` — ничего нельзя ставить сверху
   (`NoStackOnTaggedRule("food")`, ADR-017); `water` — пак с водой нельзя ставить на пак с водой
   (`NoStackOnSameTagRule("water")`, ADR-018); `fragile` — разрешены только `WDH`/`DWH`, поворот

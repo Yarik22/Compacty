@@ -35,12 +35,13 @@ internal sealed class SearchBranch
     public static SearchBranch CreateEmpty(
         IReadOnlyList<PalletSpec> pallets,
         int overhangTolerance,
-        int heightTolerance)
+        int heightTolerance,
+        bool trackEmptySpaces = false)
     {
         var states = new PalletSearchState[pallets.Count];
         for (var i = 0; i < pallets.Count; i++)
         {
-            states[i] = new PalletSearchState(pallets[i], overhangTolerance, heightTolerance);
+            states[i] = new PalletSearchState(pallets[i], overhangTolerance, heightTolerance, trackEmptySpaces);
         }
 
         return new SearchBranch(

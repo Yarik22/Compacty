@@ -8,8 +8,9 @@ using Compacty.Palletization.Optimization;
 namespace Compacty.Palletization.Benchmarks;
 
 /// <summary>
-/// Runs Greedy, Beam Search and Layer-Based on every dataset, prints a quality/time comparison
-/// and writes <c>artifacts/benchmarks/compare.md</c> and <c>compare.json</c>.
+/// Runs Greedy, Beam Search and Layer-Based with both candidate generators (extreme points and
+/// empty maximal spaces) on every dataset, prints a quality/time comparison and writes
+/// <c>artifacts/benchmarks/compare.md</c> and <c>compare.json</c>.
 /// </summary>
 public static class StrategyComparison
 {
@@ -26,15 +27,18 @@ public static class StrategyComparison
 
         var optimizers = new (string Name, IPlacementOptimizer Optimizer)[]
         {
-            ("greedy", new GreedyExtremePointsOptimizer()),
-            ($"beam-{beamWidth}", new BeamSearchOptimizer(beamWidth)),
-            ("layer", new LayerBasedOptimizer()),
+            ("greedy/ep", new GreedyExtremePointsOptimizer()),
+            ($"beam-{beamWidth}/ep", new BeamSearchOptimizer(beamWidth)),
+            ("layer/ep", new LayerBasedOptimizer()),
+            ("greedy/ems", new GreedyExtremePointsOptimizer(new EmptyMaximalSpaceCandidateGenerator())),
+            ($"beam-{beamWidth}/ems", new BeamSearchOptimizer(beamWidth, new EmptyMaximalSpaceCandidateGenerator())),
+            ("layer/ems", new LayerBasedOptimizer(new EmptyMaximalSpaceCandidateGenerator())),
         };
 
         var rows = new List<Row>(DatasetFactory.Names.Count * optimizers.Length);
 
         Console.WriteLine(
-            $"{"Dataset",-18} {"Strategy",-8} {"Placed",9} {"Status",-28} {"Viol",4} " +
+            $"{"Dataset",-18} {"Strategy",-14} {"Placed",9} {"Status",-28} {"Viol",4} " +
             $"{"WorstFree",10} {"Imbalance",10} {"MedianMs",10}");
 
         foreach (var name in DatasetFactory.Names)
@@ -48,7 +52,7 @@ public static class StrategyComparison
                 rows.Add(row);
 
                 Console.WriteLine(
-                    $"{name,-18} {strategy,-8} " +
+                    $"{name,-18} {strategy,-14} " +
                     $"{row.PlacedCount,4}/{row.TotalItemCount,-4} " +
                     $"{row.Status,-28} {row.Violations,4} " +
                     $"{row.WorstFreeSpace,10} {row.Imbalance,10} " +
@@ -82,7 +86,7 @@ public static class StrategyComparison
             .Append(DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture))
             .Append(" UTC. Beam width: ")
             .Append(beamWidth)
-            .Append(". Runs per dataset: ")
+            .Append(". Generators: /ep = extreme points + box-top anchors, /ems = empty maximal spaces. Runs per dataset: ")
             .Append(RunsPerDataset)
             .AppendLine(". Time budget: ≤ 10 s.");
         sb.AppendLine();

@@ -1,4 +1,5 @@
 using Compacty.Palletization.Domain;
+using Compacty.Palletization.Geometry;
 using Compacty.Palletization.Rules;
 
 namespace Compacty.Palletization.Optimization;
@@ -45,5 +46,25 @@ public interface IBoxAwareCandidateGenerator : ICandidateGenerator
         IReadOnlySet<Vec3> extremePointSet,
         IReadOnlyCollection<int> zLevels,
         IReadOnlyList<PlacedBox> placedBoxes,
+        List<Vec3> destination);
+}
+
+/// <summary>
+/// Optional extension for generators that place items at the lower corners of empty maximal
+/// spaces (EMS). The optimizer maintains the maximal empty boxes incrementally in its pallet
+/// state and passes them to the generator.
+/// </summary>
+public interface IEmptySpaceCandidateGenerator : ICandidateGenerator
+{
+    /// <summary>
+    /// Appends bottom-corner origins (up to four per space) of empty maximal spaces that can
+    /// contain the oriented item. Points already present in <paramref name="destination"/> are
+    /// omitted; the method does not clear <paramref name="destination"/>.
+    /// </summary>
+    void Generate(
+        PalletSpec pallet,
+        Size3 orientedSize,
+        int overhangToleranceMm,
+        IReadOnlyList<Box3> emptySpaces,
         List<Vec3> destination);
 }

@@ -5,6 +5,7 @@ public sealed record HostCliOptions(
     bool Pretty,
     bool Stdio,
     string? OptimizerSpec,
+    string? GeneratorSpec,
     string? LayoutSpec,
     IReadOnlyList<string> Positionals);
 
@@ -17,6 +18,7 @@ public static class HostCli
         var pretty = false;
         var stdio = false;
         string? optimizerSpec = null;
+        string? generatorSpec = null;
         string? layoutSpec = null;
         var positionals = new List<string>();
 
@@ -46,6 +48,21 @@ public static class HostCli
             {
                 optimizerSpec = arg["--optimizer=".Length..];
             }
+            else if (string.Equals(arg, "--generator", StringComparison.OrdinalIgnoreCase))
+            {
+                if (i + 1 >= args.Length)
+                {
+                    options = null!;
+                    error = "Missing value for --generator.";
+                    return false;
+                }
+
+                generatorSpec = args[++i];
+            }
+            else if (arg.StartsWith("--generator=", StringComparison.OrdinalIgnoreCase))
+            {
+                generatorSpec = arg["--generator=".Length..];
+            }
             else if (string.Equals(arg, "--layout", StringComparison.OrdinalIgnoreCase))
             {
                 if (i + 1 >= args.Length)
@@ -73,7 +90,7 @@ public static class HostCli
             }
         }
 
-        options = new HostCliOptions(pretty, stdio, optimizerSpec, layoutSpec, positionals.AsReadOnly());
+        options = new HostCliOptions(pretty, stdio, optimizerSpec, generatorSpec, layoutSpec, positionals.AsReadOnly());
         error = string.Empty;
         return true;
     }

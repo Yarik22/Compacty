@@ -25,7 +25,11 @@ internal static class Program
                 return ExitUsage;
             }
 
-            if (!HostContract.TryCreateOptimizer(cli.OptimizerSpec, out var optimizer, out var optimizerError) ||
+            if (!HostContract.TryCreateOptimizer(
+                    cli.OptimizerSpec,
+                    cli.GeneratorSpec,
+                    out var optimizer,
+                    out var optimizerError) ||
                 optimizer is null)
             {
                 Console.Error.WriteLine(optimizerError);
@@ -182,10 +186,11 @@ internal static class Program
     private static void PrintUsage()
     {
         Console.Error.WriteLine("Usage:");
-        Console.Error.WriteLine("  Compacty.Palletization.Host <request.json> <response.json> [--pretty] [--optimizer <spec>]");
+        Console.Error.WriteLine("  Compacty.Palletization.Host <request.json> <response.json> [--pretty] [--optimizer <spec>] [--generator ep|ems]");
         Console.Error.WriteLine("  Compacty.Palletization.Host <request.json> <response.json> --layout <layout.json> [--pretty]");
-        Console.Error.WriteLine("  Compacty.Palletization.Host --stdio [--pretty] [--optimizer <spec>] < request.json > response.json");
+        Console.Error.WriteLine("  Compacty.Palletization.Host --stdio [--pretty] [--optimizer <spec>] [--generator ep|ems] < request.json > response.json");
         Console.Error.WriteLine("  optimizer spec: beam[:N] (default beam:4), greedy, layer");
+        Console.Error.WriteLine("  generator spec: ep (extreme points, default), ems (empty maximal spaces)");
         Console.Error.WriteLine("  --layout evaluates manual placements/unplaced instead of running an optimizer");
     }
 }

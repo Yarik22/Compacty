@@ -24,6 +24,7 @@ public sealed class LayerBasedOptimizer : IPlacementOptimizer
     private readonly ICandidateGenerator _candidateGenerator;
 
     public string Id => OptimizerId;
+    public ICandidateGenerator CandidateGenerator => _candidateGenerator;
 
     public LayerBasedOptimizer(ICandidateGenerator? candidateGenerator = null)
     {
@@ -51,10 +52,15 @@ public sealed class LayerBasedOptimizer : IPlacementOptimizer
 
         var context = new RuleContext(problem);
         var catalog = problem.Catalog;
+        var trackEmptySpaces = _candidateGenerator is IEmptySpaceCandidateGenerator;
         var palletStates = new PalletLayerState[pallets.Count];
         for (var i = 0; i < pallets.Count; i++)
         {
-            palletStates[i] = new PalletLayerState(pallets[i], overhangTolerance, heightTolerance);
+            palletStates[i] = new PalletLayerState(
+                pallets[i],
+                overhangTolerance,
+                heightTolerance,
+                trackEmptySpaces);
         }
 
         var searchStates = palletStates.Select(p => p.State).ToArray();
@@ -324,9 +330,13 @@ public sealed class LayerBasedOptimizer : IPlacementOptimizer
         public int ActiveHeightLimit { get; set; }
         public int TopZ { get; set; }
 
-        public PalletLayerState(PalletSpec pallet, int overhangTolerance, int heightTolerance)
+        public PalletLayerState(
+            PalletSpec pallet,
+            int overhangTolerance,
+            int heightTolerance,
+            bool trackEmptySpaces)
         {
-            State = new PalletSearchState(pallet, overhangTolerance, heightTolerance);
+            State = new PalletSearchState(pallet, overhangTolerance, heightTolerance, trackEmptySpaces);
         }
     }
 }

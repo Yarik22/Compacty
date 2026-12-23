@@ -525,10 +525,42 @@ public sealed class HostContractTests
             out _));
         Assert.Equal("layout.json", layout.LayoutSpec);
         Assert.Equal(new[] { "request.json", "response.json" }, layout.Positionals);
+
+        Assert.True(HostCli.TryParse(
+            new[] { "request.json", "response.json", "--generator=ems" },
+            out var ems,
+            out _));
+        Assert.Equal("ems", ems.GeneratorSpec);
+    }
+
+    [Fact]
+    public void TryCreateOptimizer_SupportsCandidateGenerators()
+    {
+        Assert.True(HostContract.TryCreateCandidateGenerator("ems", out var ems, out var error));
+        Assert.Equal(string.Empty, error);
+        Assert.IsType<EmptyMaximalSpaceCandidateGenerator>(ems);
+
+        Assert.True(HostContract.TryCreateCandidateGenerator("ep", out var ep, out error));
+        Assert.Equal(string.Empty, error);
+        Assert.IsType<ExtremePointCandidateGenerator>(ep);
+
+        Assert.False(HostContract.TryCreateCandidateGenerator("unknown", out _, out error));
+        Assert.NotEqual(string.Empty, error);
+
+        Assert.True(HostContract.TryCreateOptimizer("beam:4", "ems", out var optimizer, out error));
+        Assert.Equal(string.Empty, error);
+        var beam = Assert.IsType<BeamSearchOptimizer>(optimizer);
+        Assert.IsType<EmptyMaximalSpaceCandidateGenerator>(beam.CandidateGenerator);
+
+        Assert.True(HostContract.TryCreateOptimizer("greedy", "ems", out var greedy, out error));
+        Assert.Equal(string.Empty, error);
+        Assert.IsType<EmptyMaximalSpaceCandidateGenerator>(
+            Assert.IsType<GreedyExtremePointsOptimizer>(greedy).CandidateGenerator);
     }
 
     [Theory]
     [InlineData("--optimizer")]
+    [InlineData("--generator")]
     [InlineData("--layout")]
     [InlineData("--bogus")]
     public void HostCli_RejectsMalformedOptions(string arg)

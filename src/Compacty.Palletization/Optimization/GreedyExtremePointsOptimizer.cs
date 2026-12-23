@@ -23,6 +23,7 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
     private readonly ICandidateGenerator _candidateGenerator;
 
     public string Id => OptimizerId;
+    public ICandidateGenerator CandidateGenerator => _candidateGenerator;
 
     public GreedyExtremePointsOptimizer(ICandidateGenerator? candidateGenerator = null)
     {
@@ -44,10 +45,11 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
         var supportThreshold = settings.Support.EffectiveThreshold;
         var hasSupportThreshold = supportThreshold.Numerator > 0;
 
+        var trackEmptySpaces = _candidateGenerator is IEmptySpaceCandidateGenerator;
         var states = new PalletSearchState[pallets.Count];
         for (var i = 0; i < pallets.Count; i++)
         {
-            states[i] = new PalletSearchState(pallets[i], overhangTolerance, heightTolerance);
+            states[i] = new PalletSearchState(pallets[i], overhangTolerance, heightTolerance, trackEmptySpaces);
         }
 
         // Built-in orientation and support constraints are enforced geometrically below;

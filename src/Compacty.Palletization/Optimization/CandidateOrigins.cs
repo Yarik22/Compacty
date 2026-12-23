@@ -14,6 +14,17 @@ internal static class CandidateOrigins
         List<Vec3> destination)
     {
         destination.Clear();
+        if (generator is IEmptySpaceCandidateGenerator emptySpaceGenerator)
+        {
+            emptySpaceGenerator.Generate(
+                state.Pallet,
+                orientedSize,
+                overhangTolerance,
+                state.EmptySpaces,
+                destination);
+            return;
+        }
+
         if (useBoxAnchors && generator is IBoxAwareCandidateGenerator boxAwareGenerator)
         {
             boxAwareGenerator.Generate(

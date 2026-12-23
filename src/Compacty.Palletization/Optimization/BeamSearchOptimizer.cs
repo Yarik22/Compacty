@@ -25,6 +25,7 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
 
     public string Id => OptimizerId;
     public int BeamWidth => _beamWidth;
+    public ICandidateGenerator CandidateGenerator => _candidateGenerator;
 
     public BeamSearchOptimizer(int beamWidth = DefaultBeamWidth, ICandidateGenerator? candidateGenerator = null)
     {
@@ -121,9 +122,10 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
         var context = new RuleContext(problem);
         var catalog = problem.Catalog;
         var candidateOrigins = new List<Vec3>();
+        var trackEmptySpaces = _candidateGenerator is IEmptySpaceCandidateGenerator;
         var beam = new List<SearchBranch>
         {
-            SearchBranch.CreateEmpty(pallets, overhangTolerance, heightTolerance),
+            SearchBranch.CreateEmpty(pallets, overhangTolerance, heightTolerance, trackEmptySpaces),
         };
         var greedyBranch = beam[0];
         long nextSequence = 1;
