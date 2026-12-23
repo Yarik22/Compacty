@@ -126,7 +126,8 @@ internal static class CertificateManager
             RSASignaturePadding.Pkcs1);
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(
-            X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment,
+            X509KeyUsageFlags.DigitalSignature | X509KeyUsageFlags.KeyEncipherment |
+            X509KeyUsageFlags.KeyCertSign | X509KeyUsageFlags.CrlSign,
             true));
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension(
             new OidCollection { new("1.3.6.1.5.5.7.3.1") },
