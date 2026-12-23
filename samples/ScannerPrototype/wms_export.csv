@@ -1,7 +1,0 @@
-typeId,name,level,gtin,width,depth,height,weightGrams,unitsPerCase,caseTypeId,palletId
-good-mood-unit,Good Mood Czekolada mleczna 80 g,unit,5903228103162,,,,80,48,good-mood-case,
-good-mood-case,Good Mood Czekolada mleczna 80 g (case),case,15903228103169,400,300,140,3840,,,
-foodini-unit,Foodini Smoothie Energia 250 ml,unit,8437027051364,,,,250,48,foodini-case,
-foodini-case,Foodini Smoothie Energia 250 ml (case),case,18437027051361,600,400,175,12600,,,
-pallet-a-label,Pallet A (SSCC),pallet,359032281031600003,,,,,,,pallet-a
-pallet-b-label,Pallet B (SSCC),pallet,359032281031600010,,,,,,,pallet-b

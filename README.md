@@ -2,7 +2,7 @@
 
 Независимое от Godot и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-23, итерация 51). Библиотека `Compacty.Palletization`
+> **Статус:** MVP реализован (обновлено 2026-12-23, итерация 47). Библиотека `Compacty.Palletization`
 > (`net11.0`, без внешних зависимостей) и 155 тестов готовы и проходят в Debug и Release. Интеграция со
 > стандартным Godot через sidecar-хост `Compacty.Palletization.Host` (JSON-контракт, выбор стратегии
 > `--optimizer`, проверка ручной раскладки `--layout`) и игровое демо на чистом GDScript
@@ -22,12 +22,7 @@
 > транспортных паков продуктов Żabka (12 конкретных SKU ×2 в базовом наборе и 4 сезонных набора по
 > 8 уникальных SKU ×2, всего 32 уникальных сезонных SKU без базовых якорей, автовыбор по месяцу;
 > реальные форматы упаковок и каталоги коробов, справочный вес без критериев, см.
-> `docs/PACK_SIZES.md`) (ADR-020…ADR-050); плюс тонкий прототип сканирования
-> `samples/ScannerPrototype` (справочник JSON/CSV из WMS-выгрузки, GTIN-14/SSCC/GS1 и иерархия
-> штука → короб → паллета, запрос к хосту через `--stdio`, вывод раскладки и `pickingPlan`) и
-> PWA-клиент ТСД с сессией сбора `samples/ScannerTerminal` (DataWedge/клавиатурный ввод,
-> подтверждение шагов `pickingPlan`, проверка через `--layout`, HTTPS/self-signed dev-сертификат,
-> сохранение сессий на диск и офлайн-очередь сканов). Бенчмарк-инфраструктура (`benchmarks/`,
+> `docs/PACK_SIZES.md`) (ADR-020…ADR-046). Бенчмарк-инфраструктура (`benchmarks/`,
 > Baseline-отчёт M-01…M-09, время ≤ 10 с), Beam Search (стратегия по умолчанию, ширина 4) и Layer-Based
 > готовы; `--compare` сохраняет отчёт сравнения стратегий; в Phase 5 действуют правила `food` (только
 > наверху), `water` (не на `water`) и `fragile` (только upright) (ADR-017…ADR-019);
@@ -163,19 +158,6 @@ Console.WriteLine($"{result.Status}: {result.Evaluation?.PlacedCount}/{items.Len
   `itemId`. Окно подтверждения рестарта центрируется через `CenterContainer` (до 360 px) и не
   растягивается. Рекорд хранится в `user://compacty_game_records.json`. Путь к хосту — через
   `COMPACTY_HOST` или по поиску `artifacts/host/…` и `src/…/bin/{Release,Debug}/net11.0/…`.
-- **Прототип сканирования** `samples/ScannerPrototype/` — тонкий консольный клиент: код сканера →
-  справочник JSON/CSV из WMS-выгрузки → JSON-запрос → хост `--stdio` → раскладка и пошаговый
-  `pickingPlan`. Поддерживаются EAN/UPC, GTIN-14, SSCC-18, GS1-строки (`(01)`, `(00)`, FNC1,
-  `]C1`/`]d2`/`]Q3`), проверка контрольных цифр и иерархия `unit`/`case`/`pallet` (штука → короб →
-  паллета); в демо-справочнике подтверждённые EAN и коды `DEMO:<typeId>`, для WMS-выгрузки —
-  `wms_export.csv`. Общая логика справочника/GS1/запроса/хоста вынесена в `samples/ScannerCore`.
-- **Терминал сбора (ТСД/PWA)** `samples/ScannerTerminal/` — веб-клиент (DataWedge/клавиатурный
-  ввод) и сервер сессий: сессия хранит сканы, метки паллет SSCC, план `pickingPlan` и подтверждения
-  шагов; после подтверждения всех шагов сборка проверяется через хост `--layout`. Поддерживаются
-  HTTPS (`--listen https://...`, свой `--cert` или auto self-signed dev-сертификат с `.crt` для
-  доверия на Android), сохранение сессий в `--data-dir` (переживают перезапуск сервера) и
-  офлайн-очередь сканов в PWA (localStorage + service worker, автодосылка при связи). PWA-манифест,
-  service worker (оболочка), иконки; API `/api/sessions/...`. Ядро и Godot-демо не меняет.
 
 Сборка и headless-проверка демо:
 
@@ -185,33 +167,7 @@ $env:COMPACTY_AUTOTEST = "1"
 & "D:\Steam\steamapps\common\Godot Engine\godot.exe" --headless --path samples/GodotDemo
 ```
 
-Запуск прототипа сканирования:
-
-```powershell
-dotnet run --project samples/ScannerPrototype -- `
-  --scan 5903228103162 --scan 8437027051364 --scan DEMO:tomcio-cezar
-
-# пример с WMS-выгрузкой (штука → короб → паллета, GTIN-14 и SSCC)
-dotnet run --project samples/ScannerPrototype -- `
-  --catalog samples/ScannerPrototype/wms_export.csv `
-  --scan 15903228103169 --scan "(01)18437027051361" --scan 359032281031600003
-```
-
-Запуск терминала сбора (PWA + API, HTTPS/офлайн-очередь/сохранение сессий):
-
-```powershell
-dotnet run --project samples/ScannerTerminal
-# HTTP: http://localhost:5080/ на ПК
-# HTTPS для Android/PWA (self-signed dev-сертификат создаётся автоматически):
-dotnet run --project samples/ScannerTerminal -- --listen http://0.0.0.0:5080 --listen https://0.0.0.0:5443
-
-# проверка без сканера (E2E через API): сервер, сканы, подтверждения, --layout, undo/reset
-powershell -ExecutionPolicy Bypass -File samples/ScannerTerminal/test_without_scanner.ps1
-```
-
-Подробности — в [samples/GodotDemo/README.md](samples/GodotDemo/README.md),
-[samples/ScannerPrototype/README.md](samples/ScannerPrototype/README.md),
-[samples/ScannerTerminal/README.md](samples/ScannerTerminal/README.md) и
+Подробности — в [samples/GodotDemo/README.md](samples/GodotDemo/README.md) и
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (§15).
 
 ## Бенчмарки
@@ -272,19 +228,11 @@ Compacty/
 ├── Directory.Build.props                # net11.0, nullable, TreatWarningsAsErrors, Deterministic
 ├── docs/                               # ARCHITECTURE, ALGORITHMS, DECISIONS, ROADMAP, PACK_SIZES и др.
 ├── samples/
-│   ├── GodotDemo/                       # игровое демо на GDScript (GL Compatibility): только ручная укладка
+│   └── GodotDemo/                       # игровое демо на GDScript (GL Compatibility): только ручная укладка
 │       ├── project.godot, main.tscn
 │       ├── scripts/palletization_client.gd   # запуск хоста, опрос, таймаут, отмена
 │       ├── scripts/main.gd                   # 3D-сцена, HUD, легенда, ручная укладка, карточка финиша
 │       └── data/                             # sample_request.json, seasonal_*.json и примеры JSON для хоста/доков
-│   ├── ScannerCore/                      # общая логика сканеров: справочник JSON/CSV, GS1, запрос, хост
-│   ├── ScannerPrototype/                 # тонкий прототип «скан → запрос → раскладка»
-│   │   ├── catalog.json                      # демо-справочник кодов (EAN / DEMO:<typeId>)
-│   │   ├── wms_export.csv                    # пример выгрузки WMS: unit → case → pallet (GTIN-14/SSCC)
-│   │   └── Program.cs, README.md
-│   └── ScannerTerminal/                  # PWA-клиент ТСД (DataWedge) + сервер сессий сбора
-│       ├── Program.cs, SessionService.cs, SessionModels.cs
-│       └── wwwroot/                          # index.html, app.js, styles.css, manifest, sw.js, иконки
 ├── src/
 │   ├── Compacty.Palletization/          # ядро, без NuGet-зависимостей
 │   │   ├── Domain/                      # id, размеры, Ratio, ориентации, товары, палеты,
@@ -371,27 +319,7 @@ Compacty/
   по 16 паков 8 уникальных SKU (всего 32 уникальных сезонных SKU, без базовых якорей; автовыбор
   по месяцу: `seasonal-winter/spring/summer/autumn`), веса паков (`weightGrams`) выводятся в HUD
   только как справка, без критериев/ограничений по весу (`docs/PACK_SIZES.md`)
-  (ADR-020…ADR-050). Godot .NET edition не требуется.
-- **Прототип сканирования (Phase 6, ADR-047, ADR-048):** `samples/ScannerPrototype` — отдельный
-  консольный клиент «скан → запрос → раскладка»: справочник JSON или CSV из WMS-выгрузки, разбор и
-  проверка EAN/UPC/GTIN-14/SSCC/GS1-строк, иерархия `unit`/`case`/`pallet` (штука → короб → паллета),
-  сборка JSON-запроса, вызов хоста через `--stdio` и вывод `status`, паллет и шагов `pickingPlan`.
-  Ядро, хост и Godot-демо не менялись; веса остаются справочными.
-- **Терминал сбора ТСД/PWA (Phase 6, ADR-049):** `samples/ScannerTerminal` — ASP.NET Core minimal API
-  и PWA-страница (`wwwroot/`): DataWedge/клавиатурный ввод, очередь сканов, состояние сессии
-  (товары, метки паллет SSCC, шаги `pickingPlan` с подтверждением, отмена последнего скана, сброс),
-  проверка собранной раскладки через `--layout` после завершения; ошибки `400/404/409/502` в JSON.
-  PWA-манифест, service worker (кэш оболочки) и иконки; API также пригодно для Intent-output/автоматизации.
-  Общая логика вынесена в `samples/ScannerCore`. Ядро, хост и Godot-демо не менялись.
-- **HTTPS, PWA, сохранение сессий и офлайн-очередь (Phase 6, ADR-050):** `samples/ScannerTerminal`
-  поддерживает несколько `--listen` (HTTP и HTTPS), PFX `--cert`/`--cert-password` или авто-генерацию
-  self-signed dev-сертификата (`dev-cert.pfx` + `dev-cert.crt` в `%LOCALAPPDATA%\Compacty\ScannerTerminal`,
-  SAN: localhost/имя ПК/локальные IP); сессии сохраняются в `--data-dir` JSON-файлами (атомарная
-  запись) и переживают перезапуск сервера; PWA-клиент кэширует последнее состояние и очередь сканов
-  в `localStorage`, показывает «В очереди: N», досылает автоматически при связи/каждые 4 с/по кнопке,
-  а офлайн-перезагрузка страницы работает из service worker. Проверено: HTTPS health по
-  самоподписанному сертификату, восстановление сессии после рестарта, офлайн-очередь с перезагрузкой
-  страницы без сервера и автосинхронизацией после возврата сервера; 155 тестов ядра проходят.
+  (ADR-020…ADR-046). Godot .NET edition не требуется.
 - Локальная эвристика оптимизатора: доля опоры ↓ больше → `z` меньше → дисбаланс после установки
   (по всем палетам) меньше → индекс палеты → `y` → `x` → ориентация; причины отказа и счётчики
   (`bounds`, `height`, `overlap`, `support`, `rule`) доступны в `Unplaced`.
