@@ -35,6 +35,10 @@ dotnet run --project samples/ScannerTerminal -- --catalog samples/ScannerPrototy
 | `--data-dir <dir>` | Каталог сохранения сессий (по умолчанию `%LOCALAPPDATA%\Compacty\ScannerTerminal\sessions`) |
 | `--help` | Справка |
 
+Относительные пути в `--catalog`, `--host` и `--cert` ищутся от текущего рабочего каталога и от корня
+репозитория (это важно при `dotnet run --project samples/ScannerTerminal`, который может запускать
+приложение с рабочим каталогом проекта).
+
 На компьютере откройте `http://localhost:5080/`. На ТСД в той же Wi-Fi-сети — `http://<IP-компьютера>:5080/`
 (разрешите порт в брандмауэре Windows), но для установки PWA и service worker на Android нужен HTTPS
 (см. ниже). Авторизации нет — сервер только для доверенной локальной сети/прототипа.

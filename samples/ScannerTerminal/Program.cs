@@ -479,13 +479,13 @@ internal static class Program
     {
         if (!string.IsNullOrWhiteSpace(explicitPath))
         {
-            var fullPath = Path.GetFullPath(explicitPath);
-            if (!File.Exists(fullPath))
+            var resolved = PathLookup.ResolveExistingFile(explicitPath);
+            if (resolved is null)
             {
-                throw new PrototypeException(1, $"Catalog not found: {fullPath}");
+                throw new PrototypeException(1, $"Catalog not found: {explicitPath} (relative paths are also resolved from the repository root).");
             }
 
-            return fullPath;
+            return resolved;
         }
 
         foreach (var root in CandidateRoots())

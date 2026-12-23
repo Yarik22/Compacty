@@ -94,6 +94,9 @@ Pallets: pallet-a=2, pallet-b=1
 
 ### Параметры
 
+Относительные пути в `--catalog` и `--input` ищутся от текущего каталога и от корня репозитория
+(удобно при `dotnet run --project samples/ScannerPrototype`).
+
 | Параметр | Описание |
 |---|---|
 | `--scan <code>` | Код для сканирования (можно повторять): EAN, GTIN-14, SSCC, GS1-строка или `DEMO:<typeId>` |

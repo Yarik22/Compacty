@@ -21,10 +21,10 @@ internal static class CertificateManager
         var pfxPassword = password ?? Environment.GetEnvironmentVariable("COMPACTY_CERT_PASSWORD") ?? "";
         if (!string.IsNullOrWhiteSpace(explicitCertPath))
         {
-            var fullPath = Path.GetFullPath(explicitCertPath);
-            if (!File.Exists(fullPath))
+            var fullPath = PathLookup.ResolveExistingFile(explicitCertPath);
+            if (fullPath is null)
             {
-                throw new PrototypeException(1, $"HTTPS certificate not found: {fullPath}");
+                throw new PrototypeException(1, $"HTTPS certificate not found: {explicitCertPath}");
             }
 
             X509Certificate2 cert;

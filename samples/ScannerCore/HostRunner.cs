@@ -15,10 +15,10 @@ public static class HostRunner
     {
         if (!string.IsNullOrWhiteSpace(explicitPath))
         {
-            var fullPath = Path.GetFullPath(explicitPath);
-            if (!File.Exists(fullPath))
+            var fullPath = PathLookup.ResolveExistingFile(explicitPath);
+            if (fullPath is null)
             {
-                throw new PrototypeException(1, $"Host not found: {fullPath}");
+                throw new PrototypeException(1, $"Host not found: {explicitPath}");
             }
 
             return FromExistingPath(fullPath);

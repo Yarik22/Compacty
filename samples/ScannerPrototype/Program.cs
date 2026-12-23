@@ -113,7 +113,10 @@ internal static class Program
                 return ExitOk;
             }
 
-            var catalogPath = options.CatalogPath ?? Path.Combine(AppContext.BaseDirectory, "catalog.json");
+            var catalogPath = options.CatalogPath is not null
+                ? PathLookup.ResolveExistingFile(options.CatalogPath)
+                  ?? throw new PrototypeException(1, $"Catalog not found: {options.CatalogPath}")
+                : Path.Combine(AppContext.BaseDirectory, "catalog.json");
             var catalog = ScanCatalog.Load(catalogPath);
             var host = HostRunner.ResolveHost(options.HostPath);
             var scans = CollectScans(options);
@@ -146,10 +149,12 @@ internal static class Program
         var scans = new List<string>(options.Scans);
         if (options.InputPath is not null)
         {
+            var inputPath = PathLookup.ResolveExistingFile(options.InputPath)
+                ?? throw new PrototypeException(ExitIoError, $"Input file not found: {options.InputPath}");
             string[] lines;
             try
             {
-                lines = File.ReadAllLines(options.InputPath, Encoding.UTF8);
+                lines = File.ReadAllLines(inputPath, Encoding.UTF8);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
