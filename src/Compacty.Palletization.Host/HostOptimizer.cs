@@ -19,8 +19,8 @@ public static partial class HostContract
         TryCreateOptimizer(spec, generatorSpec: null, out optimizer, out error);
 
     /// <summary>
-    /// Parses optimizer and candidate-generator selectors. Generator spec: <c>ep</c> /
-    /// <c>extreme-points</c> (default) or <c>ems</c> / <c>empty-maximal-spaces</c>.
+    /// Parses optimizer and candidate-generator selectors. Generator spec: <c>ems</c> /
+    /// <c>empty-maximal-spaces</c> (default) or <c>ep</c> / <c>extreme-points</c>.
     /// </summary>
     public static bool TryCreateOptimizer(
         string? spec,
@@ -103,8 +103,8 @@ public static partial class HostContract
     }
 
     /// <summary>
-    /// Parses a CLI candidate-generator selector: <c>ep</c> (extreme points, default) or
-    /// <c>ems</c> (empty maximal spaces). Null or blank selects the default EP generator.
+    /// Parses a CLI candidate-generator selector: <c>ems</c> (empty maximal spaces, default) or
+    /// <c>ep</c> (extreme points). Null or blank selects the default EMS generator.
     /// </summary>
     public static bool TryCreateCandidateGenerator(
         string? spec,
@@ -113,7 +113,7 @@ public static partial class HostContract
     {
         if (string.IsNullOrWhiteSpace(spec))
         {
-            generator = new ExtremePointCandidateGenerator();
+            generator = new EmptyMaximalSpaceCandidateGenerator();
             error = string.Empty;
             return true;
         }

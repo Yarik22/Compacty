@@ -4,8 +4,10 @@ using Compacty.Palletization.Geometry;
 namespace Compacty.Palletization.Optimization;
 
 /// <summary>
-/// Generator based on empty maximal spaces (EMS). Each maximal empty box contributes the bottom
-/// corners where the oriented item fits (up to four origins per space). The optimizer filters
+/// Generator based on empty maximal spaces (EMS). Each maximal empty box that can contain the
+/// oriented item contributes bottom-corner origins (including pallet-aligned corners when overhang
+/// tolerance is configured). When no space can contain the item, a small set of diagnostic origins
+/// is still emitted so the evaluator can report rejection counters. The optimizer filters
 /// candidates by bounds, height, overlap, support and rules exactly as for the extreme-point
 /// generator. The stateless <see cref="ICandidateGenerator.Generate"/> overload falls back to
 /// extreme-point candidates for callers that do not provide empty spaces.
@@ -47,6 +49,7 @@ public sealed class EmptyMaximalSpaceCandidateGenerator : IEmptySpaceCandidateGe
         }
 
         HashSet<Vec3>? seen = null;
+        var anyFit = false;
         foreach (var space in emptySpaces)
         {
             if (orientedSize.Width > space.Width ||
@@ -56,18 +59,64 @@ public sealed class EmptyMaximalSpaceCandidateGenerator : IEmptySpaceCandidateGe
                 continue;
             }
 
+            anyFit = true;
             seen ??= new HashSet<Vec3>(destination);
-            Add(new Vec3(space.Min.X, space.Min.Y, space.Min.Z));
-            Add(new Vec3(space.Max.X - orientedSize.Width, space.Min.Y, space.Min.Z));
-            Add(new Vec3(space.Min.X, space.Max.Y - orientedSize.Depth, space.Min.Z));
-            Add(new Vec3(space.Max.X - orientedSize.Width, space.Max.Y - orientedSize.Depth, space.Min.Z));
-
-            void Add(Vec3 origin)
+            var xs = AxisOrigins(space.Min.X, space.Max.X, orientedSize.Width, pallet.Width);
+            var ys = AxisOrigins(space.Min.Y, space.Max.Y, orientedSize.Depth, pallet.Depth);
+            foreach (var x in xs)
             {
-                if (seen!.Add(origin))
+                foreach (var y in ys)
                 {
-                    destination.Add(origin);
+                    Add(new Vec3(x, y, space.Min.Z));
                 }
+            }
+        }
+
+        if (!anyFit)
+        {
+            // No empty space can hold the item: emit a few diagnostic origins so the shared
+            // evaluator reports bounds/height/overlap/support counters for Unplaced diagnostics
+            // without evaluating every space on every unplaceable item.
+            seen ??= new HashSet<Vec3>(destination);
+            const int diagnosticSpaceLimit = 4;
+            var spaceLimit = Math.Min(emptySpaces.Count, diagnosticSpaceLimit);
+            for (var i = 0; i < spaceLimit; i++)
+            {
+                var space = emptySpaces[i];
+                Add(new Vec3(space.Min.X, space.Min.Y, space.Min.Z));
+                Add(new Vec3(space.Max.X - orientedSize.Width, space.Max.Y - orientedSize.Depth, space.Min.Z));
+                Add(new Vec3(space.Min.X, space.Min.Y, space.Max.Z));
+                Add(new Vec3(
+                    space.Max.X - orientedSize.Width,
+                    space.Max.Y - orientedSize.Depth,
+                    space.Max.Z));
+            }
+        }
+
+        void Add(Vec3 origin)
+        {
+            if (seen!.Add(origin))
+            {
+                destination.Add(origin);
+            }
+        }
+    }
+
+    private static List<int> AxisOrigins(int spaceMin, int spaceMax, int size, int palletExtent)
+    {
+        var maxOrigin = spaceMax - size;
+        var values = new List<int>(4);
+        AddIfInside(spaceMin);
+        AddIfInside(maxOrigin);
+        AddIfInside(0);
+        AddIfInside(palletExtent - size);
+        return values;
+
+        void AddIfInside(int value)
+        {
+            if (value >= spaceMin && value <= maxOrigin && !values.Contains(value))
+            {
+                values.Add(value);
             }
         }
     }

@@ -540,12 +540,21 @@ public sealed class HostContractTests
         Assert.Equal(string.Empty, error);
         Assert.IsType<EmptyMaximalSpaceCandidateGenerator>(ems);
 
+        Assert.True(HostContract.TryCreateCandidateGenerator(null, out var defaultGenerator, out error));
+        Assert.Equal(string.Empty, error);
+        Assert.IsType<EmptyMaximalSpaceCandidateGenerator>(defaultGenerator);
+
         Assert.True(HostContract.TryCreateCandidateGenerator("ep", out var ep, out error));
         Assert.Equal(string.Empty, error);
         Assert.IsType<ExtremePointCandidateGenerator>(ep);
 
         Assert.False(HostContract.TryCreateCandidateGenerator("unknown", out _, out error));
         Assert.NotEqual(string.Empty, error);
+
+        Assert.True(HostContract.TryCreateOptimizer(null, out var defaultOptimizer, out error));
+        Assert.Equal(string.Empty, error);
+        Assert.IsType<EmptyMaximalSpaceCandidateGenerator>(
+            Assert.IsType<BeamSearchOptimizer>(defaultOptimizer).CandidateGenerator);
 
         Assert.True(HostContract.TryCreateOptimizer("beam:4", "ems", out var optimizer, out error));
         Assert.Equal(string.Empty, error);

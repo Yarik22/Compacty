@@ -38,7 +38,7 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
         }
 
         _beamWidth = beamWidth;
-        _candidateGenerator = candidateGenerator ?? new ExtremePointCandidateGenerator();
+        _candidateGenerator = candidateGenerator ?? new EmptyMaximalSpaceCandidateGenerator();
     }
 
     public PlacementSolution Optimize(

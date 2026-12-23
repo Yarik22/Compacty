@@ -27,9 +27,9 @@ public static class StrategyComparison
 
         var optimizers = new (string Name, IPlacementOptimizer Optimizer)[]
         {
-            ("greedy/ep", new GreedyExtremePointsOptimizer()),
-            ($"beam-{beamWidth}/ep", new BeamSearchOptimizer(beamWidth)),
-            ("layer/ep", new LayerBasedOptimizer()),
+            ("greedy/ep", new GreedyExtremePointsOptimizer(new ExtremePointCandidateGenerator())),
+            ($"beam-{beamWidth}/ep", new BeamSearchOptimizer(beamWidth, new ExtremePointCandidateGenerator())),
+            ("layer/ep", new LayerBasedOptimizer(new ExtremePointCandidateGenerator())),
             ("greedy/ems", new GreedyExtremePointsOptimizer(new EmptyMaximalSpaceCandidateGenerator())),
             ($"beam-{beamWidth}/ems", new BeamSearchOptimizer(beamWidth, new EmptyMaximalSpaceCandidateGenerator())),
             ("layer/ems", new LayerBasedOptimizer(new EmptyMaximalSpaceCandidateGenerator())),

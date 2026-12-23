@@ -27,7 +27,7 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
 
     public GreedyExtremePointsOptimizer(ICandidateGenerator? candidateGenerator = null)
     {
-        _candidateGenerator = candidateGenerator ?? new ExtremePointCandidateGenerator();
+        _candidateGenerator = candidateGenerator ?? new EmptyMaximalSpaceCandidateGenerator();
     }
 
     public PlacementSolution Optimize(

@@ -142,6 +142,17 @@ public sealed class EmptyMaximalSpaceTests
     }
 
     [Fact]
+    public void DefaultOptimizers_UseEmsGenerator()
+    {
+        Assert.IsType<EmptyMaximalSpaceCandidateGenerator>(
+            new BeamSearchOptimizer().CandidateGenerator);
+        Assert.IsType<EmptyMaximalSpaceCandidateGenerator>(
+            new GreedyExtremePointsOptimizer().CandidateGenerator);
+        Assert.IsType<EmptyMaximalSpaceCandidateGenerator>(
+            new LayerBasedOptimizer().CandidateGenerator);
+    }
+
+    [Fact]
     public void EmsBeamPortfolio_IsDeterministicAndValid()
     {
         var pallets = new[]

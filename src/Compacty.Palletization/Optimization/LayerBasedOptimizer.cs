@@ -28,7 +28,7 @@ public sealed class LayerBasedOptimizer : IPlacementOptimizer
 
     public LayerBasedOptimizer(ICandidateGenerator? candidateGenerator = null)
     {
-        _candidateGenerator = candidateGenerator ?? new ExtremePointCandidateGenerator();
+        _candidateGenerator = candidateGenerator ?? new EmptyMaximalSpaceCandidateGenerator();
     }
 
     public PlacementSolution Optimize(
