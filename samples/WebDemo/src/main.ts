@@ -78,6 +78,21 @@ function byId<T extends HTMLElement>(id: string): T {
   return element as T;
 }
 
+function pluralRu(value: number, forms: [one: string, few: string, many: string]): string {
+  const mod100 = Math.abs(value) % 100;
+  const mod10 = mod100 % 10;
+  if (mod100 >= 11 && mod100 <= 14) {
+    return forms[2];
+  }
+  if (mod10 === 1) {
+    return forms[0];
+  }
+  if (mod10 >= 2 && mod10 <= 4) {
+    return forms[1];
+  }
+  return forms[2];
+}
+
 const elements = {
   viewport: byId<HTMLDivElement>('viewport'),
   levelBadge: byId<HTMLSpanElement>('level-badge'),
@@ -443,12 +458,10 @@ function renderLevelMenu(): void {
     subtitle.textContent = level.subtitle;
     const meta = document.createElement('span');
     meta.className = 'level-meta';
-    const typesWord = stats.typeCount < 5 ? 'типа' : 'типов';
-    const palletsWord = stats.palletCount === 1 ? 'палета' : 'палеты';
     meta.textContent = [
-      `${stats.itemCount} товаров`,
-      `${stats.typeCount} ${typesWord}`,
-      `${stats.palletCount} ${palletsWord}`,
+      `${stats.itemCount} ${pluralRu(stats.itemCount, ['товар', 'товара', 'товаров'])}`,
+      `${stats.typeCount} ${pluralRu(stats.typeCount, ['тип', 'типа', 'типов'])}`,
+      `${stats.palletCount} ${pluralRu(stats.palletCount, ['палета', 'палеты', 'палет'])}`,
       record ? `Рекорд: ${record.score}` : '',
     ]
       .filter(Boolean)

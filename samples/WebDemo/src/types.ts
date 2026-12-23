@@ -7,12 +7,38 @@ export type Orientation = (typeof ORIENTATION_ORDER)[number];
 
 export const BASE_DATA_FILE = 'sample_request.json';
 
-export const TYPE_COLOR_HEX = [
+function hslToHex(hue: number, saturation: number, lightness: number): number {
+  const chroma = (1 - Math.abs(2 * lightness - 1)) * saturation;
+  const hueSector = hue / 60;
+  const x = chroma * (1 - Math.abs((hueSector % 2) - 1));
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hueSector < 1) [r, g, b] = [chroma, x, 0];
+  else if (hueSector < 2) [r, g, b] = [x, chroma, 0];
+  else if (hueSector < 3) [r, g, b] = [0, chroma, x];
+  else if (hueSector < 4) [r, g, b] = [0, x, chroma];
+  else if (hueSector < 5) [r, g, b] = [x, 0, chroma];
+  else [r, g, b] = [chroma, 0, x];
+  const m = lightness - chroma / 2;
+  const channel = (value: number) => Math.round((value + m) * 255);
+  return (channel(r) << 16) | (channel(g) << 8) | channel(b);
+}
+
+const BASE_TYPE_COLORS = [
   0x5a9ee6, 0xeb9440, 0x6bc784, 0xdc6773, 0xb88cdb, 0xf2d659,
   0x40c7d1, 0xadd14d, 0xb8845c, 0xc7ccd6, 0x8ca6f2, 0x809959,
   0x4f9aa8, 0xd9a066, 0x9b8cf2, 0xef7f6d, 0x73cfa8, 0xd6bd55,
   0x7e8fa8, 0xa66fb5, 0x6ea8d8, 0xc98b6b, 0x8fbf6a, 0xd48fb5,
   0x5fb7c9,
+];
+
+// 70 unique product types: keep the original 25 colors and generate 45 more with a golden-angle hue step.
+export const TYPE_COLOR_HEX = [
+  ...BASE_TYPE_COLORS,
+  ...Array.from({ length: 45 }, (_, index) =>
+    hslToHex((index * 137.508 + 17) % 360, 0.58, 0.62),
+  ),
 ];
 
 export interface Size3 {

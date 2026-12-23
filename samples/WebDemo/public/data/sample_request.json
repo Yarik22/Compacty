@@ -1,91 +1,954 @@
 {
   "pallets": [
-    { "id": "pallet-a", "width": 1200, "depth": 800, "maxHeight": 1200 },
-    { "id": "pallet-b", "width": 1200, "depth": 800, "maxHeight": 1200 }
+    {
+      "id": "pallet-a",
+      "width": 1200,
+      "depth": 800,
+      "maxHeight": 1800
+    },
+    {
+      "id": "pallet-b",
+      "width": 1200,
+      "depth": 800,
+      "maxHeight": 1800
+    },
+    {
+      "id": "pallet-c",
+      "width": 1200,
+      "depth": 800,
+      "maxHeight": 1800
+    }
   ],
   "itemTypes": [
-    { "id": "zabka-tray", "size": { "width": 400, "depth": 300, "height": 90 }, "weightGrams": 6000 },
-    { "id": "szamamm", "size": { "width": 600, "depth": 400, "height": 400 }, "weightGrams": 19200 },
-    { "id": "tomcio-cezar", "size": { "width": 400, "depth": 300, "height": 140 }, "weightGrams": 2460 },
-    { "id": "tomcio-bagietka", "size": { "width": 600, "depth": 400, "height": 180 }, "weightGrams": 3840 },
-    { "id": "foodini", "size": { "width": 600, "depth": 400, "height": 175 }, "weightGrams": 12600 },
-    { "id": "foodini-750", "size": { "width": 400, "depth": 300, "height": 250 }, "weightGrams": 9600 },
-    { "id": "wycisk", "size": { "width": 400, "depth": 300, "height": 400 }, "weightGrams": 10800 },
-    { "id": "dobra-karma", "size": { "width": 600, "depth": 400, "height": 180 }, "weightGrams": 4446 },
-    { "id": "good-mood", "size": { "width": 400, "depth": 300, "height": 140 }, "weightGrams": 3840 },
-    { "id": "good-mood-bubbly", "size": { "width": 400, "depth": 300, "height": 140 }, "weightGrams": 3600 },
-    { "id": "good-mood-wafel", "size": { "width": 400, "depth": 300, "height": 140 }, "weightGrams": 2304 },
-    { "id": "szamamm-pierogi", "size": { "width": 400, "depth": 300, "height": 180 }, "weightGrams": 7680 },
-    { "id": "water-pack", "size": { "width": 300, "depth": 200, "height": 330 }, "weightGrams": 9200 },
-    { "id": "milk-pack", "size": { "width": 400, "depth": 300, "height": 240 }, "weightGrams": 12600 },
-    { "id": "juice-pack", "size": { "width": 360, "depth": 240, "height": 250 }, "weightGrams": 11000 },
-    { "id": "beer-pack", "size": { "width": 400, "depth": 300, "height": 170 }, "weightGrams": 13000 },
-    { "id": "chips-box", "size": { "width": 500, "depth": 400, "height": 300 }, "weightGrams": 3200 },
-    { "id": "coffee-pack", "size": { "width": 400, "depth": 300, "height": 200 }, "weightGrams": 6600 },
-    { "id": "tea-pack", "size": { "width": 400, "depth": 300, "height": 200 }, "weightGrams": 4800 },
-    { "id": "sugar-pack", "size": { "width": 400, "depth": 300, "height": 120 }, "weightGrams": 10200 },
-    { "id": "flour-pack", "size": { "width": 400, "depth": 300, "height": 110 }, "weightGrams": 10200 },
-    { "id": "canned-pack", "size": { "width": 400, "depth": 300, "height": 150 }, "weightGrams": 5600 },
-    { "id": "detergent-pack", "size": { "width": 400, "depth": 300, "height": 300 }, "weightGrams": 12400 },
-    { "id": "paper-towels", "size": { "width": 600, "depth": 400, "height": 350 }, "weightGrams": 4800 },
-    { "id": "pet-food-pack", "size": { "width": 400, "depth": 300, "height": 350 }, "weightGrams": 12400 }
+    {
+      "id": "tomcio-cezar",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 140
+      },
+      "weightGrams": 2460
+    },
+    {
+      "id": "tomcio-bagietka",
+      "size": {
+        "width": 600,
+        "depth": 400,
+        "height": 180
+      },
+      "weightGrams": 3840
+    },
+    {
+      "id": "bread-classic",
+      "size": {
+        "width": 500,
+        "depth": 350,
+        "height": 180
+      },
+      "weightGrams": 6600
+    },
+    {
+      "id": "bread-toast",
+      "size": {
+        "width": 500,
+        "depth": 300,
+        "height": 200
+      },
+      "weightGrams": 5400
+    },
+    {
+      "id": "bread-rye",
+      "size": {
+        "width": 500,
+        "depth": 300,
+        "height": 200
+      },
+      "weightGrams": 5500
+    },
+    {
+      "id": "bread-rolls",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 200
+      },
+      "weightGrams": 3200
+    },
+    {
+      "id": "baguette-wheat",
+      "size": {
+        "width": 600,
+        "depth": 400,
+        "height": 180
+      },
+      "weightGrams": 4400
+    },
+    {
+      "id": "croissant-box",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 180
+      },
+      "weightGrams": 2000
+    },
+    {
+      "id": "pita-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 150
+      },
+      "weightGrams": 2500
+    },
+    {
+      "id": "milk-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 240
+      },
+      "weightGrams": 12600
+    },
+    {
+      "id": "kefir-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 240
+      },
+      "weightGrams": 12600
+    },
+    {
+      "id": "yogurt-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 180
+      },
+      "weightGrams": 4200
+    },
+    {
+      "id": "cheese-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 120
+      },
+      "weightGrams": 4400
+    },
+    {
+      "id": "butter-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 100
+      },
+      "weightGrams": 4200
+    },
+    {
+      "id": "cottage-cheese",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 120
+      },
+      "weightGrams": 5500
+    },
+    {
+      "id": "sour-cream",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 120
+      },
+      "weightGrams": 4400
+    },
+    {
+      "id": "milk-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 180
+      },
+      "weightGrams": 6400
+    },
+    {
+      "id": "butter-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 120
+      },
+      "weightGrams": 3200
+    },
+    {
+      "id": "foodini",
+      "size": {
+        "width": 600,
+        "depth": 400,
+        "height": 175
+      },
+      "weightGrams": 12600
+    },
+    {
+      "id": "foodini-750",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 250
+      },
+      "weightGrams": 9600
+    },
+    {
+      "id": "wycisk",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 400
+      },
+      "weightGrams": 10800
+    },
+    {
+      "id": "water-pack",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 330
+      },
+      "weightGrams": 9200
+    },
+    {
+      "id": "juice-pack",
+      "size": {
+        "width": 360,
+        "depth": 240,
+        "height": 250
+      },
+      "weightGrams": 11000
+    },
+    {
+      "id": "sparkling-water",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 330
+      },
+      "weightGrams": 9300
+    },
+    {
+      "id": "cola-pack",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 330
+      },
+      "weightGrams": 9400
+    },
+    {
+      "id": "energy-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 150
+      },
+      "weightGrams": 6800
+    },
+    {
+      "id": "mineral-water-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 220
+      },
+      "weightGrams": 12800
+    },
+    {
+      "id": "juice-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 150
+      },
+      "weightGrams": 5200
+    },
+    {
+      "id": "beer-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 170
+      },
+      "weightGrams": 13000
+    },
+    {
+      "id": "beer-bottle-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 280
+      },
+      "weightGrams": 8400
+    },
+    {
+      "id": "beer-light-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 170
+      },
+      "weightGrams": 12600
+    },
+    {
+      "id": "beer-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 150
+      },
+      "weightGrams": 6500
+    },
+    {
+      "id": "chips-box",
+      "size": {
+        "width": 500,
+        "depth": 400,
+        "height": 300
+      },
+      "weightGrams": 3200
+    },
+    {
+      "id": "chips-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 200
+      },
+      "weightGrams": 1600
+    },
+    {
+      "id": "nuts-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 150
+      },
+      "weightGrams": 2200
+    },
+    {
+      "id": "crackers-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 160
+      },
+      "weightGrams": 1800
+    },
+    {
+      "id": "sugar-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 120
+      },
+      "weightGrams": 10200
+    },
+    {
+      "id": "flour-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 110
+      },
+      "weightGrams": 10200
+    },
+    {
+      "id": "coffee-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 200
+      },
+      "weightGrams": 6600
+    },
+    {
+      "id": "tea-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 200
+      },
+      "weightGrams": 4800
+    },
+    {
+      "id": "canned-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 150
+      },
+      "weightGrams": 5600
+    },
+    {
+      "id": "pasta-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 180
+      },
+      "weightGrams": 10200
+    },
+    {
+      "id": "rice-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 140
+      },
+      "weightGrams": 10200
+    },
+    {
+      "id": "oil-pack",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 300
+      },
+      "weightGrams": 5800
+    },
+    {
+      "id": "oats-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 180
+      },
+      "weightGrams": 6400
+    },
+    {
+      "id": "spice-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 150
+      },
+      "weightGrams": 2400
+    },
+    {
+      "id": "tea-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 180
+      },
+      "weightGrams": 1800
+    },
+    {
+      "id": "bouillon-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 150
+      },
+      "weightGrams": 2000
+    },
+    {
+      "id": "good-mood",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 140
+      },
+      "weightGrams": 3840
+    },
+    {
+      "id": "good-mood-bubbly",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 140
+      },
+      "weightGrams": 3600
+    },
+    {
+      "id": "good-mood-wafel",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 140
+      },
+      "weightGrams": 2304
+    },
+    {
+      "id": "cookies-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 150
+      },
+      "weightGrams": 1900
+    },
+    {
+      "id": "wafer-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 150
+      },
+      "weightGrams": 2100
+    },
+    {
+      "id": "marshmallow-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 200
+      },
+      "weightGrams": 4200
+    },
+    {
+      "id": "halva-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 180
+      },
+      "weightGrams": 6200
+    },
+    {
+      "id": "candy-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 150
+      },
+      "weightGrams": 3000
+    },
+    {
+      "id": "lollipop-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 200
+      },
+      "weightGrams": 1800
+    },
+    {
+      "id": "chocolate-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 120
+      },
+      "weightGrams": 2400
+    },
+    {
+      "id": "detergent-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 300
+      },
+      "weightGrams": 12400
+    },
+    {
+      "id": "paper-towels",
+      "size": {
+        "width": 600,
+        "depth": 400,
+        "height": 350
+      },
+      "weightGrams": 4800
+    },
+    {
+      "id": "toilet-paper",
+      "size": {
+        "width": 600,
+        "depth": 400,
+        "height": 300
+      },
+      "weightGrams": 4800
+    },
+    {
+      "id": "dish-soap",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 250
+      },
+      "weightGrams": 12600
+    },
+    {
+      "id": "sponges-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 180
+      },
+      "weightGrams": 1500
+    },
+    {
+      "id": "soap-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 160
+      },
+      "weightGrams": 4200
+    },
+    {
+      "id": "toothpaste-small",
+      "size": {
+        "width": 300,
+        "depth": 200,
+        "height": 180
+      },
+      "weightGrams": 4400
+    },
+    {
+      "id": "zabka-tray",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 90
+      },
+      "weightGrams": 6000
+    },
+    {
+      "id": "szamamm",
+      "size": {
+        "width": 600,
+        "depth": 400,
+        "height": 400
+      },
+      "weightGrams": 19200
+    },
+    {
+      "id": "dobra-karma",
+      "size": {
+        "width": 600,
+        "depth": 400,
+        "height": 180
+      },
+      "weightGrams": 4446
+    },
+    {
+      "id": "szamamm-pierogi",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 180
+      },
+      "weightGrams": 7680
+    },
+    {
+      "id": "pet-food-pack",
+      "size": {
+        "width": 400,
+        "depth": 300,
+        "height": 350
+      },
+      "weightGrams": 12400
+    }
   ],
   "items": [
-    { "id": "tray-01", "typeId": "zabka-tray" },
-    { "id": "tray-02", "typeId": "zabka-tray" },
-    { "id": "szamamm-01", "typeId": "szamamm" },
-    { "id": "szamamm-02", "typeId": "szamamm" },
-    { "id": "tomcio-01", "typeId": "tomcio-cezar" },
-    { "id": "tomcio-02", "typeId": "tomcio-cezar" },
-    { "id": "bagietka-01", "typeId": "tomcio-bagietka" },
-    { "id": "bagietka-02", "typeId": "tomcio-bagietka" },
-    { "id": "foodini-01", "typeId": "foodini" },
-    { "id": "foodini-02", "typeId": "foodini" },
-    { "id": "foodini750-01", "typeId": "foodini-750" },
-    { "id": "foodini750-02", "typeId": "foodini-750" },
-    { "id": "wycisk-01", "typeId": "wycisk" },
-    { "id": "wycisk-02", "typeId": "wycisk" },
-    { "id": "dobra-01", "typeId": "dobra-karma" },
-    { "id": "dobra-02", "typeId": "dobra-karma" },
-    { "id": "goodmood-01", "typeId": "good-mood" },
-    { "id": "goodmood-02", "typeId": "good-mood" },
-    { "id": "bubbly-01", "typeId": "good-mood-bubbly" },
-    { "id": "bubbly-02", "typeId": "good-mood-bubbly" },
-    { "id": "wafel-01", "typeId": "good-mood-wafel" },
-    { "id": "wafel-02", "typeId": "good-mood-wafel" },
-    { "id": "pierogi-01", "typeId": "szamamm-pierogi" },
-    { "id": "pierogi-02", "typeId": "szamamm-pierogi" },
-    { "id": "water-01", "typeId": "water-pack" },
-    { "id": "water-02", "typeId": "water-pack" },
-    { "id": "milk-01", "typeId": "milk-pack" },
-    { "id": "milk-02", "typeId": "milk-pack" },
-    { "id": "juice-01", "typeId": "juice-pack" },
-    { "id": "juice-02", "typeId": "juice-pack" },
-    { "id": "beer-01", "typeId": "beer-pack" },
-    { "id": "beer-02", "typeId": "beer-pack" },
-    { "id": "chips-01", "typeId": "chips-box" },
-    { "id": "chips-02", "typeId": "chips-box" },
-    { "id": "coffee-01", "typeId": "coffee-pack" },
-    { "id": "coffee-02", "typeId": "coffee-pack" },
-    { "id": "tea-01", "typeId": "tea-pack" },
-    { "id": "tea-02", "typeId": "tea-pack" },
-    { "id": "sugar-01", "typeId": "sugar-pack" },
-    { "id": "sugar-02", "typeId": "sugar-pack" },
-    { "id": "flour-01", "typeId": "flour-pack" },
-    { "id": "flour-02", "typeId": "flour-pack" },
-    { "id": "canned-01", "typeId": "canned-pack" },
-    { "id": "canned-02", "typeId": "canned-pack" },
-    { "id": "detergent-01", "typeId": "detergent-pack" },
-    { "id": "detergent-02", "typeId": "detergent-pack" },
-    { "id": "towels-01", "typeId": "paper-towels" },
-    { "id": "towels-02", "typeId": "paper-towels" },
-    { "id": "petfood-01", "typeId": "pet-food-pack" },
-    { "id": "petfood-02", "typeId": "pet-food-pack" }
+    {
+      "id": "tomcio-cezar-01",
+      "typeId": "tomcio-cezar"
+    },
+    {
+      "id": "tomcio-bagietka-01",
+      "typeId": "tomcio-bagietka"
+    },
+    {
+      "id": "bread-classic-01",
+      "typeId": "bread-classic"
+    },
+    {
+      "id": "bread-toast-01",
+      "typeId": "bread-toast"
+    },
+    {
+      "id": "bread-rye-01",
+      "typeId": "bread-rye"
+    },
+    {
+      "id": "bread-rolls-01",
+      "typeId": "bread-rolls"
+    },
+    {
+      "id": "baguette-wheat-01",
+      "typeId": "baguette-wheat"
+    },
+    {
+      "id": "croissant-box-01",
+      "typeId": "croissant-box"
+    },
+    {
+      "id": "pita-pack-01",
+      "typeId": "pita-pack"
+    },
+    {
+      "id": "milk-pack-01",
+      "typeId": "milk-pack"
+    },
+    {
+      "id": "kefir-pack-01",
+      "typeId": "kefir-pack"
+    },
+    {
+      "id": "yogurt-pack-01",
+      "typeId": "yogurt-pack"
+    },
+    {
+      "id": "cheese-pack-01",
+      "typeId": "cheese-pack"
+    },
+    {
+      "id": "butter-pack-01",
+      "typeId": "butter-pack"
+    },
+    {
+      "id": "cottage-cheese-01",
+      "typeId": "cottage-cheese"
+    },
+    {
+      "id": "sour-cream-01",
+      "typeId": "sour-cream"
+    },
+    {
+      "id": "milk-small-01",
+      "typeId": "milk-small"
+    },
+    {
+      "id": "butter-small-01",
+      "typeId": "butter-small"
+    },
+    {
+      "id": "foodini-01",
+      "typeId": "foodini"
+    },
+    {
+      "id": "foodini-750-01",
+      "typeId": "foodini-750"
+    },
+    {
+      "id": "wycisk-01",
+      "typeId": "wycisk"
+    },
+    {
+      "id": "water-pack-01",
+      "typeId": "water-pack"
+    },
+    {
+      "id": "juice-pack-01",
+      "typeId": "juice-pack"
+    },
+    {
+      "id": "sparkling-water-01",
+      "typeId": "sparkling-water"
+    },
+    {
+      "id": "cola-pack-01",
+      "typeId": "cola-pack"
+    },
+    {
+      "id": "energy-small-01",
+      "typeId": "energy-small"
+    },
+    {
+      "id": "mineral-water-small-01",
+      "typeId": "mineral-water-small"
+    },
+    {
+      "id": "juice-small-01",
+      "typeId": "juice-small"
+    },
+    {
+      "id": "beer-pack-01",
+      "typeId": "beer-pack"
+    },
+    {
+      "id": "beer-bottle-pack-01",
+      "typeId": "beer-bottle-pack"
+    },
+    {
+      "id": "beer-light-pack-01",
+      "typeId": "beer-light-pack"
+    },
+    {
+      "id": "beer-small-01",
+      "typeId": "beer-small"
+    },
+    {
+      "id": "chips-box-01",
+      "typeId": "chips-box"
+    },
+    {
+      "id": "chips-small-01",
+      "typeId": "chips-small"
+    },
+    {
+      "id": "nuts-small-01",
+      "typeId": "nuts-small"
+    },
+    {
+      "id": "crackers-small-01",
+      "typeId": "crackers-small"
+    },
+    {
+      "id": "sugar-pack-01",
+      "typeId": "sugar-pack"
+    },
+    {
+      "id": "flour-pack-01",
+      "typeId": "flour-pack"
+    },
+    {
+      "id": "coffee-pack-01",
+      "typeId": "coffee-pack"
+    },
+    {
+      "id": "tea-pack-01",
+      "typeId": "tea-pack"
+    },
+    {
+      "id": "canned-pack-01",
+      "typeId": "canned-pack"
+    },
+    {
+      "id": "pasta-pack-01",
+      "typeId": "pasta-pack"
+    },
+    {
+      "id": "rice-pack-01",
+      "typeId": "rice-pack"
+    },
+    {
+      "id": "oil-pack-01",
+      "typeId": "oil-pack"
+    },
+    {
+      "id": "oats-pack-01",
+      "typeId": "oats-pack"
+    },
+    {
+      "id": "spice-small-01",
+      "typeId": "spice-small"
+    },
+    {
+      "id": "tea-small-01",
+      "typeId": "tea-small"
+    },
+    {
+      "id": "bouillon-small-01",
+      "typeId": "bouillon-small"
+    },
+    {
+      "id": "good-mood-01",
+      "typeId": "good-mood"
+    },
+    {
+      "id": "good-mood-bubbly-01",
+      "typeId": "good-mood-bubbly"
+    },
+    {
+      "id": "good-mood-wafel-01",
+      "typeId": "good-mood-wafel"
+    },
+    {
+      "id": "cookies-small-01",
+      "typeId": "cookies-small"
+    },
+    {
+      "id": "wafer-small-01",
+      "typeId": "wafer-small"
+    },
+    {
+      "id": "marshmallow-pack-01",
+      "typeId": "marshmallow-pack"
+    },
+    {
+      "id": "halva-pack-01",
+      "typeId": "halva-pack"
+    },
+    {
+      "id": "candy-small-01",
+      "typeId": "candy-small"
+    },
+    {
+      "id": "lollipop-small-01",
+      "typeId": "lollipop-small"
+    },
+    {
+      "id": "chocolate-small-01",
+      "typeId": "chocolate-small"
+    },
+    {
+      "id": "detergent-pack-01",
+      "typeId": "detergent-pack"
+    },
+    {
+      "id": "paper-towels-01",
+      "typeId": "paper-towels"
+    },
+    {
+      "id": "toilet-paper-01",
+      "typeId": "toilet-paper"
+    },
+    {
+      "id": "dish-soap-01",
+      "typeId": "dish-soap"
+    },
+    {
+      "id": "sponges-small-01",
+      "typeId": "sponges-small"
+    },
+    {
+      "id": "soap-small-01",
+      "typeId": "soap-small"
+    },
+    {
+      "id": "toothpaste-small-01",
+      "typeId": "toothpaste-small"
+    },
+    {
+      "id": "zabka-tray-01",
+      "typeId": "zabka-tray"
+    },
+    {
+      "id": "szamamm-01",
+      "typeId": "szamamm"
+    },
+    {
+      "id": "dobra-karma-01",
+      "typeId": "dobra-karma"
+    },
+    {
+      "id": "szamamm-pierogi-01",
+      "typeId": "szamamm-pierogi"
+    },
+    {
+      "id": "pet-food-pack-01",
+      "typeId": "pet-food-pack"
+    }
   ],
   "settings": {
-    "support": { "minSupportRatio": "1", "supportTolerance": "0" },
-    "boundaries": { "overhangToleranceMm": 0, "heightToleranceMm": 0 },
-    "gates": { "perimeterMax": null, "topDeviationMax": null, "topEpsilonMm": 50 },
-    "chunk": { "maxChunkVolumeMm3": 300000000 }
+    "support": {
+      "minSupportRatio": "1",
+      "supportTolerance": "0"
+    },
+    "boundaries": {
+      "overhangToleranceMm": 0,
+      "heightToleranceMm": 0
+    },
+    "gates": {
+      "perimeterMax": null,
+      "topDeviationMax": null,
+      "topEpsilonMm": 50
+    },
+    "chunk": {
+      "maxChunkVolumeMm3": 300000000
+    }
   }
 }
