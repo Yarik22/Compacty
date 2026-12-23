@@ -5,14 +5,8 @@ export const MAGNET_RADIUS_MM = 25;
 export const ORIENTATION_ORDER = ['WDH', 'DWH', 'WHD', 'HWD', 'DHW', 'HDW'] as const;
 export type Orientation = (typeof ORIENTATION_ORDER)[number];
 
-export const ORIENTATION_INFO: Record<Orientation, { title: string; baseHint: string }> = {
-  WDH: { title: 'Стоя', baseHint: 'основание ширина × глубина' },
-  DWH: { title: 'Стоя, повёрнут', baseHint: 'основание глубина × ширина' },
-  WHD: { title: 'На боку', baseHint: 'вертикаль — глубина' },
-  HWD: { title: 'На боку, повёрнут', baseHint: 'вертикаль — глубина' },
-  DHW: { title: 'На торце', baseHint: 'вертикаль — ширина' },
-  HDW: { title: 'На торце, повёрнут', baseHint: 'вертикаль — ширина' },
-};
+export const BASE_DATA_FILE = 'sample_request.json';
+export const BASE_RECORD_KEY = 'demo';
 
 export const TYPE_COLOR_HEX = [
   0x5a9ee6, 0xeb9440, 0x6bc784, 0xdc6773, 0xb88cdb, 0xf2d659,
@@ -151,21 +145,6 @@ export interface HostResult {
   diagnostics?: unknown;
   pickingPlan?: unknown;
 }
-
-export interface SetDefinition {
-  id: string;
-  label: string;
-  file: string;
-  recordKey: string;
-}
-
-export const SET_DEFINITIONS: SetDefinition[] = [
-  { id: 'base', label: 'Базовый набор', file: 'sample_request.json', recordKey: 'demo' },
-  { id: 'winter', label: 'Зима', file: 'seasonal_winter.json', recordKey: 'seasonal-winter' },
-  { id: 'spring', label: 'Весна', file: 'seasonal_spring.json', recordKey: 'seasonal-spring' },
-  { id: 'summer', label: 'Лето', file: 'seasonal_summer.json', recordKey: 'seasonal-summer' },
-  { id: 'autumn', label: 'Осень', file: 'seasonal_autumn.json', recordKey: 'seasonal-autumn' },
-];
 
 export function applyOrientation(orientation: Orientation, size: Size3): Size3 {
   switch (orientation) {

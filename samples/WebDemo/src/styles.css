@@ -108,21 +108,19 @@ body {
   text-transform: uppercase;
 }
 
-#set-select {
-  min-width: 0;
-  max-width: 180px;
-  padding: 6px 9px;
-  border-radius: 9px;
-  border: 1px solid var(--panel-border);
-  background: rgba(10, 15, 24, 0.82);
-  color: var(--text);
-  font: inherit;
-  font-size: 12px;
-  cursor: pointer;
+.set-badge {
+  padding: 4px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(137, 170, 220, 0.22);
+  background: rgba(10, 15, 24, 0.72);
+  color: #b9c6da;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
-#set-select:focus-visible,
-.tool-btn:focus-visible {
+.tool-btn:focus-visible,
+button:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
 }
@@ -188,73 +186,6 @@ body {
   font-size: 12px;
   line-height: 1.45;
   min-height: 17px;
-}
-
-.orientation-block {
-  margin-top: 10px;
-  padding-top: 10px;
-  border-top: 1px solid rgba(125, 155, 200, 0.14);
-}
-
-.orientation-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-}
-
-.orientation-title-row {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  margin-top: 1px;
-}
-
-.orientation-title {
-  font-size: 13.5px;
-  font-weight: 650;
-  color: #e6f0ff;
-}
-
-.orientation-count {
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-}
-
-.orientation-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin-top: 8px;
-}
-
-.orientation-chip {
-  padding: 3px 7px;
-  border-radius: 7px;
-  border: 1px solid rgba(135, 165, 210, 0.2);
-  background: rgba(24, 33, 48, 0.72);
-  color: #8fa4c0;
-  font-size: 10.5px;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  font-variant-numeric: tabular-nums;
-  transition: background 0.15s, color 0.15s, border-color 0.15s;
-}
-
-.orientation-chip.active {
-  background: rgba(90, 167, 255, 0.2);
-  border-color: rgba(90, 167, 255, 0.65);
-  color: #eaf4ff;
-  box-shadow: 0 0 0 1px rgba(90, 167, 255, 0.18);
-}
-
-.orientation-tip {
-  margin-top: 7px;
-  color: var(--muted);
-  font-size: 11px;
-  line-height: 1.5;
 }
 
 kbd {
@@ -477,23 +408,18 @@ kbd {
   background: #418eed;
 }
 
-.tool-btn.rotate-btn {
-  background: rgba(47, 127, 230, 0.2);
-  border-color: rgba(90, 167, 255, 0.55);
-  color: #e7f2ff;
+.tool-btn.danger {
+  background: #b91c1c;
+  border-color: rgba(248, 113, 113, 0.6);
 }
 
-.tool-btn.rotate-btn:hover:not(:disabled) {
-  background: rgba(47, 127, 230, 0.34);
+.tool-btn.danger:hover:not(:disabled) {
+  background: #dc2626;
 }
 
 .btn-icon {
   font-size: 16px;
   line-height: 1;
-}
-
-.btn-kbd {
-  background: rgba(8, 14, 24, 0.45);
 }
 
 .text-btn {
@@ -596,6 +522,51 @@ kbd {
   display: flex;
 }
 
+.confirm-overlay {
+  z-index: 40;
+  background: rgba(6, 9, 15, 0.72);
+}
+
+.confirm-card {
+  width: min(380px, 100%);
+  padding: 24px 24px 20px;
+  text-align: center;
+}
+
+.confirm-icon {
+  width: 46px;
+  height: 46px;
+  margin: 0 auto 10px;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  background: rgba(248, 113, 113, 0.14);
+  border: 1px solid rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+  font-size: 24px;
+  font-weight: 700;
+}
+
+.confirm-title {
+  font-size: 20px;
+  font-weight: 750;
+}
+
+.confirm-text {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.5;
+}
+
+.confirm-actions {
+  display: flex;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 18px;
+  flex-wrap: wrap;
+}
+
 .finish-card {
   width: min(480px, 100%);
   padding: 24px 26px;
@@ -669,10 +640,6 @@ kbd {
     display: none;
   }
 
-  .orientation-tip {
-    display: none;
-  }
-
   .item-card {
     padding: 8px 9px;
   }
@@ -727,23 +694,9 @@ kbd {
     font-size: 14px;
   }
 
-  #set-select {
-    max-width: 155px;
-    font-size: 11.5px;
-    padding: 5px 7px;
-  }
-
-  .orientation-title {
-    font-size: 12.5px;
-  }
-
-  .orientation-chips {
-    gap: 4px;
-  }
-
-  .orientation-chip {
-    padding: 2px 6px;
-    font-size: 10px;
+  .set-badge {
+    padding: 3px 8px;
+    font-size: 10.5px;
   }
 
   .placement-feedback {

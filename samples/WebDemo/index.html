@@ -4,7 +4,13 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
     <meta name="theme-color" content="#0b1018" />
+    <meta name="description" content="Compacty Web — ручная палетизация с 3D-сценой и C# WASM ядром." />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Compacty" />
     <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+    <link rel="manifest" href="./manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <title>Compacty Web — ручная палетизация</title>
   </head>
   <body>
@@ -18,7 +24,7 @@
             <span>Compacty</span>
             <span class="brand-tag">Web</span>
           </div>
-          <select id="set-select" aria-label="Набор товаров"></select>
+          <span class="set-badge">База продуктов</span>
         </div>
 
         <section class="item-card" aria-label="Текущий товар">
@@ -28,22 +34,6 @@
               <div class="label">Текущий товар</div>
               <div id="current-name" class="current-name">Загрузка…</div>
               <div id="current-meta" class="current-meta"></div>
-            </div>
-          </div>
-
-          <div id="orientation-block" class="orientation-block">
-            <div class="orientation-head">
-              <div>
-                <div class="label">Ориентация</div>
-                <div class="orientation-title-row">
-                  <span id="orientation-title" class="orientation-title">Стоя · WDH</span>
-                  <span id="orientation-count" class="orientation-count">1 / 6</span>
-                </div>
-              </div>
-            </div>
-            <div id="orientation-chips" class="orientation-chips" aria-label="Цикл ориентаций"></div>
-            <div class="orientation-tip">
-              <kbd>R</kbd> — следующая, <kbd>Shift</kbd>+<kbd>R</kbd> — предыдущая
             </div>
           </div>
         </section>
@@ -64,7 +54,7 @@
             <span id="timer" class="stat-value">0.0 с</span>
           </div>
           <div class="stat">
-            <span class="stat-label">Рекорд набора</span>
+            <span class="stat-label">Рекорд</span>
             <span id="record" class="stat-value">—</span>
           </div>
         </div>
@@ -78,30 +68,25 @@
       </div>
 
       <nav class="toolbar panel" aria-label="Управление">
-        <button id="rotate-btn" class="tool-btn rotate-btn" title="Повернуть (R). Shift+R — в обратную сторону">
-          <span class="btn-icon" aria-hidden="true">⟳</span>
-          <span>Повернуть</span>
-          <kbd class="btn-kbd">R</kbd>
-        </button>
         <button id="undo-btn" class="tool-btn text-btn" title="Отменить последний ход">
           <span class="btn-icon" aria-hidden="true">↶</span>
           <span>Отменить</span>
         </button>
-        <button id="finish-btn" class="tool-btn primary text-btn" title="Завершить сборку и узнать счёт">
+        <button id="finish-btn" class="tool-btn primary text-btn" title="Доступно после размещения всех товаров" disabled>
           <span class="btn-icon" aria-hidden="true">✓</span>
           <span>Завершить</span>
         </button>
-        <button id="restart-btn" class="tool-btn text-btn" title="Начать набор заново">
+        <button id="restart-btn" class="tool-btn text-btn" title="Начать сборку заново">
           <span class="btn-icon" aria-hidden="true">↺</span>
           <span>Заново</span>
         </button>
       </nav>
 
       <aside class="hint panel" aria-label="Подсказки">
-        <div><b>ЛКМ / тап</b> — поставить коробку</div>
-        <div><b>R</b> — повернуть, <b>Shift+R</b> — назад</div>
+        <div><b>ЛКМ</b> — поставить коробку</div>
+        <div><b>ПКМ</b> — убрать коробку</div>
+        <div><b>R</b> — повернуть</div>
         <div><b>Перетаскивание</b> — камера, <b>колесо</b> — масштаб</div>
-        <div class="hint-magnet">Коробка примагничивается к краям палеты и соседним коробкам.</div>
       </aside>
 
       <nav id="finish-bar" class="finish-bar panel" aria-label="Просмотр результата">
@@ -114,6 +99,18 @@
         <div class="overlay-card">
           <div class="spinner"></div>
           <div id="loading-text">Загружаем WebAssembly-ядро Compacty…</div>
+        </div>
+      </div>
+
+      <div id="restart-overlay" class="overlay confirm-overlay" role="dialog" aria-modal="true" aria-labelledby="restart-title">
+        <div class="confirm-card panel">
+          <div class="confirm-icon" aria-hidden="true">↺</div>
+          <div id="restart-title" class="confirm-title">Начать заново?</div>
+          <div class="confirm-text">Текущая сборка и прогресс будут сброшены.</div>
+          <div class="confirm-actions">
+            <button id="restart-cancel-btn" class="tool-btn text-btn">Отмена</button>
+            <button id="restart-confirm-btn" class="tool-btn danger text-btn">Сбросить</button>
+          </div>
         </div>
       </div>
 

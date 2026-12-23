@@ -1,14 +1,15 @@
 import './styles.css';
 import { PackingScene, type GhostPlacement } from './scene';
 import { loadCompactyWasm, type CompactyWasmApi } from './wasm';
+import { registerServiceWorker } from './pwa';
 import {
   findMagnetPlacement,
   placedBoxesForPallet,
   type PickedSurfacePoint,
 } from './placement';
 import {
-  ORIENTATION_INFO,
-  SET_DEFINITIONS,
+  BASE_DATA_FILE,
+  BASE_RECORD_KEY,
   allowedOrientationsFor,
   applyOrientation,
   buildLookups,
@@ -25,7 +26,6 @@ import {
   type Placement,
   type RenderPlacement,
   type RequestData,
-  type SetDefinition,
 } from './types';
 
 interface HoverCandidate {
@@ -53,6 +53,7 @@ interface RecordEntry {
 
 const RECORDS_KEY = 'compacty-web-records-v1';
 const FEEDBACK_IDLE = 'Наведите на палету — коробка примагнитится к краям';
+const FEEDBACK_COMPLETE = 'Все товары размещены — нажмите «Завершить»';
 
 function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -64,14 +65,9 @@ function byId<T extends HTMLElement>(id: string): T {
 
 const elements = {
   viewport: byId<HTMLDivElement>('viewport'),
-  setSelect: byId<HTMLSelectElement>('set-select'),
   currentName: byId<HTMLDivElement>('current-name'),
   currentMeta: byId<HTMLDivElement>('current-meta'),
   itemSwatch: byId<HTMLSpanElement>('item-swatch'),
-  orientationBlock: byId<HTMLDivElement>('orientation-block'),
-  orientationTitle: byId<HTMLSpanElement>('orientation-title'),
-  orientationCount: byId<HTMLSpanElement>('orientation-count'),
-  orientationChips: byId<HTMLDivElement>('orientation-chips'),
   timer: byId<HTMLSpanElement>('timer'),
   progress: byId<HTMLSpanElement>('progress'),
   progressBar: byId<HTMLDivElement>('progress-bar'),
@@ -79,7 +75,6 @@ const elements = {
   message: byId<HTMLDivElement>('message'),
   feedback: byId<HTMLDivElement>('placement-feedback'),
   feedbackText: byId<HTMLSpanElement>('feedback-text'),
-  rotateBtn: byId<HTMLButtonElement>('rotate-btn'),
   undo: byId<HTMLButtonElement>('undo-btn'),
   finish: byId<HTMLButtonElement>('finish-btn'),
   restart: byId<HTMLButtonElement>('restart-btn'),
@@ -96,11 +91,13 @@ const elements = {
   barToggle: byId<HTMLButtonElement>('bar-toggle-btn'),
   barResult: byId<HTMLButtonElement>('bar-result-btn'),
   barRestart: byId<HTMLButtonElement>('bar-restart-btn'),
+  restartOverlay: byId<HTMLDivElement>('restart-overlay'),
+  restartCancel: byId<HTMLButtonElement>('restart-cancel-btn'),
+  restartConfirm: byId<HTMLButtonElement>('restart-confirm-btn'),
 };
 
 let api: CompactyWasmApi;
 let scene: PackingScene;
-let currentSet: SetDefinition = SET_DEFINITIONS[0];
 let request: RequestData | null = null;
 let requestText = '';
 let lookups: ReturnType<typeof buildLookups> | null = null;
@@ -108,6 +105,7 @@ let placements: Placement[] = [];
 let orientationIndex = 0;
 let currentChoices: Orientation[] = ['WDH'];
 let finished = false;
+let confirmOpen = false;
 let startAt: number | null = null;
 let elapsedMs = 0;
 let timerHandle: number | null = null;
@@ -120,19 +118,19 @@ let autoResult: HostResult | null = null;
 let showAuto = false;
 let pointerDown: { x: number; y: number; pointerId: number; button: number } | null = null;
 let pointerMoved = false;
+let highlightedRemovalId: string | null = null;
 
 async function init(): Promise<void> {
   try {
     scene = new PackingScene(elements.viewport);
     records = loadRecords();
-    populateSetSelect();
     bindSceneInput();
     bindUi();
     api = await loadCompactyWasm();
     if (api.Ping() !== 'pong') {
       throw new Error('WebAssembly ядро не ответило на Ping.');
     }
-    await loadSet(currentSet);
+    await loadBase();
     elements.loading.classList.remove('visible');
   } catch (error) {
     console.error(error);
@@ -147,41 +145,33 @@ function showFatalError(error: unknown): void {
   }`;
 }
 
-function populateSetSelect(): void {
-  elements.setSelect.innerHTML = '';
-  for (const set of SET_DEFINITIONS) {
-    const option = document.createElement('option');
-    option.value = set.id;
-    option.textContent = set.label;
-    elements.setSelect.appendChild(option);
-  }
-  elements.setSelect.value = currentSet.id;
-}
-
 function bindUi(): void {
-  elements.setSelect.addEventListener('change', () => {
-    const next = SET_DEFINITIONS.find((item) => item.id === elements.setSelect.value);
-    if (!next) {
-      return;
-    }
-    void loadSet(next).catch((error) => {
-      setMessage(error instanceof Error ? error.message : String(error), true);
-    });
-  });
-
-  elements.rotateBtn.addEventListener('click', () => rotate(1));
   elements.undo.addEventListener('click', () => undo());
   elements.finish.addEventListener('click', () => finishGame());
-  elements.restart.addEventListener('click', () => resetGame());
-  elements.finishRestart.addEventListener('click', () => resetGame());
+  elements.restart.addEventListener('click', () => requestRestart());
+  elements.finishRestart.addEventListener('click', () => requestRestart());
+  elements.barRestart.addEventListener('click', () => requestRestart());
   elements.toggleLayout.addEventListener('click', () => toggleLayout());
   elements.barToggle.addEventListener('click', () => toggleLayout());
   elements.barResult.addEventListener('click', () => showResultCard());
-  elements.barRestart.addEventListener('click', () => resetGame());
+  elements.restartCancel.addEventListener('click', () => closeRestartConfirm());
+  elements.restartConfirm.addEventListener('click', () => confirmRestart());
+  elements.restartOverlay.addEventListener('click', (event) => {
+    if (event.target === elements.restartOverlay) {
+      closeRestartConfirm();
+    }
+  });
 
   window.addEventListener('keydown', (event) => {
     const target = event.target as HTMLElement | null;
     if (target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) {
+      return;
+    }
+    if (confirmOpen) {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        closeRestartConfirm();
+      }
       return;
     }
     if (finished || event.ctrlKey || event.metaKey || event.altKey) {
@@ -195,12 +185,37 @@ function bindUi(): void {
   });
 }
 
+function updateRemovalHighlight(clientX: number, clientY: number): void {
+  if (finished || confirmOpen) {
+    return;
+  }
+  const target = scene.pickBox(clientX, clientY);
+  const id = target?.itemId ?? null;
+  if (id !== highlightedRemovalId) {
+    highlightedRemovalId = id;
+    scene.setHighlightedItem(id);
+  }
+}
+
+function clearRemovalHighlight(): void {
+  highlightedRemovalId = null;
+  if (scene) {
+    scene.setHighlightedItem(null);
+  }
+}
+
 function bindSceneInput(): void {
   const canvas = scene.canvas;
 
   canvas.addEventListener('pointerdown', (event) => {
+    if (finished || confirmOpen) {
+      return;
+    }
     pointerDown = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, button: event.button };
     pointerMoved = false;
+    if (event.button === 2) {
+      updateRemovalHighlight(event.clientX, event.clientY);
+    }
   });
 
   canvas.addEventListener('pointermove', (event) => {
@@ -209,6 +224,14 @@ function bindSceneInput(): void {
       const dy = event.clientY - pointerDown.y;
       if (dx * dx + dy * dy > 36) {
         pointerMoved = true;
+      }
+      if (pointerDown.button === 2) {
+        if (pointerMoved) {
+          clearRemovalHighlight();
+        } else {
+          updateRemovalHighlight(event.clientX, event.clientY);
+        }
+        return;
       }
       if (pointerMoved) {
         return;
@@ -227,14 +250,27 @@ function bindSceneInput(): void {
     }
     const moved = pointerMoved;
     pointerMoved = false;
-    if (!moved && down.button === 0) {
+
+    if (down.button === 2) {
+      const target =
+        !moved && !finished && !confirmOpen
+          ? scene.pickBox(event.clientX, event.clientY)
+          : null;
+      clearRemovalHighlight();
+      if (target) {
+        removePlacedItem(target.itemId);
+      }
+      return;
+    }
+
+    if (!moved && down.button === 0 && !finished && !confirmOpen) {
       lastPointer = { x: event.clientX, y: event.clientY };
       updateHover(event.clientX, event.clientY);
       tryPlace();
       if (!finished) {
         scheduleHover(event.clientX, event.clientY);
       }
-    } else if (event.pointerType === 'mouse') {
+    } else if (event.pointerType === 'mouse' && !confirmOpen) {
       scheduleHover(event.clientX, event.clientY);
     }
   });
@@ -242,9 +278,11 @@ function bindSceneInput(): void {
   canvas.addEventListener('pointercancel', () => {
     pointerDown = null;
     pointerMoved = false;
+    clearRemovalHighlight();
   });
 
   canvas.addEventListener('pointerleave', (event) => {
+    clearRemovalHighlight();
     if (pointerDown || event.pointerType === 'touch') {
       return;
     }
@@ -256,12 +294,10 @@ function bindSceneInput(): void {
   });
 }
 
-async function loadSet(set: SetDefinition): Promise<void> {
-  currentSet = set;
-  elements.setSelect.value = set.id;
-  const response = await fetch(`${import.meta.env.BASE_URL}data/${set.file}`);
+async function loadBase(): Promise<void> {
+  const response = await fetch(`${import.meta.env.BASE_URL}data/${BASE_DATA_FILE}`);
   if (!response.ok) {
-    throw new Error(`Не удалось загрузить набор «${set.label}» (${response.status}).`);
+    throw new Error(`Не удалось загрузить базу продуктов (${response.status}).`);
   }
   requestText = await response.text();
   request = JSON.parse(requestText) as RequestData;
@@ -272,6 +308,7 @@ async function loadSet(set: SetDefinition): Promise<void> {
 
 function resetGame(): void {
   stopTimer();
+  confirmOpen = false;
   placements = [];
   orientationIndex = 0;
   finished = false;
@@ -284,9 +321,11 @@ function resetGame(): void {
   showAuto = false;
   pointerDown = null;
   pointerMoved = false;
+  highlightedRemovalId = null;
   scene.updateGhost(null);
   scene.renderPlacements([]);
   document.body.classList.remove('viewing-auto', 'finished');
+  elements.restartOverlay.classList.remove('visible');
   elements.finishOverlay.classList.remove('visible');
   elements.finishBar.classList.remove('visible');
   elements.finishCompare.textContent = '';
@@ -300,11 +339,31 @@ function resetGame(): void {
   setFeedback('neutral', FEEDBACK_IDLE);
 }
 
+function placedIds(): Set<string> {
+  return new Set(placements.map((placement) => placement.itemId));
+}
+
+function unplacedIds(extra?: Placement): string[] {
+  if (!request) {
+    return [];
+  }
+  const placed = placedIds();
+  if (extra) {
+    placed.add(extra.itemId);
+  }
+  return request.items.filter((item) => !placed.has(item.id)).map((item) => item.id);
+}
+
+function allItemsPlaced(): boolean {
+  return request !== null && placements.length >= request.items.length;
+}
+
 function currentItemInfo(): { item: Item; type: ItemType } | null {
   if (!request || !lookups) {
     return null;
   }
-  const item = request.items[placements.length];
+  const placed = placedIds();
+  const item = request.items.find((candidate) => !placed.has(candidate.id));
   if (!item) {
     return null;
   }
@@ -332,21 +391,6 @@ function currentOrientation(): Orientation {
   return currentChoices[orientationIndex];
 }
 
-function renderOrientationChips(choices: Orientation[], activeIndex: number): void {
-  const chips = choices.map((choice, index) => {
-    const chip = document.createElement('span');
-    chip.className = index === activeIndex ? 'orientation-chip active' : 'orientation-chip';
-    chip.textContent = choice;
-    const orientationInfo = ORIENTATION_INFO[choice];
-    chip.title = `${orientationInfo.title} · ${orientationInfo.baseHint}`;
-    if (index === activeIndex) {
-      chip.setAttribute('aria-current', 'true');
-    }
-    return chip;
-  });
-  elements.orientationChips.replaceChildren(...chips);
-}
-
 function updateHud(): void {
   if (!request) {
     return;
@@ -358,7 +402,6 @@ function updateHud(): void {
     const weight = formatWeight(info.type.weightGrams);
     elements.currentName.textContent = formatTypeName(info.type.id);
     elements.currentMeta.textContent = [
-      `Артикул: ${info.item.id}`,
       `${oriented.width}×${oriented.depth}×${oriented.height} мм`,
       weight,
     ]
@@ -368,34 +411,25 @@ function updateHud(): void {
     elements.itemSwatch.style.backgroundColor = `#${hex}`;
     elements.itemSwatch.classList.remove('done');
     elements.itemSwatch.textContent = '';
-    elements.orientationBlock.classList.remove('hidden');
-    const orientationInfo = ORIENTATION_INFO[orientation];
-    elements.orientationTitle.textContent = `${orientationInfo.title} · ${orientation}`;
-    elements.orientationTitle.title = orientationInfo.baseHint;
-    elements.orientationCount.textContent = `${orientationIndex + 1} / ${currentChoices.length}`;
-    renderOrientationChips(currentChoices, orientationIndex);
   } else {
     elements.currentName.textContent = 'Все товары размещены';
     elements.currentMeta.textContent = 'Нажмите «Завершить», чтобы узнать счёт и сравнить с авторасчётом.';
     elements.itemSwatch.style.backgroundColor = '';
     elements.itemSwatch.classList.add('done');
     elements.itemSwatch.textContent = '✓';
-    elements.orientationBlock.classList.add('hidden');
-    elements.orientationChips.replaceChildren();
   }
 
   elements.progress.textContent = `${placements.length} / ${request.items.length}`;
   const percent =
     request.items.length > 0 ? Math.round((placements.length / request.items.length) * 100) : 0;
   elements.progressBar.style.width = `${percent}%`;
-  elements.record.textContent = formatRecord(currentSet.recordKey);
-  elements.rotateBtn.disabled = finished || !info || currentChoices.length <= 1;
-  elements.rotateBtn.title =
-    info && currentChoices.length <= 1
-      ? 'Для этого товара доступна одна ориентация'
-      : 'Повернуть (R). Shift+R — в обратную сторону';
+  elements.record.textContent = formatRecord(BASE_RECORD_KEY);
   elements.undo.disabled = finished || placements.length === 0;
-  elements.finish.disabled = finished || placements.length === 0;
+  const complete = allItemsPlaced();
+  elements.finish.disabled = finished || !complete;
+  elements.finish.title = complete
+    ? 'Завершить сборку и узнать счёт'
+    : 'Доступно после размещения всех товаров';
   elements.restart.disabled = false;
 }
 
@@ -405,7 +439,7 @@ function formatRecord(recordKey: string): string {
 }
 
 function rotate(direction: 1 | -1): void {
-  if (finished || !request || !lookups) {
+  if (finished || confirmOpen || !request || !lookups) {
     return;
   }
   const info = currentItemInfo();
@@ -421,18 +455,19 @@ function rotate(direction: 1 | -1): void {
   clearMessage();
   updateHud();
   const orientation = choices[orientationIndex];
+  const oriented = applyOrientation(orientation, info.type.size);
   if (lastPointer) {
     scheduleHover(lastPointer.x, lastPointer.y);
   } else {
     setFeedback(
       'neutral',
-      `Поворот: ${ORIENTATION_INFO[orientation].title} · ${orientationIndex + 1} из ${choices.length}`,
+      `Поворот · ${oriented.width}×${oriented.depth}×${oriented.height} мм`,
     );
   }
 }
 
 function scheduleHover(clientX: number, clientY: number): void {
-  if (finished) {
+  if (finished || confirmOpen) {
     return;
   }
   lastPointer = { x: clientX, y: clientY };
@@ -498,7 +533,7 @@ function magnetLabel(candidate: HoverCandidate): string {
 }
 
 function updateHover(clientX: number, clientY: number): void {
-  if (!request || !lookups || finished) {
+  if (!request || !lookups || finished || confirmOpen) {
     hover = null;
     scene.updateGhost(null);
     return;
@@ -507,7 +542,7 @@ function updateHover(clientX: number, clientY: number): void {
   if (!info) {
     hover = null;
     scene.updateGhost(null);
-    setFeedback('neutral', 'Все товары размещены');
+    setFeedback('neutral', FEEDBACK_COMPLETE);
     return;
   }
   const picked = scene.pickOrPlane(clientX, clientY);
@@ -539,13 +574,13 @@ function updateHover(clientX: number, clientY: number): void {
   });
   const placement = magnet.placement;
   const oriented = applyOrientation(orientation, info.type.size);
-  const key = `${placement.itemId}|${placement.palletId}|${orientation}|${placement.origin.x}|${placement.origin.y}|${placement.origin.z}|${placements.length}`;
+  const key = `${placement.itemId}|${placement.palletId}|${orientation}|${placement.origin.x}|${placement.origin.y}|${placement.origin.z}|${unplacedIds().join(',')}`;
 
   if (key !== lastValidationKey) {
     lastValidationKey = key;
     const layout = {
       placements: [...placements, placement],
-      unplaced: request.items.slice(placements.length + 1).map((item) => item.id),
+      unplaced: unplacedIds(placement),
     };
     let valid = false;
     let reason = '';
@@ -610,7 +645,7 @@ function updateHover(clientX: number, clientY: number): void {
 }
 
 function tryPlace(): void {
-  if (finished || !request || !lookups) {
+  if (finished || confirmOpen || !request || !lookups) {
     return;
   }
   if (!hover) {
@@ -624,7 +659,7 @@ function tryPlace(): void {
     return;
   }
   const placement = hover.placement;
-  if (startAt === null) {
+  if (placements.length === 0 && startAt === null && elapsedMs === 0) {
     startAt = performance.now();
     startTimer();
   }
@@ -634,11 +669,18 @@ function tryPlace(): void {
   lastValidationKey = '';
   clearMessage();
   updatePlacementsScene();
+  updateHud();
   if (placements.length >= request.items.length) {
-    finishGame();
+    if (startAt !== null) {
+      elapsedMs = performance.now() - startAt;
+      startAt = null;
+    }
+    stopTimer();
+    updateTimerDisplay();
+    scene.updateGhost(null);
+    setFeedback('neutral', FEEDBACK_COMPLETE);
     return;
   }
-  updateHud();
   if (lastPointer) {
     scheduleHover(lastPointer.x, lastPointer.y);
   } else {
@@ -668,14 +710,18 @@ function manualRenderPlacements(): RenderPlacement[] {
 }
 
 function updatePlacementsScene(): void {
+  highlightedRemovalId = null;
   scene.renderPlacements(manualRenderPlacements());
 }
 
-function undo(): void {
-  if (finished || placements.length === 0) {
-    return;
+function resumeTimerIfNeeded(): void {
+  if (!finished && startAt === null && placements.length > 0) {
+    startAt = performance.now() - elapsedMs;
+    startTimer();
   }
-  placements.pop();
+}
+
+function refreshAfterRemoval(feedbackText: string): void {
   orientationIndex = 0;
   hover = null;
   lastValidationKey = '';
@@ -685,15 +731,37 @@ function undo(): void {
     startAt = null;
     elapsedMs = 0;
     updateTimerDisplay();
+  } else {
+    resumeTimerIfNeeded();
   }
   updatePlacementsScene();
   updateHud();
+  setFeedback('neutral', feedbackText);
   if (lastPointer) {
     scheduleHover(lastPointer.x, lastPointer.y);
   } else {
     scene.updateGhost(null);
-    setFeedback('neutral', FEEDBACK_IDLE);
   }
+}
+
+function undo(): void {
+  if (finished || confirmOpen || placements.length === 0) {
+    return;
+  }
+  placements.pop();
+  refreshAfterRemoval('Последний ход отменён');
+}
+
+function removePlacedItem(itemId: string): void {
+  if (finished || confirmOpen) {
+    return;
+  }
+  const index = placements.findIndex((placement) => placement.itemId === itemId);
+  if (index < 0) {
+    return;
+  }
+  placements.splice(index, 1);
+  refreshAfterRemoval('Коробка убрана — верните её на палету');
 }
 
 function startTimer(): void {
@@ -731,24 +799,29 @@ function computeScore(evaluation: HostEvaluation | null | undefined, status: str
 }
 
 function finishGame(): void {
-  if (finished || !request || !lookups) {
+  if (finished || confirmOpen || !request || !lookups) {
+    return;
+  }
+  if (placements.length < request.items.length) {
     return;
   }
   finished = true;
   document.body.classList.add('finished');
   if (startAt !== null) {
     elapsedMs = performance.now() - startAt;
+    startAt = null;
   }
   stopTimer();
   updateTimerDisplay();
   hover = null;
   lastValidationKey = '';
+  clearRemovalHighlight();
   scene.updateGhost(null);
   updateHud();
 
   const layout = {
     placements,
-    unplaced: request.items.slice(placements.length).map((item) => item.id),
+    unplaced: unplacedIds(),
   };
   let manualResult: HostResult | null = null;
   try {
@@ -762,7 +835,7 @@ function finishGame(): void {
   const placed = evaluation?.placedCount ?? placements.length;
   const total = evaluation?.totalItemCount ?? request.items.length;
   const score = computeScore(evaluation, status, elapsedMs);
-  saveRecord(currentSet.recordKey, {
+  saveRecord(BASE_RECORD_KEY, {
     score,
     status: status ?? '',
     placedCount: placed,
@@ -770,7 +843,7 @@ function finishGame(): void {
     elapsedMs,
     date: new Date().toISOString(),
   });
-  elements.record.textContent = formatRecord(currentSet.recordKey);
+  elements.record.textContent = formatRecord(BASE_RECORD_KEY);
 
   elements.finishScore.textContent = `Очки: ${score}`;
   elements.finishStatus.textContent = statusLabel(status);
@@ -870,6 +943,44 @@ function showResultCard(): void {
   elements.finishOverlay.classList.add('visible');
 }
 
+function requestRestart(): void {
+  if (confirmOpen) {
+    return;
+  }
+  confirmOpen = true;
+  if (startAt !== null) {
+    elapsedMs = performance.now() - startAt;
+    startAt = null;
+    stopTimer();
+    updateTimerDisplay();
+  }
+  elements.restartOverlay.classList.add('visible');
+  elements.restartCancel.focus();
+}
+
+function closeRestartConfirm(): void {
+  if (!confirmOpen) {
+    return;
+  }
+  confirmOpen = false;
+  elements.restartOverlay.classList.remove('visible');
+  if (!finished) {
+    resumeTimerIfNeeded();
+    if (lastPointer) {
+      scheduleHover(lastPointer.x, lastPointer.y);
+    }
+  }
+}
+
+function confirmRestart(): void {
+  if (!confirmOpen) {
+    return;
+  }
+  confirmOpen = false;
+  elements.restartOverlay.classList.remove('visible');
+  resetGame();
+}
+
 function loadRecords(): Record<string, RecordEntry> {
   try {
     const raw = window.localStorage.getItem(RECORDS_KEY);
@@ -917,4 +1028,5 @@ function clearMessage(): void {
   setMessage('');
 }
 
+registerServiceWorker();
 void init();
