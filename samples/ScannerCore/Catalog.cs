@@ -2,9 +2,9 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Compacty.Palletization.ScanPrototype;
+namespace Compacty.Palletization.Scanner;
 
-internal sealed class PrototypeException : Exception
+public sealed class PrototypeException : Exception
 {
     public PrototypeException(int exitCode, string message) : base(message)
     {
@@ -94,7 +94,7 @@ internal sealed class CatalogFile
     public List<CatalogProduct>? Products { get; set; }
 }
 
-internal sealed class ScanCatalog
+public sealed class ScanCatalog
 {
     private static readonly JsonSerializerOptions CatalogJsonOptions = new()
     {

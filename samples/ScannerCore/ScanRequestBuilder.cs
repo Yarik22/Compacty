@@ -1,7 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace Compacty.Palletization.ScanPrototype;
+namespace Compacty.Palletization.Scanner;
 
 public sealed class ScanRequestDto
 {
@@ -26,16 +26,22 @@ public sealed class RequestItemDto
     public string TypeId { get; set; } = "";
 }
 
-internal sealed record ScannedPalletLabel(string Display, string TypeId, string? PalletId);
+public sealed record ScannedPalletLabel(string Display, string TypeId, string? PalletId);
 
-internal sealed record ScanRequestBuildResult(
+public sealed record ScanResolution(
+    ParsedCode? Parsed,
+    CatalogProduct? Product,
+    ScannedPalletLabel? PalletLabel,
+    string? Error);
+
+public sealed record ScanRequestBuildResult(
     string RequestJson,
     ScanRequestDto Request,
     int ItemCount,
     int TypeCount,
     IReadOnlyList<ScannedPalletLabel> PalletLabels);
 
-internal static class ScanRequestBuilder
+public static class ScanRequestBuilder
 {
     private static readonly JsonSerializerOptions RequestJsonOptions = new()
     {
@@ -43,6 +49,40 @@ internal static class ScanRequestBuilder
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         WriteIndented = true,
     };
+
+    public static ScanResolution ResolveScan(ScanCatalog catalog, string rawScan)
+    {
+        var code = rawScan.Trim();
+        if (code.Length == 0)
+        {
+            return new ScanResolution(null, null, null, "Empty barcode.");
+        }
+
+        if (!Gs1Codes.TryParse(code, out var parsed, out var parseError) || parsed is null)
+        {
+            return new ScanResolution(null, null, null, $"Invalid GS1 barcode '{code}': {parseError}.");
+        }
+
+        if (!catalog.TryResolve(parsed, out var product))
+        {
+            return new ScanResolution(parsed, null, null, BuildUnknownCodeError(catalog, code, parsed));
+        }
+
+        switch (product.Level)
+        {
+            case "case":
+                return new ScanResolution(parsed, product, null, null);
+            case "unit":
+                return new ScanResolution(parsed, product, null, BuildUnitError(catalog, code, product));
+            case "pallet":
+                var display = parsed.Kind == ParsedCodeKind.Sscc
+                    ? $"SSCC {parsed.Value}"
+                    : $"Pallet label {code}";
+                return new ScanResolution(parsed, product, new ScannedPalletLabel(display, product.TypeId, product.PalletId), null);
+            default:
+                return new ScanResolution(parsed, product, null, $"Product '{product.TypeId}' has unsupported level '{product.Level}'.");
+        }
+    }
 
     public static ScanRequestBuildResult Build(ScanCatalog catalog, IReadOnlyList<string> rawScans, bool pretty)
     {
@@ -71,58 +111,37 @@ internal static class ScanRequestBuilder
                 continue;
             }
 
-            if (!Gs1Codes.TryParse(code, out var parsed, out var parseError) || parsed is null)
+            var resolution = ResolveScan(catalog, code);
+            if (resolution.Error is not null)
             {
-                AddError($"Invalid GS1 barcode '{code}': {parseError}.");
+                AddError(resolution.Error);
                 continue;
             }
 
-            if (!catalog.TryResolve(parsed, out var product))
+            if (resolution.PalletLabel is not null)
             {
-                AddUnknownCodeError(catalog, code, parsed, AddError);
+                var label = resolution.PalletLabel;
+                if (seenLabels.Add(label.Display + "|" + label.TypeId))
+                {
+                    palletLabels.Add(label);
+                }
+
                 continue;
             }
 
-            switch (product.Level)
+            var product = resolution.Product!;
+            if (seenTypes.Add(product.TypeId))
             {
-                case "case":
-                    if (seenTypes.Add(product.TypeId))
-                    {
-                        orderedTypes.Add(product);
-                    }
-
-                    var sequence = counts.TryGetValue(product.TypeId, out var current) ? current + 1 : 1;
-                    counts[product.TypeId] = sequence;
-                    items.Add(new RequestItemDto
-                    {
-                        Id = $"{product.TypeId}-{sequence:D2}",
-                        TypeId = product.TypeId,
-                    });
-                    break;
-
-                case "unit":
-                    var hint = "";
-                    if (product.CaseTypeId is not null &&
-                        catalog.TryGetProduct(product.CaseTypeId, out var caseProduct))
-                    {
-                        var caseGtin = FirstCode(caseProduct);
-                        hint = $" Use case '{caseProduct.TypeId}' GTIN-14 '{caseGtin}'.";
-                    }
-
-                    AddError($"Barcode '{code}' is a retail unit '{product.TypeId}' (not stackable).{hint}");
-                    break;
-
-                case "pallet":
-                    var display = parsed.Kind == ParsedCodeKind.Sscc
-                        ? $"SSCC {parsed.Value}"
-                        : $"Pallet label {code}";
-                    if (seenLabels.Add(display + "|" + product.TypeId))
-                    {
-                        palletLabels.Add(new ScannedPalletLabel(display, product.TypeId, product.PalletId));
-                    }
-
-                    break;
+                orderedTypes.Add(product);
             }
+
+            var sequence = counts.TryGetValue(product.TypeId, out var current) ? current + 1 : 1;
+            counts[product.TypeId] = sequence;
+            items.Add(new RequestItemDto
+            {
+                Id = $"{product.TypeId}-{sequence:D2}",
+                TypeId = product.TypeId,
+            });
         }
 
         if (errors.Count > 0)
@@ -165,11 +184,20 @@ internal static class ScanRequestBuilder
         return new ScanRequestBuildResult(json, request, items.Count, orderedTypes.Count, palletLabels);
     }
 
-    private static void AddUnknownCodeError(
-        ScanCatalog catalog,
-        string code,
-        ParsedCode parsed,
-        Action<string> addError)
+    private static string BuildUnitError(ScanCatalog catalog, string code, CatalogProduct product)
+    {
+        var hint = "";
+        if (product.CaseTypeId is not null &&
+            catalog.TryGetProduct(product.CaseTypeId, out var caseProduct))
+        {
+            var caseGtin = FirstCode(caseProduct);
+            hint = $" Use case '{caseProduct.TypeId}' GTIN-14 '{caseGtin}'.";
+        }
+
+        return $"Barcode '{code}' is a retail unit '{product.TypeId}' (not stackable).{hint}";
+    }
+
+    private static string BuildUnknownCodeError(ScanCatalog catalog, string code, ParsedCode parsed)
     {
         switch (parsed.Kind)
         {
@@ -181,20 +209,16 @@ internal static class ScanRequestBuilder
                     var scanned = parsed.Raw == parsed.Value
                         ? $"GTIN-14 '{parsed.Value}'"
                         : $"code '{code}' (GTIN-14 '{parsed.Value}', EAN-13 '{parsed.Gtin13}')";
-                    addError($"{scanned} is not a case code in catalog; item reference belongs to case '{caseProduct.TypeId}' (GTIN-14 '{caseGtin}'). Scan the case GTIN-14.");
-                    return;
+                    return $"{scanned} is not a case code in catalog; item reference belongs to case '{caseProduct.TypeId}' (GTIN-14 '{caseGtin}'). Scan the case GTIN-14.";
                 }
 
-                addError($"Unknown GTIN-14 '{parsed.Value}' (scanned '{code}').");
-                return;
+                return $"Unknown GTIN-14 '{parsed.Value}' (scanned '{code}').";
 
             case ParsedCodeKind.Sscc:
-                addError($"Unknown SSCC '{parsed.Value}' (scanned '{code}').");
-                return;
+                return $"Unknown SSCC '{parsed.Value}' (scanned '{code}').";
 
             default:
-                addError($"Unknown barcode '{code}'. Check the catalog or use DEMO:<typeId> codes.");
-                return;
+                return $"Unknown barcode '{code}'. Check the catalog or use DEMO:<typeId> codes.";
         }
     }
 

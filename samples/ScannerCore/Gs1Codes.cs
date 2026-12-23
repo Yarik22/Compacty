@@ -1,13 +1,13 @@
-namespace Compacty.Palletization.ScanPrototype;
+namespace Compacty.Palletization.Scanner;
 
-internal enum ParsedCodeKind
+public enum ParsedCodeKind
 {
     Gtin14,
     Sscc,
     Opaque,
 }
 
-internal sealed record ParsedCode(
+public sealed record ParsedCode(
     ParsedCodeKind Kind,
     string Value,
     string Raw,
@@ -22,7 +22,7 @@ internal sealed record ParsedCode(
     };
 }
 
-internal static class Gs1Codes
+public static class Gs1Codes
 {
     private static readonly string[] SymbologyPrefixes = ["]C1", "]d2", "]Q3", "]e0", "]J1"];
     private static readonly Dictionary<string, int> FixedLengthAis = new(StringComparer.Ordinal)

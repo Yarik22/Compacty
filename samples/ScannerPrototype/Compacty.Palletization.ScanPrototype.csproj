@@ -14,4 +14,8 @@
     <None Include="wms_export.csv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <ItemGroup>
+    <ProjectReference Include="..\ScannerCore\Compacty.Palletization.ScannerCore.csproj" />
+  </ItemGroup>
+
 </Project>

@@ -1,4 +1,5 @@
 using System.Text;
+using Compacty.Palletization.Scanner;
 
 namespace Compacty.Palletization.ScanPrototype;
 

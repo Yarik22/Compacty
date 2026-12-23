@@ -3,11 +3,11 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 
-namespace Compacty.Palletization.ScanPrototype;
+namespace Compacty.Palletization.Scanner;
 
-internal sealed record HostCommand(string FileName, IReadOnlyList<string> PrefixArgs, string Description);
+public sealed record HostCommand(string FileName, IReadOnlyList<string> PrefixArgs, string Description);
 
-internal static class HostRunner
+public static class HostRunner
 {
     private const int HostTimeoutMs = 30_000;
 
@@ -52,6 +52,44 @@ internal static class HostRunner
 
     public static string Run(HostCommand host, string requestJson, string optimizerSpec, bool pretty)
     {
+        return RunProcess(host, requestJson, optimizerSpec, null, pretty);
+    }
+
+    public static string RunLayout(HostCommand host, string requestJson, string layoutJson, bool pretty = false)
+    {
+        var layoutPath = Path.Combine(Path.GetTempPath(), $"compacty_layout_{Guid.NewGuid():N}.json");
+        try
+        {
+            File.WriteAllText(layoutPath, layoutJson, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            return RunProcess(host, requestJson, null, layoutPath, pretty);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new PrototypeException(1, $"Cannot prepare layout file: {ex.Message}");
+        }
+        finally
+        {
+            try
+            {
+                if (File.Exists(layoutPath))
+                {
+                    File.Delete(layoutPath);
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Best effort cleanup of temp file.
+            }
+        }
+    }
+
+    private static string RunProcess(
+        HostCommand host,
+        string requestJson,
+        string? optimizerSpec,
+        string? layoutPath,
+        bool pretty)
+    {
         var startInfo = new ProcessStartInfo
         {
             FileName = host.FileName,
@@ -70,8 +108,16 @@ internal static class HostRunner
         }
 
         startInfo.ArgumentList.Add("--stdio");
-        startInfo.ArgumentList.Add("--optimizer");
-        startInfo.ArgumentList.Add(optimizerSpec);
+        if (layoutPath is not null)
+        {
+            startInfo.ArgumentList.Add("--layout");
+            startInfo.ArgumentList.Add(layoutPath);
+        }
+        else if (optimizerSpec is not null)
+        {
+            startInfo.ArgumentList.Add("--optimizer");
+            startInfo.ArgumentList.Add(optimizerSpec);
+        }
         if (pretty)
         {
             startInfo.ArgumentList.Add("--pretty");
@@ -143,7 +189,7 @@ internal static class HostRunner
         }
     }
 
-    private static HostCommand FromExistingPath(string path)
+    public static HostCommand FromExistingPath(string path)
     {
         if (path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))
         {
@@ -170,7 +216,7 @@ internal static class HostRunner
     }
 }
 
-internal static class ResponseFormatter
+public static class ResponseFormatter
 {
     public static string Format(
         string responseJson,

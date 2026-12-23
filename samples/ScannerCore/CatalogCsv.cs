@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json;
 
-namespace Compacty.Palletization.ScanPrototype;
+namespace Compacty.Palletization.Scanner;
 
 internal static class CatalogCsv
 {
