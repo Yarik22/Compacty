@@ -19,7 +19,6 @@ import {
 } from './diff';
 import {
   BASE_DATA_FILE,
-  BASE_RECORD_KEY,
   allowedOrientationsFor,
   applyOrientation,
   buildLookups,
@@ -39,6 +38,15 @@ import {
   type RenderPlacement,
   type RequestData,
 } from './types';
+import { LEVELS, buildLevelRequest, levelStats, type LevelDefinition } from './levels';
+import {
+  formatLevelRecord,
+  isLevelCompleted,
+  isLevelUnlocked,
+  loadProgress,
+  recordLevelResult,
+  type ProgressState,
+} from './progress';
 
 interface HoverCandidate {
   key: string;
@@ -47,16 +55,6 @@ interface HoverCandidate {
   valid: boolean;
 }
 
-interface RecordEntry {
-  score: number;
-  status: string;
-  placedCount: number;
-  totalItemCount: number;
-  elapsedMs: number;
-  date: string;
-}
-
-const RECORDS_KEY = 'compacty-web-records-v1';
 const DIFF_HIGHLIGHT_STYLE = {
   color: 0xf472d0,
   emissive: 0xf472d0,
@@ -82,6 +80,7 @@ function byId<T extends HTMLElement>(id: string): T {
 
 const elements = {
   viewport: byId<HTMLDivElement>('viewport'),
+  levelBadge: byId<HTMLSpanElement>('level-badge'),
   currentName: byId<HTMLDivElement>('current-name'),
   currentMeta: byId<HTMLDivElement>('current-meta'),
   itemSwatch: byId<HTMLSpanElement>('item-swatch'),
@@ -90,17 +89,24 @@ const elements = {
   progressBar: byId<HTMLDivElement>('progress-bar'),
   record: byId<HTMLSpanElement>('record'),
   message: byId<HTMLDivElement>('message'),
+  menuBtn: byId<HTMLButtonElement>('menu-btn'),
   undo: byId<HTMLButtonElement>('undo-btn'),
   finish: byId<HTMLButtonElement>('finish-btn'),
   restart: byId<HTMLButtonElement>('restart-btn'),
+  menuOverlay: byId<HTMLDivElement>('menu-overlay'),
+  levelsList: byId<HTMLDivElement>('levels-list'),
+  menuSummary: byId<HTMLSpanElement>('menu-summary'),
+  sandboxBtn: byId<HTMLButtonElement>('sandbox-btn'),
   loading: byId<HTMLDivElement>('loading'),
   loadingText: byId<HTMLDivElement>('loading-text'),
   finishOverlay: byId<HTMLDivElement>('finish-overlay'),
   finishScore: byId<HTMLDivElement>('finish-score'),
   finishStatus: byId<HTMLDivElement>('finish-status'),
   finishDetails: byId<HTMLDivElement>('finish-details'),
+  nextLevel: byId<HTMLButtonElement>('next-level-btn'),
   toggleLayout: byId<HTMLButtonElement>('toggle-layout-btn'),
   openPlan: byId<HTMLButtonElement>('open-plan-btn'),
+  finishMenu: byId<HTMLButtonElement>('finish-menu-btn'),
   finishRestart: byId<HTMLButtonElement>('finish-restart-btn'),
   finishBar: byId<HTMLElement>('finish-bar'),
   barDiffWrap: byId<HTMLLabelElement>('bar-diff-wrap'),
@@ -121,12 +127,19 @@ const elements = {
   planSpeedBtn: byId<HTMLButtonElement>('plan-speed-btn'),
   planResult: byId<HTMLButtonElement>('plan-result-btn'),
   restartOverlay: byId<HTMLDivElement>('restart-overlay'),
+  restartTitle: byId<HTMLDivElement>('restart-title'),
+  restartText: byId<HTMLDivElement>('restart-text'),
   restartCancel: byId<HTMLButtonElement>('restart-cancel-btn'),
   restartConfirm: byId<HTMLButtonElement>('restart-confirm-btn'),
 };
 
 let api: CompactyWasmApi;
 let scene: PackingScene;
+let baseRequest: RequestData | null = null;
+let currentLevel: LevelDefinition | null = null;
+let progress: ProgressState = { completed: [], records: {} };
+let inMenu = true;
+let pendingConfirmAction: 'restart' | 'menu' = 'restart';
 let request: RequestData | null = null;
 let requestText = '';
 let lookups: ReturnType<typeof buildLookups> | null = null;
@@ -142,7 +155,6 @@ let hover: HoverCandidate | null = null;
 let lastValidationKey = '';
 let lastPointer: { x: number; y: number } | null = null;
 let hoverRaf: number | null = null;
-let records: Record<string, RecordEntry> = {};
 let autoResult: HostResult | null = null;
 let showAuto = false;
 let layoutDiff: LayoutDiff | null = null;
@@ -161,7 +173,7 @@ let pointerMoved = false;
 async function init(): Promise<void> {
   try {
     scene = new PackingScene(elements.viewport);
-    records = loadRecords();
+    progress = loadProgress();
     bindSceneInput();
     bindUi();
     api = await loadCompactyWasm();
@@ -184,11 +196,14 @@ function showFatalError(error: unknown): void {
 }
 
 function bindUi(): void {
+  elements.menuBtn.addEventListener('click', () => requestMenu());
   elements.undo.addEventListener('click', () => undo());
   elements.finish.addEventListener('click', () => finishGame());
   elements.restart.addEventListener('click', () => requestRestart());
+  elements.finishMenu.addEventListener('click', () => showMenu());
   elements.finishRestart.addEventListener('click', () => requestRestart());
   elements.barRestart.addEventListener('click', () => requestRestart());
+  elements.nextLevel.addEventListener('click', () => startNextLevel());
   elements.toggleLayout.addEventListener('click', () => toggleLayout());
   elements.barToggle.addEventListener('click', () => toggleLayout());
   elements.barResult.addEventListener('click', () => showResultCard());
@@ -220,6 +235,9 @@ function bindUi(): void {
         event.preventDefault();
         closeRestartConfirm();
       }
+      return;
+    }
+    if (inMenu || !request) {
       return;
     }
     if (planMode) {
@@ -265,7 +283,7 @@ function bindSceneInput(): void {
   const canvas = scene.canvas;
 
   canvas.addEventListener('pointerdown', (event) => {
-    if (finished || confirmOpen) {
+    if (inMenu || !request || finished || confirmOpen) {
       return;
     }
     pointerDown = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, button: event.button };
@@ -330,17 +348,193 @@ async function loadBase(): Promise<void> {
   if (!response.ok) {
     throw new Error(`Не удалось загрузить базу продуктов (${response.status}).`);
   }
-  requestText = await response.text();
-  request = JSON.parse(requestText) as RequestData;
-  lookups = buildLookups(request);
-  scene.setRequest(request);
-  resetGame();
+  baseRequest = JSON.parse(await response.text()) as RequestData;
+  showMenu();
 }
 
-function resetGame(): void {
+function showMenu(): void {
   cleanupPlanMode();
   stopTimer();
   confirmOpen = false;
+  pendingConfirmAction = 'restart';
+  inMenu = true;
+  currentLevel = null;
+  request = null;
+  requestText = '';
+  lookups = null;
+  placements = [];
+  orientationIndex = 0;
+  currentChoices = ['WDH'];
+  finished = false;
+  startAt = null;
+  elapsedMs = 0;
+  hover = null;
+  lastValidationKey = '';
+  lastPointer = null;
+  autoResult = null;
+  showAuto = false;
+  layoutDiff = null;
+  diffHighlightEnabled = true;
+  pointerDown = null;
+  pointerMoved = false;
+  document.body.classList.remove('viewing-auto', 'viewing-plan', 'finished');
+  document.body.classList.add('in-menu');
+  elements.restartOverlay.classList.remove('visible');
+  elements.finishOverlay.classList.remove('visible');
+  elements.finishBar.classList.remove('visible');
+  elements.levelBadge.textContent = 'Выбор уровня';
+  elements.timer.textContent = formatSeconds(0);
+  scene.updateGhost(null);
+  if (baseRequest) {
+    scene.setRequest(baseRequest);
+  }
+  scene.renderPlacements([]);
+  renderLevelMenu();
+  elements.menuOverlay.classList.add('visible');
+  updateFinishUi();
+}
+
+function renderLevelMenu(): void {
+  if (!baseRequest) {
+    return;
+  }
+  const completedCount = LEVELS.filter((level) => isLevelCompleted(progress, level.id)).length;
+  elements.menuSummary.textContent =
+    completedCount === LEVELS.length
+      ? 'Все уровни пройдены — можно переиграть за рекордом.'
+      : `Пройдено ${completedCount} из ${LEVELS.length}`;
+
+  const cards = LEVELS.map((level, index) => {
+    const stats = levelStats(baseRequest!, level);
+    const completed = isLevelCompleted(progress, level.id);
+    const unlocked = isLevelUnlocked(progress, LEVELS, index);
+    const record = progress.records[level.id];
+
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = `level-card${completed ? ' completed' : ''}${unlocked && !completed ? ' available' : ''}`;
+    button.disabled = !unlocked;
+    button.dataset.levelId = level.id;
+    button.setAttribute(
+      'aria-label',
+      `${level.title}: ${completed ? 'пройден' : unlocked ? 'доступен' : 'заблокирован'}`,
+    );
+    if (!unlocked) {
+      button.title = 'Пройдите предыдущий уровень';
+    }
+
+    const indexEl = document.createElement('span');
+    indexEl.className = 'level-index';
+    indexEl.textContent = String(index + 1).padStart(2, '0');
+
+    const main = document.createElement('span');
+    main.className = 'level-main';
+    const titleRow = document.createElement('span');
+    titleRow.className = 'level-title-row';
+    const title = document.createElement('span');
+    title.className = 'level-title';
+    title.textContent = level.title;
+    const difficulty = document.createElement('span');
+    difficulty.className = 'level-difficulty';
+    difficulty.textContent = level.difficulty;
+    titleRow.append(title, difficulty);
+    const subtitle = document.createElement('span');
+    subtitle.className = 'level-subtitle';
+    subtitle.textContent = level.subtitle;
+    const meta = document.createElement('span');
+    meta.className = 'level-meta';
+    const typesWord = stats.typeCount < 5 ? 'типа' : 'типов';
+    const palletsWord = stats.palletCount === 1 ? 'палета' : 'палеты';
+    meta.textContent = [
+      `${stats.itemCount} товаров`,
+      `${stats.typeCount} ${typesWord}`,
+      `${stats.palletCount} ${palletsWord}`,
+      record ? `Рекорд: ${record.score}` : '',
+    ]
+      .filter(Boolean)
+      .join(' · ');
+    main.append(titleRow, subtitle, meta);
+
+    const state = document.createElement('span');
+    state.className = 'level-state';
+    const icon = document.createElement('span');
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = completed ? '✓' : unlocked ? '▶' : '🔒';
+    const label = document.createElement('span');
+    label.textContent = completed ? 'Пройден' : unlocked ? 'Играть' : 'Закрыт';
+    state.append(icon, label);
+
+    button.append(indexEl, main, state);
+    button.addEventListener('click', () => startLevel(level));
+    return button;
+  });
+  elements.levelsList.replaceChildren(...cards);
+}
+
+function startLevel(level: LevelDefinition): void {
+  if (!baseRequest) {
+    return;
+  }
+  const levelRequest = buildLevelRequest(baseRequest, level);
+  cleanupPlanMode();
+  stopTimer();
+  confirmOpen = false;
+  pendingConfirmAction = 'restart';
+  currentLevel = level;
+  request = levelRequest;
+  requestText = JSON.stringify(levelRequest);
+  lookups = buildLookups(levelRequest);
+  placements = [];
+  orientationIndex = 0;
+  currentChoices = ['WDH'];
+  finished = false;
+  startAt = null;
+  elapsedMs = 0;
+  hover = null;
+  lastValidationKey = '';
+  lastPointer = null;
+  autoResult = null;
+  showAuto = false;
+  layoutDiff = null;
+  diffHighlightEnabled = true;
+  pointerDown = null;
+  pointerMoved = false;
+  inMenu = false;
+  document.body.classList.remove('in-menu', 'viewing-auto', 'viewing-plan', 'finished');
+  elements.menuOverlay.classList.remove('visible');
+  elements.restartOverlay.classList.remove('visible');
+  elements.finishOverlay.classList.remove('visible');
+  elements.finishBar.classList.remove('visible');
+  scene.setRequest(levelRequest);
+  scene.updateGhost(null);
+  scene.renderPlacements([]);
+  const index = LEVELS.findIndex((candidate) => candidate.id === level.id);
+  elements.levelBadge.textContent = index >= 0 ? `${index + 1}. ${level.title}` : level.title;
+  clearMessage();
+  updateTimerDisplay();
+  updateFinishUi();
+  updateHud();
+}
+
+function startNextLevel(): void {
+  if (!currentLevel || !isLevelCompleted(progress, currentLevel.id)) {
+    return;
+  }
+  const index = LEVELS.findIndex((candidate) => candidate.id === currentLevel?.id);
+  const next = LEVELS[index + 1];
+  if (next && isLevelUnlocked(progress, LEVELS, index + 1)) {
+    startLevel(next);
+  }
+}
+
+function resetGame(): void {
+  if (!request || !lookups) {
+    return;
+  }
+  cleanupPlanMode();
+  stopTimer();
+  confirmOpen = false;
+  pendingConfirmAction = 'restart';
   placements = [];
   orientationIndex = 0;
   finished = false;
@@ -451,7 +645,9 @@ function updateHud(): void {
   const percent =
     request.items.length > 0 ? Math.round((placements.length / request.items.length) * 100) : 0;
   elements.progressBar.style.width = `${percent}%`;
-  elements.record.textContent = formatRecord(BASE_RECORD_KEY);
+  elements.record.textContent = currentLevel
+    ? formatLevelRecord(progress, currentLevel.id)
+    : '—';
   elements.undo.disabled = finished || placements.length === 0;
   const complete = allItemsPlaced();
   elements.finish.disabled = finished || !complete;
@@ -459,11 +655,6 @@ function updateHud(): void {
     ? 'Завершить сборку и узнать счёт'
     : 'Доступно после размещения всех товаров';
   elements.restart.disabled = false;
-}
-
-function formatRecord(recordKey: string): string {
-  const record = records[recordKey];
-  return record ? `${record.score} очков` : '—';
 }
 
 function rotate(direction: 1 | -1): void {
@@ -488,7 +679,7 @@ function rotate(direction: 1 | -1): void {
 }
 
 function scheduleHover(clientX: number, clientY: number): void {
-  if (finished || confirmOpen) {
+  if (inMenu || !request || finished || confirmOpen) {
     return;
   }
   lastPointer = { x: clientX, y: clientY };
@@ -732,6 +923,21 @@ function updateFinishUi(): void {
   elements.barDiffWrap.classList.toggle('hidden', !hasAuto);
   elements.barDiffToggle.disabled = !hasAuto;
   elements.barDiffToggle.checked = diffHighlightEnabled;
+
+  const levelIndex = currentLevel
+    ? LEVELS.findIndex((candidate) => candidate.id === currentLevel?.id)
+    : -1;
+  const nextLevel = levelIndex >= 0 ? LEVELS[levelIndex + 1] : undefined;
+  const canAdvance = Boolean(
+    finished &&
+      currentLevel &&
+      nextLevel &&
+      isLevelCompleted(progress, currentLevel.id) &&
+      isLevelUnlocked(progress, LEVELS, levelIndex + 1),
+  );
+  elements.nextLevel.classList.toggle('hidden', !nextLevel);
+  elements.nextLevel.disabled = !canAdvance;
+  elements.nextLevel.title = nextLevel ? `Перейти к уровню «${nextLevel.title}»` : '';
 }
 
 function setDiffHighlight(enabled: boolean): void {
@@ -1061,15 +1267,23 @@ function finishGame(): void {
   const placed = evaluation?.placedCount ?? placements.length;
   const total = evaluation?.totalItemCount ?? request.items.length;
   const score = computeScore(evaluation, status, elapsedMs);
-  saveRecord(BASE_RECORD_KEY, {
-    score,
-    status: status ?? '',
-    placedCount: placed,
-    totalItemCount: total,
-    elapsedMs,
-    date: new Date().toISOString(),
-  });
-  elements.record.textContent = formatRecord(BASE_RECORD_KEY);
+  const solved = status === 'Solved' || status === 'SolvedBelowTolerance';
+  if (currentLevel) {
+    progress = recordLevelResult(
+      progress,
+      currentLevel.id,
+      {
+        score,
+        status: status ?? '',
+        placedCount: placed,
+        totalItemCount: total,
+        elapsedMs,
+        date: new Date().toISOString(),
+      },
+      solved,
+    );
+    elements.record.textContent = formatLevelRecord(progress, currentLevel.id);
+  }
 
   elements.finishScore.textContent = `Очки: ${score}`;
   elements.finishStatus.textContent = statusLabel(status);
@@ -1077,6 +1291,13 @@ function finishGame(): void {
     `Размещено: ${placed} / ${total}`,
     `Время: ${formatSeconds(elapsedMs)}`,
   ].join('\n');
+  if (currentLevel && solved) {
+    const levelIndex = LEVELS.findIndex((candidate) => candidate.id === currentLevel?.id);
+    const next = LEVELS[levelIndex + 1];
+    if (next) {
+      elements.finishStatus.textContent = `${statusLabel(status)} · открыт уровень «${next.title}»`;
+    }
+  }
   elements.finishBar.classList.remove('visible');
   autoResult = null;
   showAuto = false;
@@ -1136,9 +1357,10 @@ function showResultCard(): void {
 }
 
 function requestRestart(): void {
-  if (confirmOpen) {
+  if (confirmOpen || inMenu) {
     return;
   }
+  pendingConfirmAction = 'restart';
   confirmOpen = true;
   if (startAt !== null) {
     elapsedMs = performance.now() - startAt;
@@ -1146,6 +1368,32 @@ function requestRestart(): void {
     stopTimer();
     updateTimerDisplay();
   }
+  elements.restartTitle.textContent = 'Начать заново?';
+  elements.restartText.textContent = 'Текущая сборка и прогресс будут сброшены.';
+  elements.restartConfirm.textContent = 'Сбросить';
+  elements.restartOverlay.classList.add('visible');
+  elements.restartCancel.focus();
+}
+
+function requestMenu(): void {
+  if (inMenu || confirmOpen) {
+    return;
+  }
+  if (!request || finished || placements.length === 0) {
+    showMenu();
+    return;
+  }
+  pendingConfirmAction = 'menu';
+  confirmOpen = true;
+  if (startAt !== null) {
+    elapsedMs = performance.now() - startAt;
+    startAt = null;
+    stopTimer();
+    updateTimerDisplay();
+  }
+  elements.restartTitle.textContent = 'Выйти к уровням?';
+  elements.restartText.textContent = 'Текущая сборка будет потеряна.';
+  elements.restartConfirm.textContent = 'Выйти';
   elements.restartOverlay.classList.add('visible');
   elements.restartCancel.focus();
 }
@@ -1155,6 +1403,7 @@ function closeRestartConfirm(): void {
     return;
   }
   confirmOpen = false;
+  pendingConfirmAction = 'restart';
   elements.restartOverlay.classList.remove('visible');
   if (!finished) {
     resumeTimerIfNeeded();
@@ -1168,34 +1417,14 @@ function confirmRestart(): void {
   if (!confirmOpen) {
     return;
   }
+  const action = pendingConfirmAction;
   confirmOpen = false;
+  pendingConfirmAction = 'restart';
   elements.restartOverlay.classList.remove('visible');
-  resetGame();
-}
-
-function loadRecords(): Record<string, RecordEntry> {
-  try {
-    const raw = window.localStorage.getItem(RECORDS_KEY);
-    if (!raw) {
-      return {};
-    }
-    const parsed = JSON.parse(raw) as Record<string, RecordEntry>;
-    return parsed && typeof parsed === 'object' ? parsed : {};
-  } catch {
-    return {};
-  }
-}
-
-function saveRecord(key: string, entry: RecordEntry): void {
-  const previous = records[key];
-  if (previous && previous.score >= entry.score) {
-    return;
-  }
-  records[key] = entry;
-  try {
-    window.localStorage.setItem(RECORDS_KEY, JSON.stringify(records));
-  } catch {
-    // Ignore unavailable storage (private mode / quota).
+  if (action === 'menu') {
+    showMenu();
+  } else {
+    resetGame();
   }
 }
 

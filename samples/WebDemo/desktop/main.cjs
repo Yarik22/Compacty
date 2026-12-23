@@ -133,18 +133,22 @@ async function runSmoke(win) {
       for (let attempt = 0; attempt < 120; attempt++) {
         const state = await win.webContents.executeJavaScript(`(() => {
           const loading = document.getElementById('loading');
+          const menu = document.getElementById('menu-overlay');
+          const cards = [...document.querySelectorAll('.level-card')];
           return {
             title: document.title,
             protocol: window.location.protocol,
             loadingVisible: !!loading && loading.classList.contains('visible'),
             loadingText: document.getElementById('loading-text')?.textContent ?? '',
-            name: document.getElementById('current-name')?.textContent ?? '',
-            meta: document.getElementById('current-meta')?.textContent ?? '',
-            progress: document.getElementById('progress')?.textContent ?? '',
-            finishDisabled: document.getElementById('finish-btn')?.disabled ?? null,
+            menuVisible: !!menu && menu.classList.contains('visible'),
+            levels: cards.map((card) => card.querySelector('.level-title')?.textContent ?? ''),
+            enabledLevels: cards.filter((card) => !card.disabled).length,
+            lockedLevels: cards.filter((card) => card.disabled).length,
+            summary: document.getElementById('menu-summary')?.textContent ?? '',
+            sandboxDisabled: document.getElementById('sandbox-btn')?.disabled ?? null,
           };
         })()`);
-        if (!state.loadingVisible && state.name && state.name !== 'Загрузка…' && state.meta) {
+        if (!state.loadingVisible && state.menuVisible && state.levels.length > 0) {
           finishSmoke(true, state);
           return;
         }

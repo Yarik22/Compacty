@@ -13,7 +13,7 @@
     <link rel="apple-touch-icon" href="./icons/icon-192.png" />
     <title>Compacty Web — ручная палетизация</title>
   </head>
-  <body>
+  <body class="in-menu">
     <div id="app">
       <div id="viewport"></div>
 
@@ -24,7 +24,7 @@
             <span>Compacty</span>
             <span class="brand-tag">Web</span>
           </div>
-          <span class="set-badge">База продуктов</span>
+          <span id="level-badge" class="set-badge">Выбор уровня</span>
         </div>
 
         <section class="item-card" aria-label="Текущий товар">
@@ -63,6 +63,10 @@
       </header>
 
       <nav class="toolbar panel" aria-label="Управление">
+        <button id="menu-btn" class="tool-btn text-btn" title="Вернуться к выбору уровня">
+          <span class="btn-icon" aria-hidden="true">←</span>
+          <span>Уровни</span>
+        </button>
         <button id="undo-btn" class="tool-btn text-btn" title="Отменить последний ход (Ctrl+Z)">
           <span class="btn-icon" aria-hidden="true">↶</span>
           <span>Отменить</span>
@@ -117,6 +121,19 @@
         </div>
       </section>
 
+      <div id="menu-overlay" class="overlay menu-overlay visible" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+        <div class="menu-card panel">
+          <div class="menu-kicker">Compacty Web</div>
+          <h1 id="menu-title" class="menu-title">Сборка паллет</h1>
+          <p class="menu-subtitle">Выберите уровень. Следующий открывается после успешного завершения предыдущего.</p>
+          <div id="levels-list" class="levels-list"></div>
+          <div class="menu-footer">
+            <button id="sandbox-btn" class="tool-btn text-btn" disabled title="Песочница появится в следующем обновлении">Песочница · скоро</button>
+            <span id="menu-summary" class="menu-summary"></span>
+          </div>
+        </div>
+      </div>
+
       <div id="loading" class="overlay visible">
         <div class="overlay-card">
           <div class="spinner"></div>
@@ -128,7 +145,7 @@
         <div class="confirm-card panel">
           <div class="confirm-icon" aria-hidden="true">↺</div>
           <div id="restart-title" class="confirm-title">Начать заново?</div>
-          <div class="confirm-text">Текущая сборка и прогресс будут сброшены.</div>
+          <div id="restart-text" class="confirm-text">Текущая сборка и прогресс будут сброшены.</div>
           <div class="confirm-actions">
             <button id="restart-cancel-btn" class="tool-btn text-btn">Отмена</button>
             <button id="restart-confirm-btn" class="tool-btn danger text-btn">Сбросить</button>
@@ -143,9 +160,11 @@
           <div id="finish-status" class="finish-status"></div>
           <div id="finish-details" class="finish-details"></div>
           <div class="finish-actions">
+            <button id="next-level-btn" class="tool-btn primary text-btn hidden">Следующий уровень</button>
             <button id="toggle-layout-btn" class="tool-btn text-btn" disabled>Показать авторасчёт</button>
             <button id="open-plan-btn" class="tool-btn text-btn" title="План комплектации и авто-анимация" disabled>План комплектации</button>
-            <button id="finish-restart-btn" class="tool-btn primary text-btn">Начать заново</button>
+            <button id="finish-menu-btn" class="tool-btn text-btn">К уровням</button>
+            <button id="finish-restart-btn" class="tool-btn text-btn">Начать заново</button>
           </div>
         </div>
       </div>

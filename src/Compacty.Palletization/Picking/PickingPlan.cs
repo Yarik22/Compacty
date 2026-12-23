@@ -17,7 +17,9 @@ public sealed record PickingChunk(
 
 /// <summary>
 /// One common stream of chunks for all pallets. Chunks are continuous segments of placed items
-/// in the original fixed input order. Unplaced items are skipped.
+/// in the original fixed input order. Unplaced items are skipped. Consecutive placed items of the
+/// same item type (duplicates of one product) are kept together in one chunk when the whole group
+/// fits into the chunk volume limit; a group larger than the limit is split by volume.
 /// </summary>
 public sealed class PickingPlan
 {
@@ -81,33 +83,82 @@ public sealed class PickingPlanner
             currentVolume = 0;
         }
 
-        for (var inputIndex = 0; inputIndex < problem.Items.Count; inputIndex++)
-        {
-            var item = problem.Items[inputIndex];
-            if (!placements.TryGetValue(item.Id, out var placement))
-            {
-                continue;
-            }
-
-            var volume = problem.Catalog.GetSize(item.Id).Volume;
-            if (currentSteps.Count > 0 && currentVolume + volume > limit)
-            {
-                Flush();
-            }
-
-            IReadOnlyList<InformationalNote> notes = notesByItem.TryGetValue(item.Id, out var itemNotes)
+        IReadOnlyList<InformationalNote> NotesFor(ItemId itemId) =>
+            notesByItem.TryGetValue(itemId, out var itemNotes)
                 ? new ReadOnlyCollection<InformationalNote>(itemNotes.ToList())
                 : Array.Empty<InformationalNote>();
 
-            currentSteps.Add(new PickingStep(inputIndex, item.Id, placement.PalletId, placement, notes));
-            currentVolume += volume;
+        PickingStep StepFor(int inputIndex, Item item, Placement placement) =>
+            new(inputIndex, item.Id, placement.PalletId, placement, NotesFor(item.Id));
 
-            // A chunk exactly at the limit is complete; an oversized item (volume > limit) always forms
-            // a single-item chunk because the next positive volume would exceed the limit anyway.
-            if (currentVolume >= limit)
+        var placedItems = new List<(int InputIndex, Item Item, Placement Placement)>();
+        for (var inputIndex = 0; inputIndex < problem.Items.Count; inputIndex++)
+        {
+            var item = problem.Items[inputIndex];
+            if (placements.TryGetValue(item.Id, out var placement))
             {
-                Flush();
+                placedItems.Add((inputIndex, item, placement));
             }
+        }
+
+        var cursor = 0;
+        while (cursor < placedItems.Count)
+        {
+            var typeId = placedItems[cursor].Item.TypeId;
+            var groupEnd = cursor;
+            long groupVolume = 0;
+            while (groupEnd < placedItems.Count && placedItems[groupEnd].Item.TypeId.Equals(typeId))
+            {
+                groupVolume += problem.Catalog.GetSize(placedItems[groupEnd].Item.Id).Volume;
+                groupEnd++;
+            }
+
+            if (groupVolume <= limit)
+            {
+                // Keep all consecutive duplicates of one product in the same chunk when they fit;
+                // start a fresh chunk before the group instead of splitting it across chunks.
+                if (currentSteps.Count > 0 && currentVolume + groupVolume > limit)
+                {
+                    Flush();
+                }
+
+                for (var index = cursor; index < groupEnd; index++)
+                {
+                    var entry = placedItems[index];
+                    currentSteps.Add(StepFor(entry.InputIndex, entry.Item, entry.Placement));
+                    currentVolume += problem.Catalog.GetSize(entry.Item.Id).Volume;
+                }
+
+                if (currentVolume >= limit)
+                {
+                    Flush();
+                }
+            }
+            else
+            {
+                // The duplicate group itself exceeds V_chunk; fall back to splitting it by volume.
+                for (var index = cursor; index < groupEnd; index++)
+                {
+                    var entry = placedItems[index];
+                    var volume = problem.Catalog.GetSize(entry.Item.Id).Volume;
+                    if (currentSteps.Count > 0 && currentVolume + volume > limit)
+                    {
+                        Flush();
+                    }
+
+                    currentSteps.Add(StepFor(entry.InputIndex, entry.Item, entry.Placement));
+                    currentVolume += volume;
+
+                    // A chunk exactly at the limit is complete; an oversized item (volume > limit) always
+                    // forms a single-item chunk because the next positive volume would exceed the limit anyway.
+                    if (currentVolume >= limit)
+                    {
+                        Flush();
+                    }
+                }
+            }
+
+            cursor = groupEnd;
         }
 
         Flush();

@@ -6,11 +6,13 @@ export const ORIENTATION_ORDER = ['WDH', 'DWH', 'WHD', 'HWD', 'DHW', 'HDW'] as c
 export type Orientation = (typeof ORIENTATION_ORDER)[number];
 
 export const BASE_DATA_FILE = 'sample_request.json';
-export const BASE_RECORD_KEY = 'demo';
 
 export const TYPE_COLOR_HEX = [
   0x5a9ee6, 0xeb9440, 0x6bc784, 0xdc6773, 0xb88cdb, 0xf2d659,
   0x40c7d1, 0xadd14d, 0xb8845c, 0xc7ccd6, 0x8ca6f2, 0x809959,
+  0x4f9aa8, 0xd9a066, 0x9b8cf2, 0xef7f6d, 0x73cfa8, 0xd6bd55,
+  0x7e8fa8, 0xa66fb5, 0x6ea8d8, 0xc98b6b, 0x8fbf6a, 0xd48fb5,
+  0x5fb7c9,
 ];
 
 export interface Size3 {

@@ -171,6 +171,87 @@ public class PickingTests
     }
 
     [Fact]
+    public void ConsecutiveDuplicateType_KeepsWholeGroupInOneChunk()
+    {
+        var pallet = TestHelpers.Pallet("p", 1000, 1000, 1000);
+        var types = new[]
+        {
+            TestHelpers.Type("type-x", 30, 10, 10),
+            TestHelpers.Type("type-d", 40, 10, 10),
+            TestHelpers.Type("type-y", 20, 10, 10),
+        };
+        var items = new[]
+        {
+            TestHelpers.Item("x1", "type-x"),
+            TestHelpers.Item("d1", "type-d"),
+            TestHelpers.Item("d2", "type-d"),
+            TestHelpers.Item("y1", "type-y"),
+        };
+        var problem = TestHelpers.Problem(
+            new[] { pallet },
+            types,
+            items,
+            TestHelpers.DefaultSettings(maxChunkVolume: 10_000));
+        var layout = new FinalLayout(
+            new[]
+            {
+                new PalletLayout(pallet, new[]
+                {
+                    TestHelpers.Place("x1", "p", 0, 0, 0),
+                    TestHelpers.Place("d1", "p", 100, 0, 0),
+                    TestHelpers.Place("d2", "p", 200, 0, 0),
+                    TestHelpers.Place("y1", "p", 300, 0, 0),
+                }),
+            },
+            Array.Empty<ItemId>());
+
+        var plan = new PickingPlanner().Build(layout, problem);
+
+        Assert.Equal(2, plan.Chunks.Count);
+        Assert.Equal(new[] { "x1" }, plan.Chunks[0].Steps.Select(s => s.ItemId.Value).ToArray());
+        Assert.Equal(3000, plan.Chunks[0].TotalVolumeMm3);
+        Assert.Equal(new[] { "d1", "d2", "y1" }, plan.Chunks[1].Steps.Select(s => s.ItemId.Value).ToArray());
+        Assert.Equal(10_000, plan.Chunks[1].TotalVolumeMm3);
+    }
+
+    [Fact]
+    public void DuplicateTypeGroupLargerThanChunk_SplitsByVolume()
+    {
+        var pallet = TestHelpers.Pallet("p", 1000, 1000, 1000);
+        var types = new[] { TestHelpers.Type("type-d", 40, 10, 10) };
+        var items = new[]
+        {
+            TestHelpers.Item("d1", "type-d"),
+            TestHelpers.Item("d2", "type-d"),
+            TestHelpers.Item("d3", "type-d"),
+        };
+        var problem = TestHelpers.Problem(
+            new[] { pallet },
+            types,
+            items,
+            TestHelpers.DefaultSettings(maxChunkVolume: 10_000));
+        var layout = new FinalLayout(
+            new[]
+            {
+                new PalletLayout(pallet, new[]
+                {
+                    TestHelpers.Place("d1", "p", 0, 0, 0),
+                    TestHelpers.Place("d2", "p", 100, 0, 0),
+                    TestHelpers.Place("d3", "p", 200, 0, 0),
+                }),
+            },
+            Array.Empty<ItemId>());
+
+        var plan = new PickingPlanner().Build(layout, problem);
+
+        Assert.Equal(2, plan.Chunks.Count);
+        Assert.Equal(new[] { "d1", "d2" }, plan.Chunks[0].Steps.Select(s => s.ItemId.Value).ToArray());
+        Assert.Equal(8000, plan.Chunks[0].TotalVolumeMm3);
+        Assert.Equal(new[] { "d3" }, plan.Chunks[1].Steps.Select(s => s.ItemId.Value).ToArray());
+        Assert.Equal(4000, plan.Chunks[1].TotalVolumeMm3);
+    }
+
+    [Fact]
     public void AllUnplaced_ProducesEmptyPlan()
     {
         var pallet = TestHelpers.Pallet("p", 1000, 1000, 1000);
