@@ -1,6 +1,6 @@
 # Architecture
 
-> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-23, итерация 46). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). В итерациях 5–6 добавлены интеграция со стандартным Godot через sidecar-хост (§15, ADR-015) и бенчмарк-инфраструктура MVP-11 (§14, `benchmarks/`); в Phase 4 генерация координат вынесена в `ICandidateGenerator`, состояние палеты — в клонируемый `PalletSearchState`, добавлены `BeamSearchOptimizer`, `LayerBasedOptimizer` и отчёт сравнения `--compare`; стратегия по умолчанию — Beam Search ширины 4 (ADR-016). В Phase 5 добавлены правила `food` (ADR-017), `water` (ADR-018) и `fragile` (ADR-019); в итерации 21 начат игровой слой — ручная укладка через `EvaluateLayout`/`--layout`, счёт и рекорды (ADR-020); в итерациях 22–46 Godot-демо сведено к минимальному ручному режиму: HUD без XYZ/паллеты/ориентации/лимита и без кнопок, `R` — рестарт с подтверждением, `Shift+Q`/`Shift+E` — вертикальный поворот, `Q`/`E` — горизонтальный наклон с автопоиском места после поворота (включая другие уровни палеты) и подбором видимой разрешённой оси при симметрии/ограничениях, удаление коробок ПКМ с подсветкой при удержании и обязательной повторной установкой (пропуск и отмена по `S` удалены), автопоиск ближайшей допустимой позиции с межуровневым fallback (включая увод курсора за край палеты), удержание призрака у края палеты, плавная анимация, переключение 3D-сцены между ручной и автоматической раскладкой после финиша, компактная карточка финиша (счёт, «Подсветить отличия», смена раскладки, «Начать заново») и подсветка различий раскладок (сопоставление одинаковых коробок по месту, допуск сдвига 2 см, подсветка строго по своей стороне), базовый набор из 12 SKU Żabka и 4 сезонных набора по 8 SKU (4 уникальных сезонных + 4 базовых, всего 16 уникальных сезонных SKU) с автовыбором по месяцу, справочные веса без критериев (ADR-021…ADR-045).
+> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-23, итерация 47). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). В итерациях 5–6 добавлены интеграция со стандартным Godot через sidecar-хост (§15, ADR-015) и бенчмарк-инфраструктура MVP-11 (§14, `benchmarks/`); в Phase 4 генерация координат вынесена в `ICandidateGenerator`, состояние палеты — в клонируемый `PalletSearchState`, добавлены `BeamSearchOptimizer`, `LayerBasedOptimizer` и отчёт сравнения `--compare`; стратегия по умолчанию — Beam Search ширины 4 (ADR-016). В Phase 5 добавлены правила `food` (ADR-017), `water` (ADR-018) и `fragile` (ADR-019); в итерации 21 начат игровой слой — ручная укладка через `EvaluateLayout`/`--layout`, счёт и рекорды (ADR-020); в итерациях 22–47 Godot-демо сведено к минимальному ручному режиму: HUD без XYZ/паллеты/ориентации/лимита и без кнопок, `R` — рестарт с подтверждением, `Shift+Q`/`Shift+E` — вертикальный поворот, `Q`/`E` — горизонтальный наклон с автопоиском места после поворота (включая другие уровни палеты) и подбором видимой разрешённой оси при симметрии/ограничениях, удаление коробок ПКМ с подсветкой при удержании и обязательной повторной установкой (пропуск и отмена по `S` удалены), автопоиск ближайшей допустимой позиции с межуровневым fallback (включая увод курсора за край палеты), удержание призрака у края палеты, плавная анимация, переключение 3D-сцены между ручной и автоматической раскладкой после финиша, компактная карточка финиша (счёт, «Подсветить отличия», смена раскладки, «Начать заново») и подсветка различий раскладок (сопоставление одинаковых коробок по месту, допуск сдвига 2 см, подсветка строго по своей стороне), базовый набор из 12 SKU Żabka и 4 сезонных набора по 8 уникальных SKU (всего 32 уникальных сезонных SKU, без базовых якорей) с автовыбором по месяцу, справочные веса без критериев (ADR-021…ADR-046).
 > Язык и технологическая основа утверждены (C# / .NET, Q-01). Контракты в разделах 5, 7–11 соответствуют коду `src/Compacty.Palletization`; расширения, помеченные «план», в MVP не реализованы.
 
 ## 1. Принципы
@@ -675,19 +675,24 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   те же габариты, берётся первый разрешённый (куб/одна ориентация визуально не меняются). Поэтому
   `Q/E` и `Shift+Q/E` не «молчат» ни на одном товаре: запрещённая ось или симметричные стороны
   заменяются другой разрешённой осью с видимым поворотом (ADR-031). Базовый набор
-  `sample_request.json` (ADR-041…ADR-045) — 24 пака 12 типов транспортных паков Żabka (по 2):
+  `sample_request.json` (ADR-041…ADR-046) — 24 пака 12 типов транспортных паков Żabka (по 2):
   `zabka-tray` 400×300×90, `szamamm` 600×400×400, `tomcio-cezar` 400×300×140, `tomcio-bagietka`
   600×400×180, `foodini` 600×400×175, `foodini-750` 400×300×250, `wycisk` 400×300×400, `dobra-karma`
   600×400×180, `good-mood` 400×300×140, `good-mood-bubbly` 400×300×140, `good-mood-wafel`
   400×300×140, `szamamm-pierogi` 400×300×180. Сезонные наборы `seasonal_winter/spring/summer/autumn.json`
-  — по 16 паков 8 типов (по 2): **4 уникальных сезонных SKU + 4 базовых типа-якоря**; всего 16
-  уникальных сезонных SKU (по 4 на сезон, без повторов): зима — `szamamm-pierogi-swiateczne`,
-  `szamamm-zupa-grzybowa`, `szamamm-piernikowe-pancakes`, `good-mood-winter-cookie`; весна —
-  `tomcio-wielkanocna`, `szamamm-zurek`, `szamamm-mini-pancakes-cytrynowe`, `szamamm-high-protein`;
-  лето — `good-mood-smoothie`, `good-mood-lody-plombir`, `good-mood-kulki-ryzowe`, `good-mood-deser`;
-  осень — `szamamm-korean-chicken`, `szamamm-zupa-hiszpanska`, `szamamm-pancakes-marcinskie`,
-  `foodini-odpornosc`. Каждый тип привязан к конкретному SKU Żabka; источники, состав сезонов и
-  расчёт содержимого — `docs/PACK_SIZES.md`. В `itemTypes` есть справочное `weightGrams`:
+  — по 16 паков 8 типов (по 2), **все 8 типов уникальны для сезона** (без базовых якорей и повторов
+  между сезонами; всего 32 уникальных сезонных SKU): зима — `szamamm-pierogi-swiateczne`,
+  `szamamm-zupa-grzybowa`, `szamamm-piernikowe-pancakes`, `good-mood-winter-cookie`,
+  `szamamm-zupa-po-zboju`, `szamamm-pierogi-po-zboju`, `tomcio-bagietka-po-zboju`,
+  `dobra-karma-salatka-po-zboju`; весна — `tomcio-wielkanocna`, `szamamm-zurek`,
+  `szamamm-mini-pancakes-cytrynowe`, `szamamm-high-protein`, `tomcio-kajzerka`,
+  `foodini-antoksydacja`, `wycisk-sok-grejpfrutowy`, `dobra-karma-high-protein`; лето —
+  `good-mood-smoothie`, `good-mood-lody-plombir`, `good-mood-kulki-ryzowe`, `good-mood-deser`,
+  `good-mood-lod-bez-laktozy`, `wycisk-lemoniada-black-tea`, `dobra-karma-salatka-tunczyk`,
+  `wycisk-sok-pomaranczowy-750`; осень — `szamamm-korean-chicken`, `szamamm-zupa-hiszpanska`,
+  `szamamm-pancakes-marcinskie`, `foodini-odpornosc`, `szamamm-zupa-pumpkin-spice`,
+  `dobra-karma-salatka-dynia`, `tomcio-wrap-cezar`, `tomcio-bulka-klos`. Каждый тип привязан к
+  конкретному SKU Żabka; источники, состав сезонов и расчёт содержимого — `docs/PACK_SIZES.md`. В `itemTypes` есть справочное `weightGrams`:
   `_parse_game_request` сохраняет его в `_game_types`/`_game_items`, HUD показывает вес через
   `_format_weight_suffix`, но ни проверка ходов, ни хост, ни правила его не используют (критериев по
   весу нет). У всех типов снято ограничение `allowedOrientations`, но парсер и хост по-прежнему

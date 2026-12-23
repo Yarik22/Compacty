@@ -154,27 +154,44 @@ sidecar-хост `Compacty.Palletization.Host`. Автоматического �
   600×400×180), `good-mood` (Good Mood Czekolada mleczna 80 г, 400×300×140), `good-mood-bubbly`
   (Good Mood Bubbly Maaaxi 150 г, 400×300×140), `good-mood-wafel` (Good Mood Wafel Double Cacao
   48 г, 400×300×140), `szamamm-pierogi` (Szamamm Pierogi z mięsem 320 г, 400×300×180).
-- **Сезонные наборы** — по 16 паков 8 типов: **4 уникальных сезонных типа + 4 базовых** (всего 16
-  уникальных сезонных SKU, по 4 на сезон, без повторов между сезонами):
-  - `seasonal_winter.json` — Szamamm Świąteczne pierogi z kapustą i grzybami 320 г (`szamamm-pierogi-swiateczne`,
-    400×300×180), Szamamm Zupa grzybowa z makaronem 380 г (`szamamm-zupa-grzybowa`, 400×300×180),
-    Szamamm Świąteczne pancakes piernikowe 180 г (`szamamm-piernikowe-pancakes`, 400×300×140),
-    Good Mood Winter Spice Cookie 90 г (`good-mood-winter-cookie`, 400×300×140); базовые якоря:
-    `zabka-tray`, `szamamm`, `foodini`, `tomcio-cezar`.
-  - `seasonal_spring.json` — Tomcio Paluch Kanapka Trójkąt Wielkanocna (`tomcio-wielkanocna`,
-    400×300×140), Szamamm Żurek 380 г (`szamamm-zurek`, 400×300×180), Szamamm Mini pancakes a'la babka
-    cytrynowa (`szamamm-mini-pancakes-cytrynowe`, 400×300×140), Szamamm Grilowany filet z kurczaka
-    High Protein 400 г (`szamamm-high-protein`, 600×400×250); базовые якоря: `zabka-tray`,
-    `dobra-karma`, `foodini`, `wycisk`.
-  - `seasonal_summer.json` — Good Mood Smoothie 250 мл (`good-mood-smoothie`, 600×400×175), Good Mood
-    Lody Plombir 150 мл (`good-mood-lody-plombir`, 400×300×180), Good Mood Kulki Ryżowe 100 г
-    (`good-mood-kulki-ryzowe`, 400×300×140), Good Mood Deser 100 г (`good-mood-deser`, 400×300×250);
-    базовые якоря: `zabka-tray`, `wycisk`, `foodini-750`, `dobra-karma`.
-  - `seasonal_autumn.json` — Szamamm Makaron Korean Chicken 410 г (`szamamm-korean-chicken`,
-    600×400×250), Szamamm Zupa w stylu hiszpańskim z chorizo 450 г (`szamamm-zupa-hiszpanska`,
-    400×300×180), Szamamm Pancakes Marcińskie 180 г (`szamamm-pancakes-marcinskie`, 400×300×140),
-    Foodini Odporność 250 мл (`foodini-odpornosc`, 600×400×175); базовые якоря: `zabka-tray`,
-    `szamamm`, `dobra-karma`, `tomcio-bagietka`.
+- **Сезонные наборы** — по 16 паков 8 типов, **все 8 типов уникальны для сезона** (всего 32
+  уникальных сезонных SKU, без базовых якорей и без повторов между сезонами):
+  - `seasonal_winter.json` (зима): `szamamm-pierogi-swiateczne` — Szamamm Świąteczne pierogi
+    z kapustą i grzybami 320 г (400×300×180, 7680 г); `szamamm-zupa-grzybowa` — Szamamm Zupa
+    grzybowa z makaronem 380 г (400×300×180, 9120 г); `szamamm-piernikowe-pancakes` — Szamamm
+    Świąteczne pancakes piernikowe 180 г (400×300×140, 2160 г); `good-mood-winter-cookie` — Good
+    Mood Winter Spice Cookie 90 г (400×300×140, 3240 г); `szamamm-zupa-po-zboju` — Szamamm Zupa
+    Po Zbóju z ziemniakami i wędzonym boczkiem 500 г (400×300×180, 12 000 г);
+    `szamamm-pierogi-po-zboju` — Szamamm Pierogi Po Zbóju 320 г (400×300×180, 7680 г);
+    `tomcio-bagietka-po-zboju` — Tomcio Paluch Bagietka Po Zbóju 240 г (600×400×180, 3840 г);
+    `dobra-karma-salatka-po-zboju` — Dobra Karma Sałatka Po Zbóju 190 г (600×400×180, 3420 г).
+  - `seasonal_spring.json` (весна): `tomcio-wielkanocna` — Tomcio Paluch Kanapka Trójkąt Wielkanocna
+    (400×300×140, 2280 г); `szamamm-zurek` — Szamamm Żurek 380 г (400×300×180, 9120 г);
+    `szamamm-mini-pancakes-cytrynowe` — Szamamm Mini pancakes a'la babka cytrynowa (400×300×140,
+    2160 г); `szamamm-high-protein` — Szamamm Grilowany filet z kurczaka High Protein 400 г
+    (600×400×250, 9600 г); `tomcio-kajzerka` — Tomcio Paluch Kajzerka pszenno-orkiszowa
+    z twarożkiem 142 г (400×300×180, 1704 г); `foodini-antoksydacja` — Foodini Smoothie
+    Antyoksydacja 250 мл (600×400×175, 12 600 г); `wycisk-sok-grejpfrutowy` — Wycisk Sok
+    grejpfrutowy 250 мл (600×400×175, 12 600 г); `dobra-karma-high-protein` — Dobra Karma Sałatka
+    High Protein z kurczakiem 300 г (600×400×180, 5400 г).
+  - `seasonal_summer.json` (лето): `good-mood-smoothie` — Good Mood Smoothie 250 мл (600×400×175,
+    12 600 г); `good-mood-lody-plombir` — Good Mood Lody Plombir 150 мл (400×300×180, 1920 г);
+    `good-mood-kulki-ryzowe` — Good Mood Kulki Ryżowe 100 г (400×300×140, 2400 г);
+    `good-mood-deser` — Good Mood Deser 100 г (400×300×250, 4800 г);
+    `good-mood-lod-bez-laktozy` — Good Mood Lód śmietankowy bez laktozy 100 мл (400×300×180,
+    1344 г); `wycisk-lemoniada-black-tea` — Wycisk Lemoniada black tea 400 мл (400×300×400,
+    10 800 г); `dobra-karma-salatka-tunczyk` — Dobra Karma Sałatka z tuńczykiem i makaronem orzo
+    (600×400×180, 4500 г); `wycisk-sok-pomaranczowy-750` — Wycisk Sok pomarańczowy 750 мл
+    (400×300×250, 9360 г).
+  - `seasonal_autumn.json` (осень): `szamamm-korean-chicken` — Szamamm Makaron Korean Chicken 410 г
+    (600×400×250, 9840 г); `szamamm-zupa-hiszpanska` — Szamamm Zupa w stylu hiszpańskim z chorizo
+    450 г (400×300×180, 10 800 г); `szamamm-pancakes-marcinskie` — Szamamm Pancakes Marcińskie
+    180 г (400×300×140, 2160 г); `foodini-odpornosc` — Foodini Odporność 250 мл (600×400×175,
+    12 600 г); `szamamm-zupa-pumpkin-spice` — Szamamm Zupa Pumpkin Spice 450 г (400×300×180,
+    10 800 г); `dobra-karma-salatka-dynia` — Dobra Karma Sałatka z kurczakiem i dynią 190 г
+    (600×400×180, 3420 г); `tomcio-wrap-cezar` — Tomcio Paluch Wrap Cezar 185 г (400×300×250,
+    4440 г); `tomcio-bulka-klos` — Tomcio Paluch Bułka Kłos z kurczakiem 180 г (400×300×180,
+    2160 г).
 
 В `itemTypes` есть справочное поле `weightGrams` (вес нетто пака); оно показывается в HUD и не
 используется в проверках/правилах. Обоснование, источники, состав сезонов, уникальные SKU и расчёт
