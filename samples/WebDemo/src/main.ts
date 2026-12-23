@@ -99,10 +99,6 @@ const elements = {
   finishScore: byId<HTMLDivElement>('finish-score'),
   finishStatus: byId<HTMLDivElement>('finish-status'),
   finishDetails: byId<HTMLDivElement>('finish-details'),
-  finishCompare: byId<HTMLDivElement>('finish-compare'),
-  diffControls: byId<HTMLDivElement>('diff-controls'),
-  diffToggle: byId<HTMLInputElement>('diff-toggle'),
-  diffSummary: byId<HTMLDivElement>('diff-summary'),
   toggleLayout: byId<HTMLButtonElement>('toggle-layout-btn'),
   openPlan: byId<HTMLButtonElement>('open-plan-btn'),
   finishRestart: byId<HTMLButtonElement>('finish-restart-btn'),
@@ -115,7 +111,6 @@ const elements = {
   barRestart: byId<HTMLButtonElement>('bar-restart-btn'),
   planStepCounter: byId<HTMLSpanElement>('plan-step-counter'),
   planChunkLabel: byId<HTMLSpanElement>('plan-chunk-label'),
-  planChunkSelect: byId<HTMLSelectElement>('plan-chunk-select'),
   planStepInfo: byId<HTMLDivElement>('plan-step-info'),
   planStepNotes: byId<HTMLDivElement>('plan-step-notes'),
   planProgress: byId<HTMLDivElement>('plan-progress'),
@@ -200,7 +195,6 @@ function bindUi(): void {
   elements.barResult.addEventListener('click', () => showResultCard());
   elements.openPlan.addEventListener('click', () => enterPlanMode());
   elements.barPlan.addEventListener('click', () => enterPlanMode());
-  elements.diffToggle.addEventListener('change', () => setDiffHighlight(elements.diffToggle.checked));
   elements.barDiffToggle.addEventListener('change', () =>
     setDiffHighlight(elements.barDiffToggle.checked),
   );
@@ -209,9 +203,6 @@ function bindUi(): void {
   elements.planPlay.addEventListener('click', () => togglePlanPlayback());
   elements.planSpeedBtn.addEventListener('click', () => cyclePlanSpeed());
   elements.planResult.addEventListener('click', () => exitPlanMode());
-  elements.planChunkSelect.addEventListener('change', () =>
-    jumpToPlanChunk(Number(elements.planChunkSelect.value)),
-  );
   elements.restartCancel.addEventListener('click', () => closeRestartConfirm());
   elements.restartConfirm.addEventListener('click', () => confirmRestart());
   elements.restartOverlay.addEventListener('click', (event) => {
@@ -404,8 +395,6 @@ function resetGame(): void {
   elements.restartOverlay.classList.remove('visible');
   elements.finishOverlay.classList.remove('visible');
   elements.finishBar.classList.remove('visible');
-  elements.finishCompare.textContent = '';
-  elements.diffSummary.textContent = '';
   updateFinishUi();
   clearMessage();
   updateTimerDisplay();
@@ -546,35 +535,6 @@ function scheduleHover(clientX: number, clientY: number): void {
       updateHover(lastPointer.x, lastPointer.y);
     }
   });
-}
-
-function friendlyViolation(code: string, message: string): string {
-  const haystack = `${code} ${message}`.toLowerCase();
-  if (haystack.includes('overlap')) {
-    return 'пересечение с другой коробкой';
-  }
-  if (haystack.includes('support')) {
-    return 'недостаточно опоры';
-  }
-  if (haystack.includes('height')) {
-    return 'превышена высота палеты';
-  }
-  if (haystack.includes('bounds') || haystack.includes('overhang')) {
-    return 'выход за границы палеты';
-  }
-  if (haystack.includes('belowpalletbase')) {
-    return 'ниже основания палеты';
-  }
-  if (haystack.includes('water')) {
-    return 'воду нельзя ставить на воду';
-  }
-  if (haystack.includes('food') || haystack.includes('stackontagged')) {
-    return 'на этот товар нельзя ставить сверху';
-  }
-  if (haystack.includes('fragile') || haystack.includes('upright') || haystack.includes('orientation')) {
-    return 'недопустимая ориентация';
-  }
-  return message || 'нарушение правил размещения';
 }
 
 function updateHover(clientX: number, clientY: number): void {
@@ -805,22 +765,9 @@ function updateFinishUi(): void {
   elements.barToggle.disabled = !hasAuto;
   elements.openPlan.disabled = !hasPlan;
   elements.barPlan.disabled = !hasPlan;
-  elements.diffControls.classList.toggle('hidden', !hasAuto);
   elements.barDiffWrap.classList.toggle('hidden', !hasAuto);
-  elements.diffToggle.disabled = !hasAuto;
   elements.barDiffToggle.disabled = !hasAuto;
-  elements.diffToggle.checked = diffHighlightEnabled;
   elements.barDiffToggle.checked = diffHighlightEnabled;
-  if (!hasAuto || !layoutDiff) {
-    elements.diffSummary.textContent = '';
-    return;
-  }
-  const manualCount = layoutDiff.manualUnmatched.size;
-  const autoCount = layoutDiff.autoUnmatched.size;
-  elements.diffSummary.textContent =
-    manualCount === 0 && autoCount === 0
-      ? 'Раскладки совпадают — отличий нет'
-      : `Отличия: ${manualCount} в вашей раскладке · ${autoCount} в авторасчёте`;
 }
 
 function setDiffHighlight(enabled: boolean): void {
@@ -855,16 +802,11 @@ function updatePlanUi(): void {
   elements.planChunkLabel.textContent = chunk
     ? `Чанк ${chunk.number} · ${within} / ${chunk.steps.length}`
     : '';
-  elements.planChunkSelect.value = String(chunkIndex);
   const placement = current.placement;
   elements.planStepInfo.textContent = [
-    `Поз. ${current.inputIndex + 1}`,
     formatTypeName(placement.typeId || '') || placement.typeId,
-    placement.itemId,
-    `палета ${placement.palletId}`,
-    `(${placement.origin.x}; ${placement.origin.y}; ${placement.origin.z}) мм`,
+    `${placement.palletId} (${placement.origin.x}; ${placement.origin.y}; ${placement.origin.z}) мм`,
     `${placement.size.width}×${placement.size.depth}×${placement.size.height} мм`,
-    placement.orientation,
   ]
     .filter(Boolean)
     .join(' · ');
@@ -992,18 +934,6 @@ function cyclePlanSpeed(): void {
   updatePlanUi();
 }
 
-function jumpToPlanChunk(chunkIndex: number): void {
-  if (!planMode) {
-    return;
-  }
-  const firstStep = planStepChunkIndex.indexOf(chunkIndex);
-  if (firstStep < 0) {
-    return;
-  }
-  stopPlanPlayback();
-  setPlanStep(firstStep);
-}
-
 function enterPlanMode(): void {
   if (!finished) {
     return;
@@ -1020,15 +950,6 @@ function enterPlanMode(): void {
   planStepChunkIndex = plan.chunkIndexByStep;
   planStepIndex = 0;
   planSpeed = 1;
-  elements.planChunkSelect.replaceChildren(
-    ...planChunks.map((chunk, index) => {
-      const option = document.createElement('option');
-      const volumeM3 = chunk.totalVolumeMm3 / 1_000_000_000;
-      option.value = String(index);
-      option.textContent = `Чанк ${chunk.number} · ${chunk.steps.length} шагов · ${volumeM3.toFixed(2).replace('.', ',')} м³`;
-      return option;
-    }),
-  );
   document.body.classList.remove('viewing-auto');
   document.body.classList.add('viewing-plan');
   elements.finishOverlay.classList.remove('visible');
@@ -1048,7 +969,6 @@ function cleanupPlanMode(): void {
   planStepIndex = 0;
   planSpeed = 1;
   document.body.classList.remove('viewing-plan');
-  elements.planChunkSelect.replaceChildren();
   elements.planStepCounter.textContent = 'Шаг 1 / 1';
   elements.planChunkLabel.textContent = '';
   elements.planStepInfo.textContent = '';
@@ -1203,21 +1123,10 @@ function finishGame(): void {
 
   elements.finishScore.textContent = `Очки: ${score}`;
   elements.finishStatus.textContent = statusLabel(status);
-  const details = [
+  elements.finishDetails.textContent = [
     `Размещено: ${placed} / ${total}`,
-    `Ворота: ${evaluation?.withinToleranceGates ? 'пройдены' : 'не пройдены'} · Нарушений: ${evaluation?.violations.length ?? 0}`,
     `Время: ${formatSeconds(elapsedMs)}`,
-  ];
-  if (evaluation?.violations.length) {
-    details.push(
-      `Первое нарушение: ${friendlyViolation(
-        evaluation.violations[0].code,
-        evaluation.violations[0].message,
-      )}`,
-    );
-  }
-  elements.finishDetails.textContent = details.join('\n');
-  elements.finishCompare.textContent = 'Считаем авторасчёт…';
+  ].join('\n');
   elements.finishBar.classList.remove('visible');
   autoResult = null;
   showAuto = false;
@@ -1229,32 +1138,23 @@ function finishGame(): void {
       return;
     }
     try {
-      const result = JSON.parse(api.Solve(requestText, 'beam:4', 'ems')) as HostResult;
+      const result = JSON.parse(api.SolveDefault(requestText)) as HostResult;
       if (!finished) {
         return;
       }
       autoResult = result;
-      const autoEval = result.evaluation;
-      if (result.ok && autoEval && result.finalLayout) {
+      if (result.ok && result.evaluation && result.finalLayout) {
         layoutDiff = computeLayoutDiff(
           manualDiffPlacements(manualRenderPlacements()),
           autoDiffPlacements(result.finalLayout),
         );
-        elements.finishCompare.textContent =
-          `Авторасчёт (Beam-4 + EMS): ${autoEval.placedCount}/${autoEval.totalItemCount}, ` +
-          `статус «${statusLabel(result.status)}», нарушений ${autoEval.violations.length}. ` +
-          'Нажмите «Показать авторасчёт», чтобы осмотреть раскладку и отличия, или «План комплектации» для пошаговой сборки.';
       } else {
         layoutDiff = null;
-        elements.finishCompare.textContent =
-          `Авторасчёт недоступен: ${result.error?.message ?? 'неизвестная ошибка'}.`;
       }
       updateFinishUi();
-    } catch (error) {
+    } catch {
       if (finished) {
         layoutDiff = null;
-        elements.finishCompare.textContent =
-          `Авторасчёт недоступен: ${error instanceof Error ? error.message : String(error)}.`;
         updateFinishUi();
       }
     }

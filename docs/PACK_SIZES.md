@@ -59,7 +59,7 @@
 - База продуктов: 24 пака, 804 л (35% двух паллет); `Beam Search (4)` / `SolveDefault`: `Solved`, **24/24**
   (`pallet-a` — 11, `pallet-b` — 13).
 - Проверки: `dotnet test` — 168/168; `npm run build` и Node-смоук (`SolveDefault → Solved 24/24`,
-  `EvaluateLayout`, `Solve`) в `samples/WebDemo`.
+  `EvaluateLayout`) в `samples/WebDemo`.
 - В HUD web-версии у текущего товара показывается справочный вес (например, `· 19 кг`); на решения
   движка вес не влияет.
 

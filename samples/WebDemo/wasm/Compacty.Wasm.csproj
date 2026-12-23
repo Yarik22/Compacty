@@ -33,7 +33,6 @@
     <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostJsonContext.cs" Link="Host\HostJsonContext.cs" />
     <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostManualLayout.cs" Link="Host\HostManualLayout.cs" />
     <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostMapping.cs" Link="Host\HostMapping.cs" />
-    <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostOptimizer.cs" Link="Host\HostOptimizer.cs" />
     <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostParsing.cs" Link="Host\HostParsing.cs" />
     <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostProtocolException.cs" Link="Host\HostProtocolException.cs" />
     <Compile Include="..\..\..\src\Compacty.Palletization.Host\HostRequestParsing.cs" Link="Host\HostRequestParsing.cs" />

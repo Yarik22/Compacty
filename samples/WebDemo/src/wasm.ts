@@ -1,7 +1,6 @@
 export interface CompactyWasmApi {
   Ping(): string;
   SolveDefault(requestJson: string): string;
-  Solve(requestJson: string, optimizerSpec: string, generatorSpec: string): string;
   EvaluateLayout(requestJson: string, layoutJson: string): string;
 }
 

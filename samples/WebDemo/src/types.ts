@@ -110,39 +110,29 @@ export interface HostPalletLayout {
 export interface HostNote {
   kind: string;
   text: string;
-  relatedItemId?: string | null;
-  palletId?: string | null;
-  sourceRuleId?: string;
 }
 
 export interface HostFinalLayout {
   pallets: HostPalletLayout[];
-  unplacedItemIds: string[];
-  notes: HostNote[];
 }
 
 export interface HostPickingStep {
-  inputIndex: number;
   placement: HostPlacement;
   notes: HostNote[];
 }
 
 export interface HostPickingChunk {
   number: number;
-  totalVolumeMm3: number;
   steps: HostPickingStep[];
 }
 
 export interface HostPickingPlan {
-  notes: HostNote[];
   chunks: HostPickingChunk[];
 }
 
 export interface HostViolation {
   code: string;
   message: string;
-  itemId?: string | null;
-  palletId?: string | null;
 }
 
 export interface HostEvaluation {
@@ -150,24 +140,14 @@ export interface HostEvaluation {
   withinToleranceGates: boolean;
   placedCount: number;
   totalItemCount: number;
-  status: string;
-  tieBreakKey: string;
   violations: HostViolation[];
-  gateViolations: unknown[];
-  aggregate: Record<string, unknown>;
-  pallets: unknown[];
 }
 
 export interface HostResult {
   ok: boolean;
-  error?: { code: string; message: string } | null;
   status: string | null;
-  optimizer?: { id: string; beamWidth: number | null } | null;
   finalLayout?: HostFinalLayout | null;
   evaluation?: HostEvaluation | null;
-  unplaced?: unknown[];
-  inputErrors?: { code: string; message: string }[];
-  diagnostics?: unknown;
   pickingPlan?: HostPickingPlan | null;
 }
 

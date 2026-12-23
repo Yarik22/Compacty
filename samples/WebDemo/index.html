@@ -97,15 +97,10 @@
       </nav>
 
       <section id="plan-panel" class="plan-panel panel" aria-label="План комплектации">
-        <div class="plan-head">
-          <div>
-            <div class="label">План комплектации</div>
-            <div class="plan-step-title">
-              <span id="plan-step-counter">Шаг 1 / 1</span>
-              <span id="plan-chunk-label" class="plan-chunk-label">Чанк 1</span>
-            </div>
-          </div>
-          <select id="plan-chunk-select" aria-label="Чанк плана"></select>
+        <div class="label">План комплектации</div>
+        <div class="plan-step-title">
+          <span id="plan-step-counter">Шаг 1 / 1</span>
+          <span id="plan-chunk-label" class="plan-chunk-label">Чанк 1</span>
         </div>
         <div id="plan-step-info" class="plan-step-info"></div>
         <div id="plan-step-notes" class="plan-step-notes"></div>
@@ -119,7 +114,6 @@
           <button id="plan-speed-btn" class="tool-btn plan-btn" title="Скорость анимации">1×</button>
           <button id="plan-result-btn" class="tool-btn plan-btn" title="Вернуться к результату (Esc)">Результат</button>
         </div>
-        <div class="plan-hint">Пробел — пауза/продолжить · ←/→ — шаги · Esc — результат</div>
       </section>
 
       <div id="loading" class="overlay visible">
@@ -147,15 +141,6 @@
           <div id="finish-score" class="finish-score">Очки: 0</div>
           <div id="finish-status" class="finish-status"></div>
           <div id="finish-details" class="finish-details"></div>
-          <div class="finish-compare" id="finish-compare">Считаем авторасчёт…</div>
-          <div id="diff-controls" class="diff-controls hidden">
-            <label class="diff-toggle">
-              <input type="checkbox" id="diff-toggle" checked disabled />
-              <span class="diff-swatch" aria-hidden="true"></span>
-              <span>Подсветить отличия</span>
-            </label>
-            <div id="diff-summary" class="diff-summary"></div>
-          </div>
           <div class="finish-actions">
             <button id="toggle-layout-btn" class="tool-btn text-btn" disabled>Показать авторасчёт</button>
             <button id="open-plan-btn" class="tool-btn text-btn" title="План комплектации и авто-анимация" disabled>План комплектации</button>
