@@ -483,8 +483,9 @@
   иконки 192/512; DataWedge через Keystroke output + Enter и API для Intent/автоматизации. Проверено:
   API-сценарий на `wms_export.csv` (3 скана + SSCC → `Solved`, метка pallet-a, подтверждение 3/3,
   `finish` → `Solved`/`hardConstraintsValid=true`/0 нарушений); ошибки `400/404/409/502`; статика и
-  типы контента; `node --check app.js`; прототип после выноса в `ScannerCore` работает; 155 тестов
-  ядра проходят. Ядро, хост, контракт JSON и Godot-демо не менялись.
+  типы контента; `node --check app.js`; добавлен скрипт `test_without_scanner.ps1` (E2E через API без
+  сканера/браузера, `ALL_OK`); прототип после выноса в `ScannerCore` работает; 155 тестов ядра
+  проходят. Ядро, хост, контракт JSON и Godot-демо не менялись.
 
 ## 5. Definition of Done для MVP
 

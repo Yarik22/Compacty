@@ -200,6 +200,9 @@ dotnet run --project samples/ScannerTerminal -- `
   --catalog samples/ScannerPrototype/wms_export.csv `
   --listen http://0.0.0.0:5080
 # открыть http://localhost:5080/ на ПК или http://<IP-ПК>:5080/ на ТСД
+
+# проверка без сканера (E2E через API): сервер, сканы, подтверждения, --layout, undo/reset
+powershell -ExecutionPolicy Bypass -File samples/ScannerTerminal/test_without_scanner.ps1
 ```
 
 Подробности — в [samples/GodotDemo/README.md](samples/GodotDemo/README.md),
