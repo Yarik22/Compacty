@@ -65,6 +65,11 @@ dotnet run --project samples/ScannerTerminal -- --catalog samples/ScannerPrototy
 `http://localhost:5080/` тоже считается secure context, поэтому SW и установка PWA работают и по HTTP
 на localhost.
 
+Для удобства при запуске сервер печатает адреса в локальной сети (`On this network: ...`), а также
+отдаёт `GET /dev-cert.crt` (если используется self-signed dev-сертификат) и страницу
+`http://<IP-компьютера>:5080/setup` с ссылками на HTTP/HTTPS-адреса, ссылкой на скачивание
+сертификата и пошаговой инструкцией для Android (включая тестовые коды).
+
 Установка на Android: открыть `https://<IP-компьютера>:5443/` в Chrome → меню → «Установить
 приложение» / «Добавить на главный экран». После установки оболочка страницы открывается офлайн
 (service worker кэширует `index.html`, `app.js`, `styles.css`, манифест и иконки; `/api/*` не

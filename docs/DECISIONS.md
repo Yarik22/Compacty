@@ -1583,7 +1583,10 @@ HTTPS, персистентность сессий и офлайн-очеред�
   self-signed dev-сертификат в `%LOCALAPPDATA%/Compacty/ScannerTerminal/dev-cert.pfx` и публичный
   `dev-cert.crt` (PEM); SAN включает `localhost`, имя ПК, loopback и локальные IPv4, а также хосты из
   `--listen`. Сертификат — CA-совместимый self-signed с ServerAuth EKU; на Android его нужно
-  установить/доверить для PWA/service worker или передать доверенный PFX через `--cert`.
+  установить/доверить для PWA/service worker или передать доверенный PFX через `--cert`. Для
+  удобства добавлены `GET /dev-cert.crt` (отдача публичного dev-сертификата), `GET /setup`
+  (HTML-инструкция со ссылками на локальные адреса и сертификат) и печать адресов `On this network`
+  в баннере запуска.
 - **Сохранение сессий (`SessionService`, `SessionModels`).** Сессии сохраняются в
   `<data-dir>/<sessionId>.json` (по умолчанию `%LOCALAPPDATA%/Compacty/ScannerTerminal/sessions`)
   атомарно через временный файл при создании, скане, метке SSCC, подтверждении, отмене, завершении и

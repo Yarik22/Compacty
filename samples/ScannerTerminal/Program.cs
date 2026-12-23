@@ -221,6 +221,24 @@ internal static class Program
             app.MapPost("/api/sessions/{id}/reset", (string id, SessionService svc) =>
                 Handle(() => svc.Reset(id)));
 
+            if (tlsCertificate?.PublicCertificatePath is { Length: > 0 } publicCertPath)
+            {
+                app.MapGet("/dev-cert.crt", () =>
+                {
+                    if (!File.Exists(publicCertPath))
+                    {
+                        return Results.NotFound();
+                    }
+
+                    return Results.File(
+                        File.ReadAllBytes(publicCertPath),
+                        "application/x-x509-ca-cert",
+                        "compacty-dev-cert.crt");
+                });
+            }
+
+            app.MapGet("/setup", () => Results.Content(BuildSetupHtml(endpoints, tlsCertificate), "text/html; charset=utf-8"));
+
             await app.StartAsync();
             Console.WriteLine("Compacty scanner terminal (PWA + session API)");
             Console.WriteLine($"Catalog: {catalogPath} ({catalog.Products.Count} products)");
@@ -243,6 +261,28 @@ internal static class Program
                 }
             }
             Console.WriteLine($"Data dir: {service.DataDir}");
+            var localAddresses = CertificateManager.GetLocalIPv4Addresses()
+                .Select(address => address.ToString())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            foreach (var endpoint in endpoints)
+            {
+                if (endpoint.Host is "0.0.0.0" or "*" or "+" or "::")
+                {
+                    foreach (var address in localAddresses)
+                    {
+                        Console.WriteLine($"On this network: {endpoint.Uri.Scheme}://{address}:{endpoint.Port}/");
+                    }
+                }
+            }
+            if (localAddresses.Count > 0)
+            {
+                var setupEndpoint = endpoints.FirstOrDefault(endpoint => !endpoint.IsHttps) ?? endpoints[0];
+                var setupHost = setupEndpoint.Host is "0.0.0.0" or "*" or "+" or "::"
+                    ? localAddresses[0]
+                    : setupEndpoint.Host;
+                Console.WriteLine($"Setup page: {setupEndpoint.Uri.Scheme}://{setupHost}:{setupEndpoint.Port}/setup");
+            }
             Console.WriteLine("Open this URL on the Android terminal in the same network.");
             Console.WriteLine("DataWedge: Keystroke output -> Enter; or call POST /api/sessions/{id}/scan with {\"code\":\"...\"}");
             await app.WaitForShutdownAsync();
@@ -283,6 +323,98 @@ internal static class Program
     private static IResult Error(int statusCode, string message)
     {
         return Results.Json(new { error = message }, statusCode: statusCode);
+    }
+
+    private static string BuildSetupHtml(IReadOnlyList<ListenEndpoint> endpoints, TlsCertificateInfo? tlsCertificate)
+    {
+        var localAddresses = CertificateManager.GetLocalIPv4Addresses()
+            .Select(address => address.ToString())
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var urls = new List<string>();
+        foreach (var endpoint in endpoints)
+        {
+            var hosts = endpoint.Host is "0.0.0.0" or "*" or "+" or "::"
+                ? localAddresses
+                : [endpoint.Host];
+            foreach (var host in hosts)
+            {
+                urls.Add($"{endpoint.Uri.Scheme}://{host}:{endpoint.Port}/");
+            }
+        }
+
+        var urlItems = string.Join("", urls.Distinct(StringComparer.OrdinalIgnoreCase)
+            .Select(url => $"<li><a href=\"{WebUtility.HtmlEncode(url)}\">{WebUtility.HtmlEncode(url)}</a></li>"));
+        var certBlock = tlsCertificate?.SelfSigned == true && tlsCertificate.PublicCertificatePath is not null
+            ? """
+              <section>
+                <h2>2. Доверие сертификату на Android</h2>
+                <p><a href="/dev-cert.crt">Скачать dev-cert.crt</a></p>
+                <ol>
+                  <li>Откройте эту страницу на Android по HTTP-адресу из списка выше и скачайте <code>dev-cert.crt</code>.</li>
+                  <li>Настройки → Безопасность → Шифрование и учётные данные → Установить сертификат → Сертификат CA.</li>
+                  <li>Выберите скачанный <code>compacty-dev-cert.crt</code> и подтвердите установку.</li>
+                  <li>Откройте HTTPS-адрес из списка выше в Chrome.</li>
+                </ol>
+                <p class="muted">Если IP компьютера изменился, удалите dev-cert.pfx/dev-cert.crt на компьютере и перезапустите сервер. Для доверенного сертификата используйте <code>--cert</code> (mkcert/корпоративный CA).</p>
+              </section>
+              """
+            : tlsCertificate is not null
+                ? """
+                  <section>
+                    <h2>2. HTTPS</h2>
+                    <p>HTTPS включён с сертификатом <code>--cert</code>. Убедитесь, что Android доверяет этому сертификату, затем откройте HTTPS-адрес из списка выше в Chrome.</p>
+                  </section>
+                  """
+                : """
+                  <section>
+                    <h2>2. HTTPS</h2>
+                    <p>HTTPS не включён. Запустите сервер с <code>--listen https://0.0.0.0:5443</code>, чтобы установить PWA на Android (подробности в README).</p>
+                  </section>
+                  """;
+
+        return $$"""
+                 <!doctype html>
+                 <html lang="ru">
+                 <head>
+                   <meta charset="utf-8">
+                   <meta name="viewport" content="width=device-width, initial-scale=1">
+                   <title>Compacty — подключение Android</title>
+                   <style>
+                     :root { color-scheme: light; }
+                     body { margin: 0; padding: 20px; background: #f1f5f9; color: #0f172a; font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; line-height: 1.45; }
+                     main { max-width: 720px; margin: 0 auto; }
+                     h1 { font-size: 22px; }
+                     h2 { font-size: 17px; margin-top: 0; }
+                     section { background: #fff; border: 1px solid #dbe3ee; border-radius: 14px; padding: 16px; margin: 14px 0; }
+                     code { background: #eef2f7; padding: 1px 5px; border-radius: 5px; }
+                     li { margin: 4px 0; }
+                     a { color: #1d4ed8; font-weight: 600; }
+                     .muted { color: #64748b; font-size: 13px; }
+                   </style>
+                 </head>
+                 <body>
+                 <main>
+                   <h1>Compacty Scanner Terminal — подключение Android</h1>
+                   <section>
+                     <h2>1. Открыть терминал</h2>
+                     <ul>{{urlItems}}</ul>
+                     <p class="muted">Телефон и компьютер должны быть в одной Wi-Fi-сети; разрешите порты в брандмауэре Windows.</p>
+                   </section>
+                   {{certBlock}}
+                   <section>
+                     <h2>3. Установка PWA и офлайн</h2>
+                     <ol>
+                       <li>Откройте HTTPS-адрес в Chrome на Android.</li>
+                       <li>Меню Chrome → «Установить приложение» / «Добавить на главный экран».</li>
+                       <li>Проверка без сканера: введите коды <code>359032281031600003</code> (SSCC), <code>15903228103169</code>, <code>(01)18437027051361</code> и подтвердите шаги.</li>
+                       <li>Офлайн: отсканируйте/введите короб, выключите Wi-Fi, введите ещё код — он попадёт в «В очереди»; после возврата сети очередь отправится автоматически.</li>
+                     </ol>
+                   </section>
+                 </main>
+                 </body>
+                 </html>
+                 """;
     }
 
     private static List<ListenEndpoint> ParseEndpoints(IEnumerable<string> urls)

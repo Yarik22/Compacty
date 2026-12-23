@@ -172,7 +172,7 @@ internal static class CertificateManager
         return request.CreateSelfSigned(DateTimeOffset.UtcNow.AddDays(-1), DateTimeOffset.UtcNow.AddYears(1));
     }
 
-    private static IEnumerable<IPAddress> GetLocalIPv4Addresses()
+    public static List<IPAddress> GetLocalIPv4Addresses()
     {
         var addresses = new List<IPAddress>();
         try
