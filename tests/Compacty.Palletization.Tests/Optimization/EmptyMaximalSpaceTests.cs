@@ -77,6 +77,24 @@ public sealed class EmptyMaximalSpaceTests
     }
 
     [Fact]
+    public void Heuristic_ResidualSpaceVolume_UsesSmallestContainingSpace()
+    {
+        var state = new PalletSearchState(
+            TestHelpers.Pallet("p1", 100, 100, 100),
+            overhangTolerance: 0,
+            heightTolerance: 0,
+            trackEmptySpaces: true);
+        state.Add(new PlacedBox(new ItemId("i1"), new Box3(0, 0, 0, 50, 50, 10)));
+
+        var inTopSpace = new Box3(0, 0, 10, 50, 50, 20);
+        var inRightSpace = new Box3(50, 0, 0, 100, 50, 10);
+
+        Assert.Equal(100L * 100 * 90 - 50L * 50 * 10, SearchHeuristics.ComputeResidualSpaceVolume(state, inTopSpace));
+        Assert.Equal(50L * 100 * 100 - 50L * 50 * 10, SearchHeuristics.ComputeResidualSpaceVolume(state, inRightSpace));
+        Assert.Equal(long.MaxValue, SearchHeuristics.ComputeResidualSpaceVolume(state, new Box3(0, 0, 0, 5, 5, 5)));
+    }
+
+    [Fact]
     public void Generator_EmitsFourBottomCornersOfFittingSpacesAndSkipsTooSmallSpaces()
     {
         var generator = new EmptyMaximalSpaceCandidateGenerator();

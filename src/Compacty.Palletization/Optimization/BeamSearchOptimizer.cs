@@ -56,16 +56,23 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
                 rules,
                 HeuristicProfile.ContactFirst,
                 useBoxAnchors: true,
+                ResidualSpacePreference.Smallest,
                 cancellationToken);
             return ToSolution(single);
         }
 
         SearchBranch? bestBranch = null;
         BranchScore bestScore = default;
-        foreach (var (profile, useBoxAnchors) in PortfolioRuns())
+        foreach (var (profile, useBoxAnchors, residualPreference) in PortfolioRuns())
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var branch = RunProfile(problem, rules, profile, useBoxAnchors, cancellationToken);
+            var branch = RunProfile(
+                problem,
+                rules,
+                profile,
+                useBoxAnchors,
+                residualPreference,
+                cancellationToken);
             var score = Score(branch);
             if (bestBranch is null || CompareScores(score, bestScore) < 0)
             {
@@ -77,25 +84,34 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
         return ToSolution(bestBranch!);
     }
 
-    private (HeuristicProfile Profile, bool UseBoxAnchors)[] PortfolioRuns()
+    private (HeuristicProfile Profile, bool UseBoxAnchors, ResidualSpacePreference ResidualPreference)[] PortfolioRuns()
     {
-        var hasBoxAwareGenerator = _candidateGenerator is IBoxAwareCandidateGenerator;
-        if (!hasBoxAwareGenerator)
+        if (_candidateGenerator is IEmptySpaceCandidateGenerator)
         {
             return new[]
             {
-                (HeuristicProfile.ContactFirst, false),
-                (HeuristicProfile.SupportFirst, false),
-                (HeuristicProfile.SupportAboveHeight, false),
+                (HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Smallest),
+                (HeuristicProfile.ContactFirst, false, ResidualSpacePreference.None),
+                (HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Largest),
+            };
+        }
+
+        if (_candidateGenerator is IBoxAwareCandidateGenerator)
+        {
+            return new[]
+            {
+                (HeuristicProfile.ContactFirst, true, ResidualSpacePreference.Smallest),
+                (HeuristicProfile.SupportFirst, true, ResidualSpacePreference.Smallest),
+                (HeuristicProfile.SupportAboveHeight, true, ResidualSpacePreference.Smallest),
+                (HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Smallest),
             };
         }
 
         return new[]
         {
-            (HeuristicProfile.ContactFirst, true),
-            (HeuristicProfile.SupportFirst, true),
-            (HeuristicProfile.SupportAboveHeight, true),
-            (HeuristicProfile.ContactFirst, false),
+            (HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Smallest),
+            (HeuristicProfile.SupportFirst, false, ResidualSpacePreference.Smallest),
+            (HeuristicProfile.SupportAboveHeight, false, ResidualSpacePreference.Smallest),
         };
     }
 
@@ -104,6 +120,7 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
         RuleSet rules,
         HeuristicProfile profile,
         bool useBoxAnchors,
+        ResidualSpacePreference residualPreference,
         CancellationToken cancellationToken)
     {
         var settings = problem.Settings;
@@ -213,13 +230,14 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
                                 SupportArea = check.SupportArea,
                                 BaseArea = baseArea,
                                 ContactArea = SearchHeuristics.ComputeContactArea(check.Box, state),
+                                ResidualSpaceVolume = SearchHeuristics.ComputeResidualSpaceVolume(state, check.Box),
                                 Imbalance = SearchHeuristics.ComputeImbalanceAfter(
                                     branch.States,
                                     palletIndex,
                                     itemVolume),
                             };
 
-                            InsertBestCandidate(bestCandidates, candidate, _beamWidth, profile);
+                            InsertBestCandidate(bestCandidates, candidate, _beamWidth, profile, residualPreference);
                         }
                     }
                 }
@@ -280,15 +298,18 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
         List<PlacementCandidate> best,
         in PlacementCandidate candidate,
         int capacity,
-        HeuristicProfile profile)
+        HeuristicProfile profile,
+        ResidualSpacePreference residualPreference)
     {
-        if (best.Count == capacity && !SearchHeuristics.IsBetterGreedy(candidate, best[^1], profile))
+        if (best.Count == capacity &&
+            !SearchHeuristics.IsBetterGreedy(candidate, best[^1], profile, residualPreference))
         {
             return;
         }
 
         var index = 0;
-        while (index < best.Count && !SearchHeuristics.IsBetterGreedy(candidate, best[index], profile))
+        while (index < best.Count &&
+               !SearchHeuristics.IsBetterGreedy(candidate, best[index], profile, residualPreference))
         {
             index++;
         }

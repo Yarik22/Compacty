@@ -166,6 +166,7 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
                     SupportArea = check.SupportArea,
                     BaseArea = baseArea,
                     ContactArea = SearchHeuristics.ComputeContactArea(check.Box, states[palletIndex]),
+                    ResidualSpaceVolume = SearchHeuristics.ComputeResidualSpaceVolume(states[palletIndex], check.Box),
                     Imbalance = imbalanceAfter,
                 };
 

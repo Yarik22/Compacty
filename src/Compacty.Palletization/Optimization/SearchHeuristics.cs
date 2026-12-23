@@ -18,6 +18,13 @@ internal enum HeuristicProfile
     SupportAboveHeight,
 }
 
+internal enum ResidualSpacePreference
+{
+    None,
+    Smallest,
+    Largest,
+}
+
 internal struct PlacementCandidate
 {
     public int PalletIndex;
@@ -27,6 +34,7 @@ internal struct PlacementCandidate
     public long SupportArea;
     public long BaseArea;
     public long ContactArea;
+    public long ResidualSpaceVolume;
     public ImbalanceKey Imbalance;
 }
 
@@ -119,17 +127,45 @@ internal static class SearchHeuristics
     private static long OverlapLength(int aMin, int aMax, int bMin, int bMax) =>
         Math.Max(0, Math.Min(aMax, bMax) - Math.Max(aMin, bMin));
 
+    public static long ComputeResidualSpaceVolume(PalletSearchState state, Box3 box)
+    {
+        long best = long.MaxValue;
+        foreach (var space in state.EmptySpaces)
+        {
+            if (space.Min.X <= box.Min.X && space.Min.Y <= box.Min.Y && space.Min.Z <= box.Min.Z &&
+                box.Max.X <= space.Max.X && box.Max.Y <= space.Max.Y && box.Max.Z <= space.Max.Z)
+            {
+                var residual = space.Volume - box.Volume;
+                if (residual < best)
+                {
+                    best = residual;
+                }
+            }
+        }
+
+        return best;
+    }
+
     public static bool IsBetterGreedy(in PlacementCandidate a, in PlacementCandidate b) =>
-        IsBetterGreedy(a, b, HeuristicProfile.ContactFirst);
+        IsBetterGreedy(a, b, HeuristicProfile.ContactFirst, ResidualSpacePreference.Smallest);
+
+    public static bool IsBetterGreedy(
+        in PlacementCandidate a,
+        in PlacementCandidate b,
+        HeuristicProfile profile) =>
+        IsBetterGreedy(a, b, profile, ResidualSpacePreference.Smallest);
 
     /// <summary>
     /// Local heuristic with one of the supported priority profiles. Every profile uses the same
     /// deterministic bottom-left fill order (pallet, y, x, orientation) as the final tie-break.
+    /// With EMS spaces tracked, <paramref name="residualPreference"/> selects a containing empty
+    /// space by its residual volume after the height level.
     /// </summary>
     public static bool IsBetterGreedy(
         in PlacementCandidate a,
         in PlacementCandidate b,
-        HeuristicProfile profile)
+        HeuristicProfile profile,
+        ResidualSpacePreference residualPreference)
     {
         if (profile == HeuristicProfile.SupportAboveHeight)
         {
@@ -139,6 +175,11 @@ internal static class SearchHeuristics
             if (a.Origin.Z != b.Origin.Z)
             {
                 return a.Origin.Z < b.Origin.Z;
+            }
+
+            if (CompareResidualSpace(a, b, residualPreference) is { } residual)
+            {
+                return residual;
             }
 
             if (a.ContactArea != b.ContactArea)
@@ -151,6 +192,11 @@ internal static class SearchHeuristics
             if (a.Origin.Z != b.Origin.Z)
             {
                 return a.Origin.Z < b.Origin.Z;
+            }
+
+            if (CompareResidualSpace(a, b, residualPreference) is { } residual)
+            {
+                return residual;
             }
 
             if (profile == HeuristicProfile.ContactFirst)
@@ -201,6 +247,21 @@ internal static class SearchHeuristics
 
     private static int CompareSupport(in PlacementCandidate a, in PlacementCandidate b) =>
         ((Int128)a.SupportArea * b.BaseArea).CompareTo((Int128)b.SupportArea * a.BaseArea);
+
+    private static bool? CompareResidualSpace(
+        in PlacementCandidate a,
+        in PlacementCandidate b,
+        ResidualSpacePreference preference)
+    {
+        if (preference == ResidualSpacePreference.None || a.ResidualSpaceVolume == b.ResidualSpaceVolume)
+        {
+            return null;
+        }
+
+        return preference == ResidualSpacePreference.Smallest
+            ? a.ResidualSpaceVolume < b.ResidualSpaceVolume
+            : a.ResidualSpaceVolume > b.ResidualSpaceVolume;
+    }
 }
 
 internal sealed class SearchLayoutView : ILayoutView

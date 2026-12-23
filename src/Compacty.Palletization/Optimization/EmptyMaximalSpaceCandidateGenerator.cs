@@ -5,7 +5,7 @@ namespace Compacty.Palletization.Optimization;
 
 /// <summary>
 /// Generator based on empty maximal spaces (EMS). Each maximal empty box contributes the bottom
-/// corners where the oriented item fits (up to four origins per space); the optimizer filters
+/// corners where the oriented item fits (up to four origins per space). The optimizer filters
 /// candidates by bounds, height, overlap, support and rules exactly as for the extreme-point
 /// generator. The stateless <see cref="ICandidateGenerator.Generate"/> overload falls back to
 /// extreme-point candidates for callers that do not provide empty spaces.
