@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text;
 using System.Text.Json;
 using Compacty.Palletization.Scanner;
 
@@ -6,24 +7,46 @@ namespace Compacty.Palletization.ScannerTerminal;
 
 public sealed class SessionService
 {
+    private static readonly JsonSerializerOptions PersistJsonOptions = new()
+    {
+        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+        PropertyNameCaseInsensitive = true,
+        WriteIndented = true,
+    };
+
     private readonly ScanCatalog _catalog;
     private readonly HostCommand _host;
     private readonly string _optimizerSpec;
     private readonly string _catalogPath;
+    private readonly string _dataDir;
+    private readonly List<string> _loadWarnings = [];
     private readonly ConcurrentDictionary<string, CollectionSession> _sessions = new(StringComparer.Ordinal);
 
-    public SessionService(ScanCatalog catalog, HostCommand host, string optimizerSpec, string catalogPath)
+    public SessionService(ScanCatalog catalog, HostCommand host, string optimizerSpec, string catalogPath, string dataDir)
     {
         _catalog = catalog;
         _host = host;
         _optimizerSpec = optimizerSpec;
         _catalogPath = catalogPath;
+        _dataDir = Path.GetFullPath(dataDir);
+        try
+        {
+            Directory.CreateDirectory(_dataDir);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            throw new PrototypeException(1, $"Cannot create data directory '{_dataDir}': {ex.Message}");
+        }
+
+        LoadPersistedSessions();
     }
 
     public string CatalogPath => _catalogPath;
     public int ProductCount => _catalog.Products.Count;
     public string Optimizer => _optimizerSpec;
     public string HostDescription => _host.Description;
+    public string DataDir => _dataDir;
+    public IReadOnlyList<string> LoadWarnings => _loadWarnings;
 
     public SessionStateDto CreateSession()
     {
@@ -38,7 +61,9 @@ public sealed class SessionService
 
             lock (session.SyncRoot)
             {
-                return BuildState(session);
+                var state = BuildState(session);
+                PersistSession(session);
+                return state;
             }
         }
     }
@@ -82,7 +107,9 @@ public sealed class SessionService
                 }
 
                 session.UpdatedAt = DateTimeOffset.UtcNow;
-                return BuildState(session);
+                var labelState = BuildState(session);
+                PersistSession(session);
+                return labelState;
             }
 
             var product = resolution.Product!;
@@ -101,7 +128,9 @@ public sealed class SessionService
             session.Finished = false;
             session.Validation = null;
             session.UpdatedAt = DateTimeOffset.UtcNow;
-            return BuildState(session);
+            var scanState = BuildState(session);
+            PersistSession(session);
+            return scanState;
         }
     }
 
@@ -132,7 +161,9 @@ public sealed class SessionService
                 session.Finished = false;
                 session.Validation = null;
                 session.UpdatedAt = DateTimeOffset.UtcNow;
-                return BuildState(session);
+                var clearedState = BuildState(session);
+                PersistSession(session);
+                return clearedState;
             }
 
             var solved = Solve(candidateCases);
@@ -154,7 +185,9 @@ public sealed class SessionService
             session.Finished = false;
             session.Validation = null;
             session.UpdatedAt = DateTimeOffset.UtcNow;
-            return BuildState(session);
+            var undoState = BuildState(session);
+            PersistSession(session);
+            return undoState;
         }
     }
 
@@ -194,7 +227,9 @@ public sealed class SessionService
             session.Finished = false;
             session.Validation = null;
             session.UpdatedAt = DateTimeOffset.UtcNow;
-            return BuildState(session);
+            var confirmState = BuildState(session);
+            PersistSession(session);
+            return confirmState;
         }
     }
 
@@ -244,7 +279,9 @@ public sealed class SessionService
             session.Validation = ParseLayoutResponse(responseJson);
             session.Finished = true;
             session.UpdatedAt = DateTimeOffset.UtcNow;
-            return BuildState(session);
+            var finishState = BuildState(session);
+            PersistSession(session);
+            return finishState;
         }
     }
 
@@ -262,8 +299,183 @@ public sealed class SessionService
             session.Finished = false;
             session.Validation = null;
             session.UpdatedAt = DateTimeOffset.UtcNow;
-            return BuildState(session);
+            var resetState = BuildState(session);
+            PersistSession(session);
+            return resetState;
         }
+    }
+
+    private void PersistSession(CollectionSession session)
+    {
+        var dto = ToPersisted(session);
+        try
+        {
+            Directory.CreateDirectory(_dataDir);
+            var path = Path.Combine(_dataDir, session.Id + ".json");
+            var tempPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            var json = JsonSerializer.Serialize(dto, PersistJsonOptions);
+            File.WriteAllText(tempPath, json, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            File.Move(tempPath, path, overwrite: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or JsonException)
+        {
+            throw new SessionApiException(500, $"Не удалось сохранить сессию: {ex.Message}");
+        }
+    }
+
+    private void LoadPersistedSessions()
+    {
+        IEnumerable<string> files;
+        try
+        {
+            files = Directory.EnumerateFiles(_dataDir, "*.json");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+        {
+            throw new PrototypeException(1, $"Cannot read data directory '{_dataDir}': {ex.Message}");
+        }
+
+        foreach (var file in files)
+        {
+            try
+            {
+                var json = File.ReadAllText(file, Encoding.UTF8);
+                var dto = JsonSerializer.Deserialize<PersistedSession>(json, PersistJsonOptions);
+                if (dto is null || !IsValidSessionId(dto.Id))
+                {
+                    _loadWarnings.Add($"Skipped session file '{Path.GetFileName(file)}': invalid id.");
+                    continue;
+                }
+
+                var session = FromPersisted(dto);
+                if (!_sessions.TryAdd(session.Id, session))
+                {
+                    _loadWarnings.Add($"Skipped session file '{Path.GetFileName(file)}': duplicate id '{dto.Id}'.");
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException or NotSupportedException)
+            {
+                _loadWarnings.Add($"Skipped session file '{Path.GetFileName(file)}': {ex.Message}");
+            }
+        }
+    }
+
+    private static bool IsValidSessionId(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id) || id.Length > 64)
+        {
+            return false;
+        }
+
+        foreach (var ch in id)
+        {
+            if (!char.IsLetterOrDigit(ch) && ch is not ('-' or '_'))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static PersistedSession ToPersisted(CollectionSession session)
+    {
+        return new PersistedSession
+        {
+            Id = session.Id,
+            Cases = session.Cases.Select(item => new PersistedCase
+            {
+                Code = item.Code,
+                TypeId = item.TypeId,
+                ItemId = item.ItemId,
+            }).ToList(),
+            CaseCounts = new Dictionary<string, int>(session.CaseCounts, StringComparer.Ordinal),
+            PalletLabels = session.PalletLabels.Select(label => new PersistedPalletLabel
+            {
+                Display = label.Display,
+                TypeId = label.TypeId,
+                PalletId = label.PalletId,
+            }).ToList(),
+            Confirmed = session.Confirmed.OrderBy(id => id, StringComparer.Ordinal).ToList(),
+            RequestJson = session.RequestJson,
+            Plan = session.Plan is null
+                ? null
+                : new PersistedPlan
+                {
+                    Status = session.Plan.Status,
+                    PlacedCount = session.Plan.PlacedCount,
+                    TotalItemCount = session.Plan.TotalItemCount,
+                    UnplacedCount = session.Plan.UnplacedCount,
+                    Chunks = session.Plan.Chunks,
+                },
+            Finished = session.Finished,
+            Validation = session.Validation,
+            UpdatedAt = session.UpdatedAt,
+        };
+    }
+
+    private static CollectionSession FromPersisted(PersistedSession dto)
+    {
+        var session = new CollectionSession
+        {
+            Id = dto.Id,
+            RequestJson = dto.RequestJson,
+            Finished = dto.Finished,
+            Validation = dto.Validation,
+            UpdatedAt = dto.UpdatedAt,
+        };
+
+        foreach (var item in dto.Cases ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(item.Code) || string.IsNullOrWhiteSpace(item.TypeId) || string.IsNullOrWhiteSpace(item.ItemId))
+            {
+                continue;
+            }
+
+            session.Cases.Add(new ScannedCase(item.Code, item.TypeId, item.ItemId));
+        }
+
+        foreach (var group in session.Cases.GroupBy(item => item.TypeId, StringComparer.Ordinal))
+        {
+            session.CaseCounts[group.Key] = group.Count();
+        }
+
+        foreach (var label in dto.PalletLabels ?? [])
+        {
+            if (string.IsNullOrWhiteSpace(label.Display) || string.IsNullOrWhiteSpace(label.TypeId))
+            {
+                continue;
+            }
+
+            session.PalletLabels.Add(new ScannedPalletLabel(label.Display, label.TypeId, label.PalletId));
+        }
+
+        foreach (var itemId in dto.Confirmed ?? [])
+        {
+            if (!string.IsNullOrWhiteSpace(itemId))
+            {
+                session.Confirmed.Add(itemId);
+            }
+        }
+
+        if (dto.Plan is not null)
+        {
+            var plan = new PlanData
+            {
+                Status = dto.Plan.Status,
+                PlacedCount = dto.Plan.PlacedCount,
+                TotalItemCount = dto.Plan.TotalItemCount,
+                UnplacedCount = dto.Plan.UnplacedCount,
+            };
+            foreach (var chunk in dto.Plan.Chunks ?? [])
+            {
+                plan.Chunks.Add(chunk);
+            }
+
+            session.Plan = plan;
+        }
+
+        return session;
     }
 
     private CollectionSession Find(string id)

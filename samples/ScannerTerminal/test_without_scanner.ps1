@@ -25,8 +25,9 @@ $base = "http://127.0.0.1:$Port"
 $suffix = [Guid]::NewGuid().ToString('N')
 $outLog = Join-Path $env:TEMP "compacty_terminal_out_$suffix.log"
 $errLog = Join-Path $env:TEMP "compacty_terminal_err_$suffix.log"
+$dataDir = Join-Path $env:TEMP "compacty_terminal_data_$suffix"
 $proc = Start-Process -FilePath $exe `
-    -ArgumentList @('--catalog', $Catalog, '--listen', $base) `
+    -ArgumentList @('--catalog', $Catalog, '--listen', $base, '--data-dir', $dataDir) `
     -WorkingDirectory $root -PassThru -WindowStyle Hidden `
     -RedirectStandardOutput $outLog -RedirectStandardError $errLog
 
@@ -126,6 +127,7 @@ try {
         if ($errText) { Write-Host '--- server stderr ---'; Write-Host $errText }
     }
     Remove-Item $outLog, $errLog -Force -ErrorAction SilentlyContinue
+    Remove-Item $dataDir -Recurse -Force -ErrorAction SilentlyContinue
 }
 
 if ($failed) { exit 1 } else { exit 0 }

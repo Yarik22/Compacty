@@ -1,16 +1,23 @@
+using System.Net;
 using Compacty.Palletization.Scanner;
 using Compacty.Palletization.ScannerTerminal;
+using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.StaticFiles;
 using Microsoft.Extensions.FileProviders;
 
 namespace Compacty.Palletization.ScannerTerminal;
+
+internal sealed record ListenEndpoint(Uri Uri, string Scheme, string Host, int Port, bool IsHttps);
 
 internal sealed class TerminalOptions
 {
     public string? CatalogPath { get; set; }
     public string? HostPath { get; set; }
     public string Optimizer { get; set; } = "beam:4";
-    public string Listen { get; set; } = "http://0.0.0.0:5080";
+    public List<string> ListenUrls { get; } = [];
+    public string? CertPath { get; set; }
+    public string? CertPassword { get; set; }
+    public string? DataDir { get; set; }
     public bool Help { get; set; }
 
     public static TerminalOptions Parse(string[] args)
@@ -61,11 +68,25 @@ internal sealed class TerminalOptions
                     options.Optimizer = RequireValue();
                     break;
                 case "--listen":
-                    options.Listen = RequireValue();
+                    options.ListenUrls.Add(RequireValue());
+                    break;
+                case "--cert":
+                    options.CertPath = RequireValue();
+                    break;
+                case "--cert-password":
+                    options.CertPassword = RequireValue();
+                    break;
+                case "--data-dir":
+                    options.DataDir = RequireValue();
                     break;
                 default:
                     throw new PrototypeException(2, $"Unknown option '{name}'.");
             }
+        }
+
+        if (options.ListenUrls.Count == 0)
+        {
+            options.ListenUrls.Add("http://0.0.0.0:5080");
         }
 
         return options;
@@ -89,16 +110,61 @@ internal static class Program
                 return ExitOk;
             }
 
+            var endpoints = ParseEndpoints(options.ListenUrls);
+            TlsCertificateInfo? tlsCertificate = null;
+            if (endpoints.Any(endpoint => endpoint.IsHttps))
+            {
+                tlsCertificate = CertificateManager.LoadOrCreate(
+                    options.CertPath,
+                    options.CertPassword,
+                    endpoints.Select(endpoint => endpoint.Host));
+            }
+
             var catalogPath = ResolveCatalogPath(options.CatalogPath);
             var catalog = ScanCatalog.Load(catalogPath);
             var host = HostRunner.ResolveHost(options.HostPath);
             var webRoot = ResolveWebRoot();
-            var service = new SessionService(catalog, host, options.Optimizer, catalogPath);
+            var dataDir = ResolveDataDir(options.DataDir);
+            var service = new SessionService(catalog, host, options.Optimizer, catalogPath, dataDir);
+            foreach (var warning in service.LoadWarnings)
+            {
+                Console.Error.WriteLine($"warning: {warning}");
+            }
 
             var builder = WebApplication.CreateBuilder();
             builder.Environment.WebRootPath = webRoot;
             builder.Environment.WebRootFileProvider = new PhysicalFileProvider(webRoot);
-            builder.WebHost.UseUrls(options.Listen);
+            builder.WebHost.ConfigureKestrel(kestrel =>
+            {
+                foreach (var endpoint in endpoints)
+                {
+                    void Configure(ListenOptions listenOptions)
+                    {
+                        if (endpoint.IsHttps)
+                        {
+                            listenOptions.UseHttps(tlsCertificate!.Certificate);
+                        }
+                    }
+
+                    var endpointHost = endpoint.Host;
+                    if (endpointHost is "0.0.0.0" or "*" or "+" or "::")
+                    {
+                        kestrel.ListenAnyIP(endpoint.Port, Configure);
+                    }
+                    else if (endpointHost.Equals("localhost", StringComparison.OrdinalIgnoreCase))
+                    {
+                        kestrel.ListenLocalhost(endpoint.Port, Configure);
+                    }
+                    else if (IPAddress.TryParse(endpointHost, out var address))
+                    {
+                        kestrel.Listen(address, endpoint.Port, Configure);
+                    }
+                    else
+                    {
+                        kestrel.ListenAnyIP(endpoint.Port, Configure);
+                    }
+                }
+            });
             builder.Logging.ClearProviders();
             builder.Logging.AddSimpleConsole(options => options.SingleLine = true);
             builder.Logging.SetMinimumLevel(LogLevel.Warning);
@@ -160,7 +226,23 @@ internal static class Program
             Console.WriteLine($"Catalog: {catalogPath} ({catalog.Products.Count} products)");
             Console.WriteLine($"Host: {host.Description}");
             Console.WriteLine($"Optimizer: {options.Optimizer}");
-            Console.WriteLine($"Listening: {options.Listen}");
+            foreach (var endpoint in endpoints)
+            {
+                Console.WriteLine($"Listening: {endpoint.Uri.GetLeftPart(UriPartial.Authority)}");
+            }
+            if (tlsCertificate is not null)
+            {
+                Console.WriteLine($"HTTPS certificate: {tlsCertificate.PfxPath} ({(tlsCertificate.SelfSigned ? "self-signed dev" : "custom")})");
+                if (tlsCertificate.PublicCertificatePath is not null)
+                {
+                    Console.WriteLine($"Public certificate for Android trust: {tlsCertificate.PublicCertificatePath}");
+                }
+                if (tlsCertificate.SelfSigned)
+                {
+                    Console.WriteLine("Self-signed certificate: trust it on the Android terminal for PWA/service worker, or pass --cert with a trusted certificate.");
+                }
+            }
+            Console.WriteLine($"Data dir: {service.DataDir}");
             Console.WriteLine("Open this URL on the Android terminal in the same network.");
             Console.WriteLine("DataWedge: Keystroke output -> Enter; or call POST /api/sessions/{id}/scan with {\"code\":\"...\"}");
             await app.WaitForShutdownAsync();
@@ -201,6 +283,64 @@ internal static class Program
     private static IResult Error(int statusCode, string message)
     {
         return Results.Json(new { error = message }, statusCode: statusCode);
+    }
+
+    private static List<ListenEndpoint> ParseEndpoints(IEnumerable<string> urls)
+    {
+        var result = new List<ListenEndpoint>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var raw in urls)
+        {
+            if (!Uri.TryCreate(raw, UriKind.Absolute, out var uri) ||
+                (uri.Scheme != Uri.UriSchemeHttp && uri.Scheme != Uri.UriSchemeHttps))
+            {
+                throw new PrototypeException(2, $"Invalid listen URL '{raw}'. Use http://0.0.0.0:5080 or https://0.0.0.0:5443.");
+            }
+
+            if ((!string.IsNullOrEmpty(uri.AbsolutePath) && uri.AbsolutePath != "/") ||
+                !string.IsNullOrEmpty(uri.Query) ||
+                !string.IsNullOrEmpty(uri.Fragment))
+            {
+                throw new PrototypeException(2, $"Listen URL '{raw}' must contain only scheme, host and port.");
+            }
+
+            var host = string.IsNullOrWhiteSpace(uri.Host) ? "0.0.0.0" : uri.Host;
+            if (uri.Port is <= 0 or > 65535)
+            {
+                throw new PrototypeException(2, $"Invalid port in listen URL '{raw}'.");
+            }
+
+            var key = $"{uri.Scheme}://{host}:{uri.Port}";
+            if (!seen.Add(key))
+            {
+                continue;
+            }
+
+            result.Add(new ListenEndpoint(uri, uri.Scheme, host, uri.Port, uri.Scheme == Uri.UriSchemeHttps));
+        }
+
+        if (result.Count == 0)
+        {
+            throw new PrototypeException(2, "At least one --listen URL is required.");
+        }
+
+        return result;
+    }
+
+    private static string ResolveDataDir(string? explicitPath)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitPath))
+        {
+            return Path.GetFullPath(explicitPath);
+        }
+
+        var baseDir = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(baseDir))
+        {
+            baseDir = Path.Combine(AppContext.BaseDirectory, "data");
+        }
+
+        return Path.Combine(baseDir, "Compacty", "ScannerTerminal", "sessions");
     }
 
     private static string ResolveCatalogPath(string? explicitPath)
@@ -283,7 +423,10 @@ internal static class Program
         writer.WriteLine("  --catalog <file>     Catalog JSON or CSV (default: samples/ScannerPrototype/wms_export.csv or catalog.json)");
         writer.WriteLine("  --host <path>        Path to Compacty.Palletization.Host (.exe or .dll)");
         writer.WriteLine("  --optimizer <spec>   Optimizer spec (default: beam:4; greedy, layer)");
-        writer.WriteLine("  --listen <url>       Listen URL (default: http://0.0.0.0:5080)");
+        writer.WriteLine("  --listen <url>       Listen URL, repeatable (default: http://0.0.0.0:5080)");
+        writer.WriteLine("  --cert <pfx>         PFX certificate for HTTPS (default: auto self-signed dev cert)");
+        writer.WriteLine("  --cert-password <p>  PFX password (or env COMPACTY_CERT_PASSWORD)");
+        writer.WriteLine("  --data-dir <dir>     Directory for persisted sessions");
         writer.WriteLine("  --help               Show this help");
     }
 }

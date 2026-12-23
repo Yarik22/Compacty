@@ -41,6 +41,10 @@
         <button id="scan-submit" class="btn btn-primary" type="submit">Добавить</button>
       </form>
       <p class="micro">GTIN-14 / SSCC / GS1 / EAN / DEMO-код. Для ТСД: DataWedge Keystroke output + Enter.</p>
+      <div id="queue-info" class="queue-info" hidden>
+        <span id="queue-text"></span>
+        <button id="flush-btn" class="btn btn-small btn-ghost" type="button">Отправить очередь</button>
+      </div>
       <div id="message" class="message" role="status" aria-live="polite" hidden></div>
     </section>
 

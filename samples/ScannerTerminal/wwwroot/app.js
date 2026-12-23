@@ -2,6 +2,9 @@
   'use strict';
 
   const SESSION_KEY = 'compacty.sessionId';
+  const STATE_KEY = 'compacty.lastState';
+  const PENDING_KEY = 'compacty.pendingScans';
+
   const els = {
     sessionInfo: document.getElementById('session-info'),
     connection: document.getElementById('connection'),
@@ -9,6 +12,9 @@
     scanForm: document.getElementById('scan-form'),
     scanInput: document.getElementById('scan-input'),
     scanSubmit: document.getElementById('scan-submit'),
+    queueInfo: document.getElementById('queue-info'),
+    queueText: document.getElementById('queue-text'),
+    flushBtn: document.getElementById('flush-btn'),
     message: document.getElementById('message'),
     statusValue: document.getElementById('status-value'),
     placedValue: document.getElementById('placed-value'),
@@ -28,14 +34,103 @@
 
   let sessionId = null;
   let state = null;
+  let pendingScans = [];
   let busy = false;
-  let draining = false;
+  let flushActive = false;
   let messageTimer = null;
-  const scanQueue = [];
+  let serverOnline = true;
 
-  function setConnection() {
-    const online = navigator.onLine;
-    els.connection.textContent = online ? 'онлайн' : 'нет сети';
+  class ApiError extends Error {
+    constructor(message, status = 0, network = false) {
+      super(message);
+      this.name = 'ApiError';
+      this.status = status;
+      this.network = network;
+    }
+  }
+
+  function readStorage(key) {
+    try {
+      return localStorage.getItem(key);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  function writeStorage(key, value) {
+    try {
+      if (value === null || value === undefined) {
+        localStorage.removeItem(key);
+      } else {
+        localStorage.setItem(key, value);
+      }
+    } catch (_) {
+      // localStorage may be unavailable in private mode; the page still works in memory.
+    }
+  }
+
+  function readJsonStorage(key, fallback) {
+    const raw = readStorage(key);
+    if (!raw) {
+      return fallback;
+    }
+    try {
+      return JSON.parse(raw);
+    } catch (_) {
+      return fallback;
+    }
+  }
+
+  function writeJsonStorage(key, value) {
+    if (value === null || value === undefined) {
+      writeStorage(key, null);
+      return;
+    }
+    try {
+      writeStorage(key, JSON.stringify(value));
+    } catch (_) {
+      // Ignore quota/private-mode errors.
+    }
+  }
+
+  function loadPending() {
+    const stored = readJsonStorage(PENDING_KEY, []);
+    pendingScans = Array.isArray(stored)
+      ? stored.filter((code) => typeof code === 'string' && code.trim().length > 0)
+      : [];
+  }
+
+  function savePending() {
+    writeJsonStorage(PENDING_KEY, pendingScans);
+  }
+
+  function saveCachedState() {
+    writeJsonStorage(STATE_KEY, state);
+  }
+
+  function loadCachedState(id) {
+    const cached = readJsonStorage(STATE_KEY, null);
+    if (cached && typeof cached === 'object' && cached.id === id) {
+      return cached;
+    }
+    return null;
+  }
+
+  function applyState(next) {
+    state = next;
+    saveCachedState();
+  }
+
+  function updateConnection() {
+    const offline = !navigator.onLine;
+    const online = !offline && serverOnline;
+    if (offline) {
+      els.connection.textContent = 'нет сети';
+    } else if (!serverOnline) {
+      els.connection.textContent = 'сервер недоступен';
+    } else {
+      els.connection.textContent = 'онлайн';
+    }
     els.connection.className = `pill ${online ? 'pill-online' : 'pill-offline'}`;
   }
 
@@ -47,10 +142,13 @@
         headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
       });
     } catch (_) {
-      setConnection();
-      throw new Error('Нет связи с сервером. Проверьте Wi-Fi и адрес терминала.');
+      serverOnline = false;
+      updateConnection();
+      throw new ApiError('Нет связи с сервером. Сканы будут отправлены позже.', 0, true);
     }
 
+    serverOnline = true;
+    updateConnection();
     const text = await response.text();
     let payload = null;
     if (text) {
@@ -63,7 +161,7 @@
 
     if (!response.ok) {
       const message = payload && payload.error ? payload.error : `Ошибка сервера (HTTP ${response.status})`;
-      throw new Error(message);
+      throw new ApiError(message, response.status, false);
     }
 
     return payload;
@@ -104,36 +202,46 @@
     }, 0);
   }
 
-  function saveSessionId(id) {
-    try {
-      localStorage.setItem(SESSION_KEY, id);
-    } catch (_) {
-      // localStorage may be unavailable in private mode; session still works in memory.
-    }
-  }
-
   async function ensureSession() {
-    let stored = null;
-    try {
-      stored = localStorage.getItem(SESSION_KEY);
-    } catch (_) {
-      stored = null;
+    const stored = readStorage(SESSION_KEY);
+    if (!stored && pendingScans.length > 0) {
+      pendingScans = [];
+      savePending();
     }
-
     if (stored) {
+      sessionId = stored;
+      const cached = loadCachedState(stored);
+      if (cached) {
+        state = cached;
+      }
+
       try {
-        state = await api(`/api/sessions/${encodeURIComponent(stored)}`);
-        sessionId = stored;
+        const fresh = await api(`/api/sessions/${encodeURIComponent(stored)}`);
+        applyState(fresh);
         return;
-      } catch (_) {
-        // Session is gone after server restart — create a fresh one below.
+      } catch (error) {
+        if (cached && (error.network || error.status >= 500)) {
+          showMessage(`Нет связи с сервером. Показана сохранённая сессия; в очереди: ${pendingScans.length}.`, 'info');
+          return;
+        }
+
+        if (error.status === 404) {
+          state = null;
+          sessionId = null;
+          pendingScans = [];
+          savePending();
+          saveCachedState();
+          writeStorage(SESSION_KEY, null);
+        } else {
+          throw error;
+        }
       }
     }
 
     const created = await api('/api/sessions', { method: 'POST' });
-    state = created;
     sessionId = created.id;
-    saveSessionId(sessionId);
+    writeStorage(SESSION_KEY, sessionId);
+    applyState(created);
   }
 
   function formatTime(value) {
@@ -161,6 +269,7 @@
 
   function render() {
     if (!state) {
+      renderControls();
       return;
     }
 
@@ -187,17 +296,35 @@
     renderControls();
   }
 
-  function renderControls() {
-    const finished = state ? state.finished : false;
-    const hasItems = state ? state.items.length > 0 : false;
-    const lastItem = state && state.items.length > 0 ? state.items[state.items.length - 1] : null;
+  function renderQueueInfo() {
+    if (pendingScans.length === 0) {
+      els.queueInfo.hidden = true;
+      els.queueText.textContent = '';
+      els.flushBtn.disabled = true;
+      return;
+    }
 
-    els.scanInput.disabled = finished;
-    els.scanSubmit.disabled = finished;
+    els.queueInfo.hidden = false;
+    els.queueText.textContent = flushActive
+      ? `Отправка очереди: ${pendingScans.length}`
+      : `В очереди: ${pendingScans.length} скан(ов)`;
+    els.flushBtn.disabled = flushActive || busy || !navigator.onLine || !sessionId;
+  }
+
+  function renderControls() {
+    const hasState = Boolean(state);
+    const finished = hasState ? state.finished : false;
+    const hasItems = hasState && state.items.length > 0;
+    const hasPending = pendingScans.length > 0;
+    const lastItem = hasItems ? state.items[state.items.length - 1] : null;
+
+    els.scanInput.disabled = !hasState || finished;
+    els.scanSubmit.disabled = !hasState || finished;
     els.resetBtn.disabled = busy;
-    els.undoBtn.disabled = busy || !hasItems || finished || (lastItem ? lastItem.confirmed : false);
-    els.finishBtn.disabled = busy || !state || finished || !hasItems || state.unplacedCount > 0 ||
-      state.stepCount === 0 || state.confirmedCount !== state.stepCount;
+    els.undoBtn.disabled = busy || !hasItems || finished || hasPending || (lastItem ? lastItem.confirmed : false);
+    els.finishBtn.disabled = busy || !hasState || finished || hasPending || !hasItems ||
+      state.unplacedCount > 0 || state.stepCount === 0 || state.confirmedCount !== state.stepCount;
+    renderQueueInfo();
   }
 
   function renderPallets() {
@@ -296,6 +423,7 @@
     els.emptyPlan.hidden = true;
     els.planHint.textContent = `${state.confirmedCount} из ${steps.length} шагов подтверждено`;
     const itemsById = new Map((state.items || []).map((item) => [item.itemId, item]));
+    const hasPending = pendingScans.length > 0;
     let nextMarked = false;
 
     for (const chunk of chunks) {
@@ -377,7 +505,7 @@
         button.type = 'button';
         button.className = `btn btn-small ${step.confirmed ? 'btn-ghost' : 'btn-primary'}`;
         button.textContent = step.confirmed ? '✓ Подтверждено — снять' : 'Подтвердить шаг';
-        button.disabled = busy || state.finished;
+        button.disabled = busy || state.finished || hasPending;
         button.addEventListener('click', () => toggleStep(step.itemId, !step.confirmed));
         actions.append(button);
         card.append(actions);
@@ -395,63 +523,108 @@
     if (!code) {
       return;
     }
-    scanQueue.push(code);
-    drainQueue();
+    pendingScans.push(code);
+    savePending();
+    render();
+    flushPendingScans();
   }
 
-  async function drainQueue() {
-    if (draining) {
+  async function flushPendingScans() {
+    if (flushActive || pendingScans.length === 0 || !sessionId) {
       return;
     }
 
-    draining = true;
+    if (!navigator.onLine) {
+      serverOnline = false;
+      updateConnection();
+      showMessage(`Нет сети — ${pendingScans.length} скан(ов) в очереди. Отправим автоматически.`, 'info');
+      render();
+      return;
+    }
+
+    flushActive = true;
     busy = true;
     renderControls();
 
-    while (scanQueue.length > 0) {
-      const code = scanQueue.shift();
-      const before = state;
-      try {
-        state = await api(`/api/sessions/${encodeURIComponent(sessionId)}/scan`, {
-          method: 'POST',
-          body: JSON.stringify({ code }),
-        });
-
-        const hadLabels = before ? before.palletLabels.length : 0;
-        const hadItems = before ? before.items.length : 0;
-        if (state.palletLabels.length > hadLabels) {
-          const label = state.palletLabels[state.palletLabels.length - 1];
-          showMessage(`Метка паллеты принята: ${label.display}`, 'success', 2500);
-        } else if (state.items.length > hadItems) {
-          const item = state.items[state.items.length - 1];
-          showMessage(`Добавлено: ${item.name} (${item.itemId})`, 'success', 2500);
-        } else {
-          hideMessage();
+    try {
+      while (pendingScans.length > 0) {
+        if (!navigator.onLine) {
+          serverOnline = false;
+          updateConnection();
+          showMessage(`Нет сети — ${pendingScans.length} скан(ов) в очереди. Отправим автоматически.`, 'info');
+          break;
         }
-      } catch (error) {
-        showMessage(error.message || 'Ошибка сканирования', 'error');
+
+        const code = pendingScans[0];
+        const before = state;
+        try {
+          const next = await api(`/api/sessions/${encodeURIComponent(sessionId)}/scan`, {
+            method: 'POST',
+            body: JSON.stringify({ code }),
+          });
+          pendingScans.shift();
+          savePending();
+          applyState(next);
+
+          if (before) {
+            if (next.palletLabels.length > before.palletLabels.length) {
+              const label = next.palletLabels[next.palletLabels.length - 1];
+              showMessage(`Метка паллеты принята: ${label.display}`, 'success', 2500);
+            } else if (next.items.length > before.items.length) {
+              const item = next.items[next.items.length - 1];
+              showMessage(`Добавлено: ${item.name} (${item.itemId})`, 'success', 2500);
+            } else {
+              hideMessage();
+            }
+          } else {
+            hideMessage();
+          }
+
+          render();
+        } catch (error) {
+          if (error instanceof ApiError && error.network) {
+            showMessage(`Нет связи — ${pendingScans.length} скан(ов) в очереди. Отправим автоматически.`, 'info');
+            break;
+          }
+
+          if (error instanceof ApiError && error.status >= 400 && error.status < 500) {
+            pendingScans.shift();
+            savePending();
+            showMessage(error.message || 'Скан отклонён', 'error');
+            render();
+            continue;
+          }
+
+          showMessage(error.message || 'Ошибка сервера; скан остаётся в очереди.', 'error');
+          break;
+        }
       }
-
+    } finally {
+      flushActive = false;
+      busy = false;
       render();
+      focusScan();
     }
-
-    draining = false;
-    busy = false;
-    render();
-    focusScan();
   }
 
   async function toggleStep(itemId, confirmed) {
     if (busy) {
       return;
     }
+    if (pendingScans.length > 0) {
+      showMessage('Сначала дождитесь отправки очереди сканов.', 'info');
+      focusScan();
+      return;
+    }
+
     busy = true;
     renderControls();
     try {
-      state = await api(`/api/sessions/${encodeURIComponent(sessionId)}/confirm`, {
+      const next = await api(`/api/sessions/${encodeURIComponent(sessionId)}/confirm`, {
         method: 'POST',
         body: JSON.stringify({ itemId, confirmed }),
       });
+      applyState(next);
       showMessage(confirmed ? 'Шаг подтверждён' : 'Подтверждение снято', 'success', 1800);
     } catch (error) {
       showMessage(error.message || 'Ошибка подтверждения', 'error');
@@ -466,10 +639,17 @@
     if (busy) {
       return;
     }
+    if (pendingScans.length > 0) {
+      showMessage('Сначала дождитесь отправки очереди сканов.', 'info');
+      focusScan();
+      return;
+    }
+
     busy = true;
     renderControls();
     try {
-      state = await api(`/api/sessions/${encodeURIComponent(sessionId)}/undo`, { method: 'POST' });
+      const next = await api(`/api/sessions/${encodeURIComponent(sessionId)}/undo`, { method: 'POST' });
+      applyState(next);
       showMessage('Последний скан убран', 'success', 1800);
     } catch (error) {
       showMessage(error.message || 'Ошибка отмены', 'error');
@@ -484,10 +664,17 @@
     if (busy) {
       return;
     }
+    if (pendingScans.length > 0) {
+      showMessage('Сначала дождитесь отправки очереди сканов.', 'info');
+      focusScan();
+      return;
+    }
+
     busy = true;
     renderControls();
     try {
-      state = await api(`/api/sessions/${encodeURIComponent(sessionId)}/finish`, { method: 'POST' });
+      const next = await api(`/api/sessions/${encodeURIComponent(sessionId)}/finish`, { method: 'POST' });
+      applyState(next);
       const validation = state.validation;
       if (validation) {
         const ok = validation.hardConstraintsValid && validation.status === 'Solved' && validation.violations.length === 0;
@@ -508,15 +695,20 @@
     if (busy) {
       return;
     }
-    if (!window.confirm('Начать сборку заново? Все сканы и подтверждения будут очищены.')) {
+
+    const queueNote = pendingScans.length > 0 ? ` (включая очередь сканов: ${pendingScans.length})` : '';
+    if (!window.confirm(`Начать сборку заново? Все сканы${queueNote} и подтверждения будут очищены.`)) {
       focusScan();
       return;
     }
+
     busy = true;
-    scanQueue.length = 0;
     renderControls();
     try {
-      state = await api(`/api/sessions/${encodeURIComponent(sessionId)}/reset`, { method: 'POST' });
+      const next = await api(`/api/sessions/${encodeURIComponent(sessionId)}/reset`, { method: 'POST' });
+      pendingScans = [];
+      savePending();
+      applyState(next);
       hideMessage();
       showMessage('Сессия очищена', 'info', 1800);
     } catch (error) {
@@ -529,9 +721,18 @@
   }
 
   async function init() {
-    setConnection();
-    window.addEventListener('online', setConnection);
-    window.addEventListener('offline', setConnection);
+    loadPending();
+    updateConnection();
+    window.addEventListener('online', () => {
+      serverOnline = true;
+      updateConnection();
+      flushPendingScans();
+    });
+    window.addEventListener('offline', () => {
+      serverOnline = false;
+      updateConnection();
+      render();
+    });
 
     els.scanForm.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -539,6 +740,7 @@
       els.scanInput.value = '';
       enqueueScan(code);
     });
+    els.flushBtn.addEventListener('click', () => flushPendingScans());
     els.undoBtn.addEventListener('click', undoLast);
     els.finishBtn.addEventListener('click', finishSession);
     els.resetBtn.addEventListener('click', resetSession);
@@ -563,7 +765,16 @@
     }
 
     render();
+    if (state && pendingScans.length > 0 && navigator.onLine) {
+      flushPendingScans();
+    }
     focusScan();
+
+    window.setInterval(() => {
+      if (pendingScans.length > 0 && !flushActive && !busy && navigator.onLine) {
+        flushPendingScans();
+      }
+    }, 4000);
   }
 
   if (document.readyState === 'loading') {

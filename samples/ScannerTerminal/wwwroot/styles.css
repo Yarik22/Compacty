@@ -231,6 +231,24 @@ button, input {
   font-size: 13px;
 }
 
+.queue-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-top: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--warning-soft);
+  color: var(--warning);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.queue-info[hidden] {
+  display: none;
+}
+
 .message {
   margin-top: 10px;
   padding: 10px 12px;
