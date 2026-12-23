@@ -62,12 +62,10 @@ export class PackingScene {
   private readonly pointerNdc = new THREE.Vector2();
   private readonly palletVisuals = new Map<string, PalletVisual>();
   private readonly typeColors = new Map<string, THREE.Color>();
-  private readonly boxMaterials = new Map<string, THREE.MeshStandardMaterial>();
   private basePickables: THREE.Mesh[] = [];
   private pickables: THREE.Mesh[] = [];
   private request: RequestData | null = null;
   private activePalletId: string | null = null;
-  private highlightedItemId: string | null = null;
   private ghostValid = true;
   private readonly resizeObserver: ResizeObserver;
 
@@ -224,7 +222,6 @@ export class PackingScene {
         roughness: 0.5,
         metalness: 0.04,
       });
-      this.boxMaterials.set(placement.itemId, material);
       const mesh = new THREE.Mesh(geometry, material);
       mesh.position.copy(this.toWorld(placement.palletId, size, placement.origin));
       mesh.userData = {
@@ -278,33 +275,6 @@ export class PackingScene {
       this.ghostMesh.scale.copy(this.ghostTargetScale);
     }
     this.ghostRoot.visible = true;
-  }
-
-  setHighlightedItem(itemId: string | null): void {
-    if (this.highlightedItemId === itemId) {
-      return;
-    }
-    this.highlightedItemId = itemId;
-    for (const [id, material] of this.boxMaterials) {
-      const highlighted = itemId !== null && id === itemId;
-      material.emissive.set(highlighted ? 0xff6b6b : 0x000000);
-      material.emissiveIntensity = highlighted ? 0.7 : 0;
-    }
-  }
-
-  pickBox(clientX: number, clientY: number): { itemId: string; palletId: string } | null {
-    if (!this.updateRay(clientX, clientY)) {
-      return null;
-    }
-    const hits = this.raycaster.intersectObjects(this.pickables, false);
-    for (const hit of hits) {
-      const itemId = hit.object.userData.itemId;
-      const palletId = hit.object.userData.palletId;
-      if (typeof itemId === 'string' && typeof palletId === 'string') {
-        return { itemId, palletId };
-      }
-    }
-    return null;
   }
 
   pickOrPlane(clientX: number, clientY: number): PickedPoint | null {
@@ -449,8 +419,6 @@ export class PackingScene {
   }
 
   private clearBoxes(): void {
-    this.boxMaterials.clear();
-    this.highlightedItemId = null;
     for (const child of [...this.boxesRoot.children]) {
       this.disposeObject(child);
       this.boxesRoot.remove(child);

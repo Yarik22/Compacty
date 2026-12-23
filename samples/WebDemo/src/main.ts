@@ -157,7 +157,6 @@ let planSpeed = 1;
 let planTimer: number | null = null;
 let pointerDown: { x: number; y: number; pointerId: number; button: number } | null = null;
 let pointerMoved = false;
-let highlightedRemovalId: string | null = null;
 
 async function init(): Promise<void> {
   try {
@@ -239,34 +238,27 @@ function bindUi(): void {
       }
       return;
     }
+    const key = event.key.toLowerCase();
+    const undoShortcut =
+      (event.ctrlKey || event.metaKey) &&
+      !event.altKey &&
+      !event.shiftKey &&
+      (event.code === 'KeyZ' || key === 'z' || key === 'я');
+    if (undoShortcut) {
+      if (!finished) {
+        event.preventDefault();
+        undo();
+      }
+      return;
+    }
     if (finished || event.ctrlKey || event.metaKey || event.altKey) {
       return;
     }
-    const key = event.key.toLowerCase();
     if (event.code === 'KeyR' || key === 'r' || key === 'к') {
       event.preventDefault();
       rotate(event.shiftKey ? -1 : 1);
     }
   });
-}
-
-function updateRemovalHighlight(clientX: number, clientY: number): void {
-  if (finished || confirmOpen) {
-    return;
-  }
-  const target = scene.pickBox(clientX, clientY);
-  const id = target?.itemId ?? null;
-  if (id !== highlightedRemovalId) {
-    highlightedRemovalId = id;
-    scene.setHighlightedItem(id);
-  }
-}
-
-function clearRemovalHighlight(): void {
-  highlightedRemovalId = null;
-  if (scene) {
-    scene.setHighlightedItem(null);
-  }
 }
 
 function bindSceneInput(): void {
@@ -278,9 +270,6 @@ function bindSceneInput(): void {
     }
     pointerDown = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, button: event.button };
     pointerMoved = false;
-    if (event.button === 2) {
-      updateRemovalHighlight(event.clientX, event.clientY);
-    }
   });
 
   canvas.addEventListener('pointermove', (event) => {
@@ -289,14 +278,6 @@ function bindSceneInput(): void {
       const dy = event.clientY - pointerDown.y;
       if (dx * dx + dy * dy > 36) {
         pointerMoved = true;
-      }
-      if (pointerDown.button === 2) {
-        if (pointerMoved) {
-          clearRemovalHighlight();
-        } else {
-          updateRemovalHighlight(event.clientX, event.clientY);
-        }
-        return;
       }
       if (pointerMoved) {
         return;
@@ -316,18 +297,6 @@ function bindSceneInput(): void {
     const moved = pointerMoved;
     pointerMoved = false;
 
-    if (down.button === 2) {
-      const target =
-        !moved && !finished && !confirmOpen
-          ? scene.pickBox(event.clientX, event.clientY)
-          : null;
-      clearRemovalHighlight();
-      if (target) {
-        removePlacedItem(target.itemId);
-      }
-      return;
-    }
-
     if (!moved && down.button === 0 && !finished && !confirmOpen) {
       lastPointer = { x: event.clientX, y: event.clientY };
       updateHover(event.clientX, event.clientY);
@@ -343,11 +312,9 @@ function bindSceneInput(): void {
   canvas.addEventListener('pointercancel', () => {
     pointerDown = null;
     pointerMoved = false;
-    clearRemovalHighlight();
   });
 
   canvas.addEventListener('pointerleave', (event) => {
-    clearRemovalHighlight();
     if (pointerDown || event.pointerType === 'touch') {
       return;
     }
@@ -388,7 +355,6 @@ function resetGame(): void {
   diffHighlightEnabled = true;
   pointerDown = null;
   pointerMoved = false;
-  highlightedRemovalId = null;
   scene.updateGhost(null);
   scene.renderPlacements([]);
   document.body.classList.remove('viewing-auto', 'finished');
@@ -706,7 +672,6 @@ function diffHighlightFor(side: 'manual' | 'auto'): RenderHighlightStyle | undef
 }
 
 function updatePlacementsScene(): void {
-  highlightedRemovalId = null;
   scene.renderPlacements(manualRenderPlacements(), diffHighlightFor('manual'));
 }
 
@@ -715,7 +680,6 @@ function renderFinishedView(): void {
     return;
   }
   if (showAuto && autoResult?.ok && autoResult.finalLayout) {
-    highlightedRemovalId = null;
     scene.renderPlacements(autoRenderPlacements(), diffHighlightFor('auto'));
   } else {
     updatePlacementsScene();
@@ -841,7 +805,6 @@ function renderPlanScene(): void {
     };
   });
   const current = planSteps[planStepIndex];
-  highlightedRemovalId = null;
   scene.renderPlacements(visible, {
     ids: new Set([current.placement.itemId]),
     ...PLAN_HIGHLIGHT_STYLE,
@@ -1026,18 +989,6 @@ function undo(): void {
   refreshAfterRemoval();
 }
 
-function removePlacedItem(itemId: string): void {
-  if (finished || confirmOpen) {
-    return;
-  }
-  const index = placements.findIndex((placement) => placement.itemId === itemId);
-  if (index < 0) {
-    return;
-  }
-  placements.splice(index, 1);
-  refreshAfterRemoval();
-}
-
 function startTimer(): void {
   if (timerHandle !== null) {
     return;
@@ -1089,7 +1040,6 @@ function finishGame(): void {
   updateTimerDisplay();
   hover = null;
   lastValidationKey = '';
-  clearRemovalHighlight();
   scene.updateGhost(null);
   updateHud();
   layoutDiff = null;
