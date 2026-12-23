@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <None Include="catalog.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="wms_export.csv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
 </Project>

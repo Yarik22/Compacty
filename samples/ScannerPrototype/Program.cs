@@ -118,7 +118,7 @@ internal static class Program
             var scans = CollectScans(options);
             var built = ScanRequestBuilder.Build(catalog, scans, options.Pretty);
             var responseJson = HostRunner.Run(host, built.RequestJson, options.Optimizer, options.Pretty);
-            var summary = ResponseFormatter.Format(responseJson, built.ItemCount, built.TypeCount);
+            var summary = ResponseFormatter.Format(responseJson, built.ItemCount, built.TypeCount, built.PalletLabels);
 
             if (options.OutDir is { Length: > 0 } outDir)
             {

@@ -172,7 +172,11 @@ internal static class HostRunner
 
 internal static class ResponseFormatter
 {
-    public static string Format(string responseJson, int scannedItems, int scannedTypes)
+    public static string Format(
+        string responseJson,
+        int scannedItems,
+        int scannedTypes,
+        IReadOnlyList<ScannedPalletLabel>? palletLabels = null)
     {
         JsonDocument document;
         try
@@ -199,6 +203,14 @@ internal static class ResponseFormatter
 
             var builder = new StringBuilder();
             builder.AppendLine($"Scanned: {scannedItems} items, {scannedTypes} types");
+            if (palletLabels is { Count: > 0 })
+            {
+                var labels = palletLabels.Select(label =>
+                    label.PalletId is { Length: > 0 }
+                        ? $"{label.Display} -> {label.PalletId} [{label.TypeId}]"
+                        : $"{label.Display} [{label.TypeId}]");
+                builder.AppendLine("Pallet labels: " + string.Join(", ", labels));
+            }
 
             var status = TryGetString(root, "status");
             if (status.Length == 0)
