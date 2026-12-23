@@ -437,7 +437,7 @@
 
     draining = false;
     busy = false;
-    renderControls();
+    render();
     focusScan();
   }
 
