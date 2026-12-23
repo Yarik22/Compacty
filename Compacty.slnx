@@ -9,4 +9,7 @@
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/Compacty.Palletization.Benchmarks/Compacty.Palletization.Benchmarks.csproj" />
   </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/ScannerPrototype/Compacty.Palletization.ScanPrototype.csproj" />
+  </Folder>
 </Solution>

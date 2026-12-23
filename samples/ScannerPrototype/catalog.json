@@ -1,0 +1,126 @@
+{
+  "pallets": [
+    { "id": "pallet-a", "width": 1200, "depth": 800, "maxHeight": 1200 },
+    { "id": "pallet-b", "width": 1200, "depth": 800, "maxHeight": 1200 }
+  ],
+  "settings": {
+    "support": { "minSupportRatio": "1", "supportTolerance": "0" },
+    "boundaries": { "overhangToleranceMm": 0, "heightToleranceMm": 0 },
+    "gates": { "perimeterMax": null, "topDeviationMax": null, "topEpsilonMm": 50 },
+    "chunk": { "maxChunkVolumeMm3": 300000000 }
+  },
+  "products": [
+    {
+      "typeId": "zabka-tray",
+      "name": "Banany 1 kg (tray)",
+      "barcodes": ["DEMO:zabka-tray"],
+      "size": { "width": 400, "depth": 300, "height": 90 },
+      "weightGrams": 6000
+    },
+    {
+      "typeId": "szamamm",
+      "name": "Szamamm obiad 400 g",
+      "barcodes": ["DEMO:szamamm"],
+      "size": { "width": 600, "depth": 400, "height": 400 },
+      "weightGrams": 19200
+    },
+    {
+      "typeId": "tomcio-cezar",
+      "name": "Tomcio Paluch Kanapka trójkąt Cezar 205 g",
+      "barcodes": ["DEMO:tomcio-cezar"],
+      "size": { "width": 400, "depth": 300, "height": 140 },
+      "weightGrams": 2460
+    },
+    {
+      "typeId": "tomcio-bagietka",
+      "name": "Tomcio Paluch Bagietka Hot Strips 240 g",
+      "barcodes": ["DEMO:tomcio-bagietka"],
+      "size": { "width": 600, "depth": 400, "height": 180 },
+      "weightGrams": 3840
+    },
+    {
+      "typeId": "foodini",
+      "name": "Foodini Smoothie Energia 250 ml",
+      "barcodes": ["8437027051364", "DEMO:foodini"],
+      "size": { "width": 600, "depth": 400, "height": 175 },
+      "weightGrams": 12600
+    },
+    {
+      "typeId": "foodini-750",
+      "name": "Foodini 750 ml",
+      "barcodes": ["DEMO:foodini-750"],
+      "size": { "width": 400, "depth": 300, "height": 250 },
+      "weightGrams": 9600
+    },
+    {
+      "typeId": "wycisk",
+      "name": "Wycisk Lemoniada cytrynowa 400 ml",
+      "barcodes": ["DEMO:wycisk"],
+      "size": { "width": 400, "depth": 300, "height": 400 },
+      "weightGrams": 10800
+    },
+    {
+      "typeId": "dobra-karma",
+      "name": "Dobra Karma орзо 247 г",
+      "barcodes": ["DEMO:dobra-karma"],
+      "size": { "width": 600, "depth": 400, "height": 180 },
+      "weightGrams": 4446
+    },
+    {
+      "typeId": "good-mood",
+      "name": "Good Mood Czekolada mleczna 80 g",
+      "barcodes": ["5903228103162", "DEMO:good-mood"],
+      "size": { "width": 400, "depth": 300, "height": 140 },
+      "weightGrams": 3840
+    },
+    {
+      "typeId": "good-mood-bubbly",
+      "name": "Good Mood Bubbly Maaaxi 150 g",
+      "barcodes": ["5903228103247", "DEMO:good-mood-bubbly"],
+      "size": { "width": 400, "depth": 300, "height": 140 },
+      "weightGrams": 3600
+    },
+    {
+      "typeId": "good-mood-wafel",
+      "name": "Good Mood Wafel Double Cacao 48 g",
+      "barcodes": ["5201008425757", "DEMO:good-mood-wafel"],
+      "size": { "width": 400, "depth": 300, "height": 140 },
+      "weightGrams": 2304
+    },
+    {
+      "typeId": "szamamm-pierogi",
+      "name": "Szamamm Pierogi z mięsem 320 g",
+      "barcodes": ["DEMO:szamamm-pierogi"],
+      "size": { "width": 400, "depth": 300, "height": 180 },
+      "weightGrams": 7680
+    },
+    {
+      "typeId": "foodini-odpornosc",
+      "name": "Foodini Odporność 250 ml",
+      "barcodes": ["8437010580109", "DEMO:foodini-odpornosc"],
+      "size": { "width": 600, "depth": 400, "height": 175 },
+      "weightGrams": 12600
+    },
+    {
+      "typeId": "foodini-antoksydacja",
+      "name": "Foodini Smoothie Antyoksydacja 250 ml",
+      "barcodes": ["8437027051333", "DEMO:foodini-antoksydacja"],
+      "size": { "width": 600, "depth": 400, "height": 175 },
+      "weightGrams": 12600
+    },
+    {
+      "typeId": "good-mood-winter-cookie",
+      "name": "Good Mood Winter Spice Cookie 90 g",
+      "barcodes": ["5904310528009", "DEMO:good-mood-winter-cookie"],
+      "size": { "width": 400, "depth": 300, "height": 140 },
+      "weightGrams": 3240
+    },
+    {
+      "typeId": "good-mood-lod-bez-laktozy",
+      "name": "Good Mood Lód śmietankowy bez laktozy 100 ml",
+      "barcodes": ["5902533426546", "DEMO:good-mood-lod-bez-laktozy"],
+      "size": { "width": 400, "depth": 300, "height": 180 },
+      "weightGrams": 1344
+    }
+  ]
+}

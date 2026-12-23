@@ -2,7 +2,7 @@
 
 Независимое от Godot и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-23, итерация 47). Библиотека `Compacty.Palletization`
+> **Статус:** MVP реализован (обновлено 2026-12-23, итерация 48). Библиотека `Compacty.Palletization`
 > (`net11.0`, без внешних зависимостей) и 155 тестов готовы и проходят в Debug и Release. Интеграция со
 > стандартным Godot через sidecar-хост `Compacty.Palletization.Host` (JSON-контракт, выбор стратегии
 > `--optimizer`, проверка ручной раскладки `--layout`) и игровое демо на чистом GDScript
@@ -22,7 +22,9 @@
 > транспортных паков продуктов Żabka (12 конкретных SKU ×2 в базовом наборе и 4 сезонных набора по
 > 8 уникальных SKU ×2, всего 32 уникальных сезонных SKU без базовых якорей, автовыбор по месяцу;
 > реальные форматы упаковок и каталоги коробов, справочный вес без критериев, см.
-> `docs/PACK_SIZES.md`) (ADR-020…ADR-046). Бенчмарк-инфраструктура (`benchmarks/`,
+> `docs/PACK_SIZES.md`) (ADR-020…ADR-047); плюс тонкий прототип сканирования
+> `samples/ScannerPrototype` («скан → запрос → раскладка»: статический справочник кодов, запрос к
+> хосту через `--stdio`, вывод раскладки и `pickingPlan`). Бенчмарк-инфраструктура (`benchmarks/`,
 > Baseline-отчёт M-01…M-09, время ≤ 10 с), Beam Search (стратегия по умолчанию, ширина 4) и Layer-Based
 > готовы; `--compare` сохраняет отчёт сравнения стратегий; в Phase 5 действуют правила `food` (только
 > наверху), `water` (не на `water`) и `fragile` (только upright) (ADR-017…ADR-019);
@@ -158,6 +160,10 @@ Console.WriteLine($"{result.Status}: {result.Evaluation?.PlacedCount}/{items.Len
   `itemId`. Окно подтверждения рестарта центрируется через `CenterContainer` (до 360 px) и не
   растягивается. Рекорд хранится в `user://compacty_game_records.json`. Путь к хосту — через
   `COMPACTY_HOST` или по поиску `artifacts/host/…` и `src/…/bin/{Release,Debug}/net11.0/…`.
+- **Прототип сканирования** `samples/ScannerPrototype/` — тонкий консольный клиент: код сканера →
+  статический `catalog.json` → JSON-запрос → хост `--stdio` → раскладка и пошаговый `pickingPlan`.
+  Ядро и Godot-демо не меняет; в демо-справочнике подтверждённые EAN и коды `DEMO:<typeId>` для
+  ручной проверки без сканера.
 
 Сборка и headless-проверка демо:
 
@@ -167,7 +173,15 @@ $env:COMPACTY_AUTOTEST = "1"
 & "D:\Steam\steamapps\common\Godot Engine\godot.exe" --headless --path samples/GodotDemo
 ```
 
-Подробности — в [samples/GodotDemo/README.md](samples/GodotDemo/README.md) и
+Запуск прототипа сканирования:
+
+```powershell
+dotnet run --project samples/ScannerPrototype -- `
+  --scan 5903228103162 --scan 8437027051364 --scan DEMO:tomcio-cezar
+```
+
+Подробности — в [samples/GodotDemo/README.md](samples/GodotDemo/README.md),
+[samples/ScannerPrototype/README.md](samples/ScannerPrototype/README.md) и
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) (§15).
 
 ## Бенчмарки
@@ -228,11 +242,14 @@ Compacty/
 ├── Directory.Build.props                # net11.0, nullable, TreatWarningsAsErrors, Deterministic
 ├── docs/                               # ARCHITECTURE, ALGORITHMS, DECISIONS, ROADMAP, PACK_SIZES и др.
 ├── samples/
-│   └── GodotDemo/                       # игровое демо на GDScript (GL Compatibility): только ручная укладка
+│   ├── GodotDemo/                       # игровое демо на GDScript (GL Compatibility): только ручная укладка
 │       ├── project.godot, main.tscn
 │       ├── scripts/palletization_client.gd   # запуск хоста, опрос, таймаут, отмена
 │       ├── scripts/main.gd                   # 3D-сцена, HUD, легенда, ручная укладка, карточка финиша
 │       └── data/                             # sample_request.json, seasonal_*.json и примеры JSON для хоста/доков
+│   └── ScannerPrototype/                 # тонкий прототип «скан → запрос → раскладка»
+│       ├── catalog.json                      # статический справочник кодов (EAN / DEMO:<typeId>)
+│       └── Program.cs, Catalog.cs, ScanRequestBuilder.cs, HostRunner.cs
 ├── src/
 │   ├── Compacty.Palletization/          # ядро, без NuGet-зависимостей
 │   │   ├── Domain/                      # id, размеры, Ratio, ориентации, товары, палеты,
@@ -319,7 +336,11 @@ Compacty/
   по 16 паков 8 уникальных SKU (всего 32 уникальных сезонных SKU, без базовых якорей; автовыбор
   по месяцу: `seasonal-winter/spring/summer/autumn`), веса паков (`weightGrams`) выводятся в HUD
   только как справка, без критериев/ограничений по весу (`docs/PACK_SIZES.md`)
-  (ADR-020…ADR-046). Godot .NET edition не требуется.
+  (ADR-020…ADR-047). Godot .NET edition не требуется.
+- **Прототип сканирования (Phase 6, ADR-047):** `samples/ScannerPrototype` — отдельный консольный
+  клиент «скан → запрос → раскладка»: коды EAN/`DEMO:<typeId>` из статического `catalog.json`
+  собираются в JSON-запрос, хост запускается через `--stdio`, выводятся `status`, паллеты и шаги
+  `pickingPlan`. Ядро, хост и Godot-демо не менялись; веса остаются справочными.
 - Локальная эвристика оптимизатора: доля опоры ↓ больше → `z` меньше → дисбаланс после установки
   (по всем палетам) меньше → индекс палеты → `y` → `x` → ориентация; причины отказа и счётчики
   (`bounds`, `height`, `overlap`, `support`, `rule`) доступны в `Unplaced`.
