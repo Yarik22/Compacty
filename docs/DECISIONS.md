@@ -1739,6 +1739,58 @@ PWA и не отдавал предсжатые файлы; в web-версии 
 
 ---
 
+## ADR-054. Удаление плавающей подсказки и Electron-упаковка десктопа
+
+**Статус:** Accepted (Phase 6, итерация 55; web-версия пересобрана, Electron-приложение и
+упакованный `Compacty.exe` прошли smoke-проверку).
+
+**Контекст.** Плавающий контейнер `#placement-feedback` («Можно ставить · примагничено…» /
+«Наведите на палету…» / «Нельзя: …») дублировал информацию, которую уже даёт цвет призрака
+(зелёный/жёлтый/красный), и занимал место над панелью действий. Для десктопа нужно было выбрать
+Tauri или Electron: Rust-тулчейн (`cargo`/`rustc`/`rustup`) в окружении сборки отсутствует, а
+Node.js/npm и Electron доступны; при этом web-сборка (`dist/`, `base: './'`) уже готова и не должна
+переписываться.
+
+**Решение.**
+- **Удаление подсказки.** Из `index.html` убран `#placement-feedback`, из `styles.css` — его стили
+  и анимации, из `src/main.ts` — `setFeedback`/`shakeFeedback`, `FEEDBACK_*`, `magnetLabel` и поля
+  `reason`/`violationCode` в `HoverCandidate` (осталась только `valid`). Недопустимый ход показывает
+  красный призрак, клик игнорируется; `#message` в HUD остался только для ошибок загрузки/финиша, а
+  `friendlyViolation` используется в карточке финиша для перевода первого нарушения.
+- **Electron вместо Tauri.** Выбран Electron 45 (`electron@45.8.2`) с упаковкой через
+  `@electron/packager@20.3.1`. `desktop/main.cjs` до `app.whenReady` регистрирует привилегированную
+  схему `app://bundle/` (`standard`, `secure`, `supportFetchAPI`, `corsEnabled`, `stream`) и
+  обслуживает файлы из `dist/` (в упакованной версии — из `resources/app.asar`) с MIME-типами
+  (включая `application/wasm`) и SPA-fallback для путей без расширения. Это позволяет `fetch`
+  данных, динамический импорт `dotnet.js` и WASM без ограничений `file://`. Окно 1280×900 (минимум
+  960×640), `contextIsolation: true`, `nodeIntegration: false`, `sandbox: true`, скрытое меню,
+  `F12` — DevTools, внешние ссылки — в системном браузере, навигация ограничена `app://bundle/`.
+- **PWA-обновления.** `src/pwa.ts` пропускает регистрацию SW вне `http(s)` (Electron `app://` не
+  использует service worker — офлайн обеспечивает ASAR), вызывает `registration.update()` и
+  перезагружает страницу по `controllerchange`, если страницей уже управлял прежний SW (новая
+  сборка подхватывается без ручной чистки кэша).
+- **Упаковка.** `scripts/package-desktop.mjs` собирает staging: `dist/` без `sw.js`/`.br`/`.gz`,
+  `desktop/main.cjs` и минимальный `package.json` (name `compacty`, main `desktop/main.cjs`);
+  `@electron/packager` создаёт ASAR с `desktop/icon.ico` (256×256 PNG в ICO) и метаданными Windows.
+  Скрипты: `desktop` (`electron .`), `desktop:smoke`, `desktop:pack`, `desktop:build`
+  (`npm run build && desktop:pack`); `release/` и `.desktop-stage/` добавлены в `.gitignore`.
+  `scripts/smoke-desktop.mjs` и `--smoke-test` в `main.cjs` открывают скрытое окно, ждут загрузку
+  приложения (протокол `app:`, `loadingVisible: false`, `Zabka Tray`, габариты/вес,
+  `finishDisabled: true`) и пишут JSON-результат в `--smoke-out`/`COMPACTY_SMOKE_OUT`.
+
+**Последствия.** Web-сборка (15 файлов WASM / 3,86 МБ; `sw.js` precache 23 файла; предсжатие
+4,40 МБ → 1,26 МБ Brotli / 1,56 МБ gzip) собирается без ошибок; контейнер-подсказка отсутствует,
+service worker и офлайн-режим работают. `npm run desktop:smoke` — `ok: true`, exit 0; упакованный
+`release/Compacty-win32-x64/Compacty.exe --smoke-test` — exit 0, `protocol: "app:"`,
+`loadingVisible: false`, данные/WASM загружены из ASAR. ASAR занимает ~4,6 МБ; вся папка
+`Compacty-win32-x64` — ~362 МБ из-за Chromium (zip ~153 МБ), собран Windows x64-пакет без
+инсталлятора, код-подписи и автообновления. Ядро и хост не менялись, 168/168 тестов проходят;
+`docs/ALGORITHMS.md` не изменялся. Tauri остаётся возможной альтернативой при наличии Rust-
+тулчейна; следующие шаги — перенос подсветки отличий и `PickingPlan` из Godot-демо, при
+необходимости инсталлятор/подпись для Electron.
+
+---
+
 ## Вопросы
 
 ### Q-01. Язык и технологическая основа — РЕШЕНО

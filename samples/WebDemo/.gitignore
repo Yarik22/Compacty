@@ -4,3 +4,5 @@ public/wasm/
 .wasm-publish*/
 wasm/bin/
 wasm/obj/
+.desktop-stage/
+release/

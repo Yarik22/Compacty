@@ -3,9 +3,10 @@
 Web-first прототип ручной палетизации: **TypeScript + Vite + Three.js + C# WASM**.
 Алгоритмическое ядро `Compacty.Palletization` не переписывалось — оно собирается в
 WebAssembly и вызывается из браузера через JSON-контракт sidecar-хоста. Приложение — статическая
-SPA/PWA без серверной части; в дальнейшем ту же сборку можно упаковать в Tauri/Electron для десктопа.
-WASM-бандл собран с полным trimming и source-generated JSON (~3,86 МБ, 15 файлов), статика
-предсжата Brotli/gzip (суммарно ~1,26 МБ `.br` для сжимаемых файлов).
+SPA/PWA без серверной части; та же сборка упаковывается в десктоп-приложение на Electron
+(`desktop/main.cjs`, `@electron/packager`). WASM-бандл собран с полным trimming и
+source-generated JSON (~3,86 МБ, 15 файлов), статика предсжата Brotli/gzip (суммарно ~1,26 МБ `.br`
+для сжимаемых файлов).
 
 ## Запуск
 
@@ -53,9 +54,8 @@ Vite использует `base: './'`, поэтому `dist/` можно раз
 - **Понятный интерфейс:**
   - карточка текущего товара: цвет типа, название, габариты и справочный вес (без артикула);
   - прогресс-бар размещения, время, рекорд;
-  - нижняя подсказка допустимости хода: зелёная «Можно ставить · примагничено к граням / к грани /
-    сетка 10 мм», «прижат к краю палеты», «автопоиск: ближайшее свободное место / другой уровень»
-    или красная «Нельзя: недостаточно опоры / пересечение…»;
+  - плавающего контейнера-подсказки («Можно ставить» / «Наведите на палету») нет: допустимость
+    показывает сам призрак (зелёный/жёлтый/красный), недопустимый клик просто игнорируется;
   - отдельного блока ориентации и кнопки поворота нет — поворот выполняется клавишей `R`.
 - **Управление:**
   - **ЛКМ** — поставить коробку (ход проверяет C# WASM `EvaluateLayout`);
@@ -116,6 +116,39 @@ Vite использует `base: './'`, поэтому `dist/` можно раз
   и `wasm/_framework/*` — `immutable`, `index.html`/`sw.js`/`manifest`/`data`/`dotnet.js` — `no-cache`).
   При размещении на другом статическом хостинге нужно либо настроить отдачу `.br`/`.gz` по
   `Accept-Encoding`, либо хостинг будет отдавать оригиналы (работает, но больше по сети).
+- `src/pwa.ts` также вызывает `registration.update()` и при смене активного service worker
+  (`controllerchange`, если страницей уже управлял старый SW) перезагружает страницу, чтобы новая
+  сборка подхватилась без ручного сброса кэша.
+
+## Десктоп-упаковка (Electron)
+
+Tauri требует Rust-тулчейн (в окружении сборки его нет), поэтому десктоп-обёртка сделана на
+Electron 45 с упаковкой через `@electron/packager`:
+
+```powershell
+cd samples/WebDemo
+npm run desktop         # запустить уже собранный dist/ в Electron (нужен npm run build)
+npm run desktop:smoke   # скрытый smoke-тест: app://, загрузка WASM/данных, проверка HUD
+npm run desktop:pack    # упаковать dist/ + desktop/main.cjs в release/Compacty-win32-x64
+npm run desktop:build   # полный цикл: npm run build + desktop:pack
+```
+
+- `desktop/main.cjs` регистрирует привилегированную схему `app://bundle/` и отдаёт файлы из
+  `dist/` (в упакованной версии — из `resources/app.asar`) с корректными MIME-типами
+  (`application/wasm` и т.д.). Это обходит ограничения `file://` для `fetch`, ES-модулей и WASM;
+  service worker в Electron не регистрируется (протокол не `http(s)`), офлайн обеспечивается самим
+  ASAR. Окно 1280×900 (минимум 960×640), `contextIsolation: true`, `nodeIntegration: false`,
+  `sandbox: true`, меню скрыто, `F12` — DevTools, внешние ссылки открываются в системном браузере.
+- `scripts/package-desktop.mjs` собирает staging из `dist/` (без `sw.js` и `.br/.gz`), `desktop/main.cjs`
+  и минимального `package.json`, затем упаковывает в ASAR с иконкой `desktop/icon.ico` и метаданными
+  Windows. Результат: `release/Compacty-win32-x64/Compacty.exe` (папка ~362 МБ из-за Chromium;
+  архив `release/Compacty-win32-x64.zip` ~153 МБ создаётся вручную/при необходимости; `release/`
+  в `.gitignore`). Внутри ASAR только `dist/`, `desktop/main.cjs` и `package.json` (~4,6 МБ).
+- `scripts/smoke-desktop.mjs` запускает Electron со скрытым окном и `--smoke-test`: main-процесс
+  ждёт загрузку приложения и пишет JSON-результат (протокол `app:`, `loadingVisible: false`,
+  текущий товар `Zabka Tray`, габариты/вес, `finishDisabled: true`). Проверено как для
+  `node_modules/electron`, так и для упакованного `release/Compacty-win32-x64/Compacty.exe`
+  (код выхода 0).
 
 ## Архитектура
 
@@ -133,10 +166,15 @@ samples/WebDemo/
 │   ├── types.ts               # DTO хоста, ориентации, цвета, утилиты
 │   ├── styles.css
 │   └── vite-env.d.ts
+├── desktop/
+│   ├── main.cjs               # Electron main: app://bundle, окно, безопасность, smoke-test
+│   └── icon.ico               # иконка Windows-приложения (из PNG-иконки)
 ├── scripts/
 │   ├── build-wasm.mjs         # чистая публикация WASM + копирование _framework в public/wasm
 │   ├── pwa-postbuild.mjs      # dist/sw.js (precache), .br/.gz-предсжатие, статистика
-│   └── serve-dist.mjs         # preview-сервер dist с Accept-Encoding и MIME
+│   ├── serve-dist.mjs         # preview-сервер dist с Accept-Encoding и MIME
+│   ├── smoke-desktop.mjs      # скрытая проверка Electron-приложения (dev)
+│   └── package-desktop.mjs    # упаковка dist/ в release/Compacty-<platform>-<arch>
 ├── public/
 │   ├── data/sample_request.json   # единственная база продуктов
 │   ├── icons/icon-192.png, icon-512.png
@@ -179,9 +217,10 @@ samples/WebDemo/
 
 - Основную часть оставшихся ~3,86 МБ занимают нативный runtime (~1,48 МБ) и `System.Private.CoreLib`
   (~1,28 МБ); по сети с Brotli передаётся ~1,26 МБ (плюс `index.html` и `sw.js`).
-- Десктоп-обёртка (Tauri/Electron) пока не добавлена; код не использует серверные API и готов к
-  упаковке в Tauri (WebView2) или Electron.
-- Это отдельный web-прототип: в нём нет подсветки отличий раскладок и `PickingPlan` из
+- Electron-сборка значительно больше web-версии (~362 МБ папка / ~153 МБ zip) из-за Chromium;
+  собран Windows x64-пакет без инсталлятора/код-подписи/автообновления. Для другой ОС/архитектуры
+  `package-desktop.mjs` запускается на соответствующей платформе.
+- Это отдельный прототип: в нём нет подсветки отличий раскладок и `PickingPlan` из
   Godot-демо; `docs/ALGORITHMS.md` не изменялся.
 
 ## Проверка
@@ -193,10 +232,13 @@ npm run preview
 
 Ожидаемо: `dotnet publish` собирает `Compacty.Wasm` (15 файлов `_framework`, ~3,86 МБ), `tsc --noEmit`
 проходит, `vite build` пишет `dist/`, postbuild печатает `sw.js precaches 23 files` и
-`Precompressed 21 files: raw 4.41 MB -> br 1.26 MB, gz 1.56 MB`. Проверено в Node-смоуке (`Ping →
+`Precompressed 21 files: raw 4.40 MB -> br 1.26 MB, gz 1.56 MB`. Проверено в Node-смоуке (`Ping →
 pong`, `SolveDefault(sample_request) → Solved 24/24`, `EvaluateLayout`, `Solve` и ошибки протокола) и в
 браузере (preview): service worker активен, кэш `compacty-web-*` содержит 23 URL, повторное открытие
 страницы при остановленном сервере работает офлайн; HTTP-ответы отдаются с `Content-Encoding: br`
 (Brotli) и `gzip`; проверены примагничивание и автопоиск, поворот `R`/`Shift+R`, ПКМ-удаление
 коробки, отмена, подтверждение сброса с паузой таймера, активация «Завершить» только на 24/24,
-отсутствие автозавершения, финиш по кнопке, авторасчёт и переключение раскладок.
+отсутствие автозавершения, финиш по кнопке, авторасчёт и переключение раскладок; плавающий контейнер
+подсказки отсутствует. Для десктопа `npm run desktop:smoke` и smoke-запуск упакованного
+`release/Compacty-win32-x64/Compacty.exe --smoke-test` завершаются с кодом 0 и подтверждают загрузку
+приложения через `app://` (WASM и данные из ASAR).

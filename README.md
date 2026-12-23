@@ -2,7 +2,7 @@
 
 Независимое от Godot и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-23, итерация 54). Библиотека `Compacty.Palletization`
+> **Статус:** MVP реализован (обновлено 2026-12-23, итерация 55). Библиотека `Compacty.Palletization`
 > (`net11.0`, без внешних зависимостей) и 168 тестов готовы и проходят в Debug и Release. Интеграция со
 > стандартным Godot через sidecar-хост `Compacty.Palletization.Host` (JSON-контракт, выбор стратегии
 > `--optimizer`, проверка ручной раскладки `--layout`) и игровое демо на чистом GDScript
@@ -37,7 +37,10 @@
 > PWA (manifest, иконки, service worker с precache и офлайн-режимом, `.br`/`.gz`-предсжатие: 4,41 МБ
 > → 1,26 МБ Brotli), оставлена одна база продуктов (без сезонных наборов), упрощён HUD, добавлено
 > удаление коробки ПКМ, подтверждение «Заново», а «Завершить» активна только после размещения всех
-> товаров и запускается вручную (ADR-053); в Phase 5 действуют правила `food` (только
+> товаров и запускается вручную (ADR-053); в итерации 55 убран плавающий контейнер-подсказка и
+> добавлена десктоп-упаковка на Electron 45 (`desktop/main.cjs`, `app://bundle`, ASAR, скрипты
+> `desktop`/`desktop:smoke`/`desktop:pack`/`desktop:build`, smoke-проверка упакованного
+> `Compacty.exe`; Tauri не выбран из-за отсутствия Rust) (ADR-054); в Phase 5 действуют правила `food` (только
 > наверху), `water` (не на `water`) и `fragile` (только upright) (ADR-017…ADR-019);
 > см. [docs/ROADMAP.md](docs/ROADMAP.md).
 
@@ -188,13 +191,18 @@ $env:COMPACTY_AUTOTEST = "1"
 `samples/WebDemo/` — статическая SPA с ручной палетизацией; ядро `Compacty.Palletization` не
 переписывалось и вызывается из браузера через C# WASM (`Microsoft.NET.Sdk.WebAssembly`) и тот же
 JSON-контракт, что у sidecar-хоста (`EvaluateLayout`, `Solve`, авторасчёт Beam-4 + EMS). Код не
-использует серверные API и готов к упаковке в Tauri/Electron для десктопа (ADR-051). JSON-контракт
-хоста переведён на source-generated `System.Text.Json` (`HostJsonContext`, `HostResponseDtos`),
-WASM собирается с `PublishTrimmed=true` и `JsonSerializerIsReflectionEnabledByDefault=false`:
-`_framework` занимает ~3,86 МБ (15 файлов) вместо ~24,3 МБ без trimming (ADR-052). Это PWA:
-`manifest.webmanifest`, иконки 192/512 и генерируемый после сборки service worker кешируют все 23
-файла `dist/` для офлайн-запуска; сжимаемые файлы предсжаты в `.br` и `.gz` (4,41 МБ → 1,26 МБ
-Brotli / 1,56 МБ gzip), а `npm run preview` отдаёт их по `Accept-Encoding` (ADR-053).
+использует серверные API; та же сборка упакована в десктоп-приложение на Electron
+(`desktop/main.cjs`, `@electron/packager`, ADR-054) и при необходимости может быть обёрнута в Tauri
+(ADR-051). JSON-контракт хоста переведён на source-generated `System.Text.Json` (`HostJsonContext`,
+`HostResponseDtos`), WASM собирается с `PublishTrimmed=true` и
+`JsonSerializerIsReflectionEnabledByDefault=false`: `_framework` занимает ~3,86 МБ (15 файлов) вместо
+~24,3 МБ без trimming (ADR-052). Это PWA: `manifest.webmanifest`, иконки 192/512 и генерируемый
+после сборки service worker кешируют все 23 файла `dist/` для офлайн-запуска; сжимаемые файлы
+предсжаты в `.br` и `.gz` (4,40 МБ → 1,26 МБ Brotli / 1,56 МБ gzip), а `npm run preview` отдаёт их
+по `Accept-Encoding` (ADR-053). Десктоп-сборка работает через привилегированный протокол
+`app://bundle/` (файлы из `dist/`/ASAR, без ограничений `file://`), с `contextIsolation`,
+`sandbox` и `nodeIntegration: false`; smoke-тест проверяет загрузку приложения в скрытом окне и
+упакованном `Compacty.exe` (ADR-054).
 
 Требования: .NET SDK 11.0 с рабочей нагрузкой WASM (`dotnet workload install wasm-tools` — один раз),
 Node.js 20+ и npm.
@@ -206,23 +214,31 @@ npm run dev        # чистая публикация WASM → public/wasm, з�
 npm run dev:fast   # только Vite, если WASM уже собран
 npm run build      # WASM + tsc --noEmit + Vite + sw.js/PWA precache + .br/.gz
 npm run preview    # статический сервер dist с Accept-Encoding (br/gzip) → http://127.0.0.1:4173
+npm run desktop    # запуск собранного dist/ в Electron
+npm run desktop:smoke  # скрытая smoke-проверка Electron (app://, WASM, данные)
+npm run desktop:pack   # упаковка в release/Compacty-win32-x64/Compacty.exe
+npm run desktop:build  # build + desktop:pack
 ```
 
 В прототипе одна база продуктов `sample_request.json` (24 пака; сезонные наборы удалены), 3D-сцена
 Three.js (палеты, коробки, призрак, орбитальная камера), ручная укладка с сеткой 10 мм. Интерфейс
 упрощён: карточка товара без артикула (цвет типа, название, габариты, вес), прогресс-бар, время,
-рекорд, подсказка допустимости; блока описания ориентации и кнопки поворота нет — `R` перебирает все
-разрешённые ориентации по кругу (`WDH → DWH → WHD → HWD → DHW → HDW`), `Shift+R` вращает в обратную
-сторону (в легенде указан только `R`). Механика примагничивания (`placement.ts`) притягивает коробку
-к граням палеты и соседних коробок в радиусе 25 мм, при недопустимой позиции автопоиском находит
-ближайшее свободное место (включая другие уровни палеты), при уводе курсора за палету прижимает
-призрак к краю; жёлтый призрак — примагничен, зелёный — сетка, красный — нельзя, а итоговую проверку
-хода выполняет `EvaluateLayout` C# WASM. **ПКМ** по коробке подсвечивает и убирает её (товар
-возвращается в текущие); **Завершить** активна только после размещения всех 24 товаров и запускается
-вручную (автозавершения нет), после неё — счёт, рекорды в `localStorage`, авторасчёт `Beam-4 + EMS` и
+рекорд; плавающего контейнера-подсказки («Можно ставить» / «Наведите на палету») нет — допустимость
+показывает сам призрак, недопустимый клик игнорируется. Блока описания ориентации и кнопки поворота
+нет — `R` перебирает все разрешённые ориентации по кругу
+(`WDH → DWH → WHD → HWD → DHW → HDW`), `Shift+R` вращает в обратную сторону (в легенде указан
+только `R`). Механика примагничивания (`placement.ts`) притягивает коробку к граням палеты и
+соседних коробок в радиусе 25 мм, при недопустимой позиции автопоиском находит ближайшее свободное
+место (включая другие уровни палеты), при уводе курсора за палету прижимает призрак к краю; жёлтый
+призрак — примагничен, зелёный — сетка, красный — нельзя, а итоговую проверку хода выполняет
+`EvaluateLayout` C# WASM. **ПКМ** по коробке подсвечивает и убирает её (товар возвращается в
+текущие); **Завершить** активна только после размещения всех 24 товаров и запускается вручную
+(автозавершения нет), после неё — счёт, рекорды в `localStorage`, авторасчёт `Beam-4 + EMS` и
 переключение вида между своей и автоматической раскладкой. **Заново** спрашивает подтверждение
-сброса и приостанавливает таймер. Подробности, архитектура и ограничения — в
-[samples/WebDemo/README.md](samples/WebDemo/README.md).
+сброса и приостанавливает таймер. Для десктопа `desktop:pack` собирает
+`release/Compacty-win32-x64/Compacty.exe` (ASAR ~4,6 МБ; папка ~362 МБ из-за Chromium, zip ~153 МБ);
+Electron выбран вместо Tauri, так как Rust-тулчейн в окружении отсутствует. Подробности, архитектура
+и ограничения — в [samples/WebDemo/README.md](samples/WebDemo/README.md).
 
 ## Бенчмарки
 
@@ -308,10 +324,11 @@ Compacty/
 │   │   ├── scripts/palletization_client.gd   # запуск хоста, опрос, таймаут, отмена
 │   │   ├── scripts/main.gd                   # 3D-сцена, HUD, легенда, ручная укладка, карточка финиша
 │   │   └── data/                             # sample_request.json, seasonal_*.json и примеры JSON для хоста/доков
-│   └── WebDemo/                         # web-first PWA: TypeScript + Vite + Three.js + C# WASM
+│   └── WebDemo/                         # web-first PWA + Electron: TypeScript + Vite + Three.js + C# WASM
 │       ├── wasm/Compacty.Wasm.csproj, wasm/CompactyWasm.cs  # JSExport-мост; full trim + source-gen JSON
 │       ├── src/                              # main.ts, placement.ts, pwa.ts, scene.ts, wasm.ts, types.ts, styles.css
-│       ├── scripts/                          # build-wasm.mjs, pwa-postbuild.mjs, serve-dist.mjs
+│       ├── desktop/                          # main.cjs (app://bundle, окно, smoke), icon.ico
+│       ├── scripts/                          # build-wasm, pwa-postbuild, serve-dist, smoke-desktop, package-desktop
 │       └── public/                           # data/sample_request.json, manifest.webmanifest, icons/
 ├── src/
 │   ├── Compacty.Palletization/          # ядро, без NuGet-зависимостей
@@ -366,7 +383,7 @@ Compacty/
   управление мышью, поворот коробки кнопками `⟲`/`⟳` и `Q`/`E`, лимит пропуска 10%, счёт, рекорды и
   сравнение с авторасчётом после финиша; headless-проверка (`COMPACTY_AUTOTEST=1`) стартует ручную игру
   и проверяет первый ход через хост (`MANUAL_OK`/`OK`, код 0).
-- **Web-first PWA-прототип (ADR-051…ADR-053):** `samples/WebDemo/` — TypeScript + Vite + Three.js +
+- **Web-first PWA + десктоп (ADR-051…ADR-054):** `samples/WebDemo/` — TypeScript + Vite + Three.js +
   C# WASM; ядро и JSON-контракт хоста переиспользуются через `[JSExport]`-мост `CompactyWasm` (`Ping`,
   `SolveDefault`, `Solve`, `EvaluateLayout`). JSON-контракт переведён на source-generated
   `System.Text.Json` (`HostJsonContext` + типизированные ответы `HostResponseDtos`), WASM собирается
@@ -375,21 +392,29 @@ Compacty/
   `_framework` уменьшен с ~24,3 МБ (187 файлов) до **~3,86 МБ (15 файлов)**. Оставлена одна база
   продуктов `sample_request.json` (без сезонных наборов). Реализованы 3D-сцена, ручная укладка с
   сеткой 10 мм, магнит 25 мм к граням палеты/коробок, автопоиск ближайшего свободного места и
-  другого уровня, прижатие призрака к краю палеты, жёлтый призрак при примагничивании, русская
-  подсказка допустимости хода, удаление коробки ПКМ с подсветкой, упрощённый HUD (без артикула,
-  блока ориентации и кнопки поворота; поворот `R` по кругу, `Shift+R` в обратную сторону), отмена,
-  подтверждение сброса «Заново» с паузой таймера, активация «Завершить» только после 24/24 и ручной
-  финиш (без автозавершения), счёт и рекорды в `localStorage`, авторасчёт `Beam-4 + EMS` и
-  переключение раскладок через компактную нижнюю панель. Добавлены PWA: `manifest.webmanifest`,
-  иконки 192/512, `src/pwa.ts`, генерируемый `scripts/pwa-postbuild.mjs` service worker с precache
-  всех 23 файлов `dist/` и очисткой старых кэшей, а также `.br`/`.gz`-предсжатие (21 файл: 4,41 МБ →
-  1,26 МБ Brotli / 1,56 МБ gzip); `scripts/serve-dist.mjs` (`npm run preview`) отдаёт
-  предсжатые файлы по `Accept-Encoding`. Проверено: `npm run build` проходит, service worker активен
-  и кэширует 23 URL, страница открывается офлайн при остановленном сервере, HTTP отдаёт `br`/`gzip`;
-  Node-смоук (`Solved 24/24`, `EvaluateLayout`, `Solve`, ошибки протокола) и браузерные сценарии
-  (магнит/автопоиск, `R`/`Shift+R`, ПКМ-удаление, подтверждение сброса, ручной финиш на 24/24,
-  авторасчёт/переключение раскладок) проходят. Ядро не менялось; все 168 тестов проходят.
-  Ограничения: без десктоп-обёртки; подсветка отличий и `PickingPlan` не переносились.
+  другого уровня, прижатие призрака к краю палеты, жёлтый призрак при примагничивании, удаление
+  коробки ПКМ с подсветкой, упрощённый HUD (без артикула, блока ориентации и кнопки поворота;
+  поворот `R` по кругу, `Shift+R` в обратную сторону), отмена, подтверждение сброса «Заново» с
+  паузой таймера, активация «Завершить» только после 24/24 и ручной финиш (без автозавершения), счёт
+  и рекорды в `localStorage`, авторасчёт `Beam-4 + EMS` и переключение раскладок через компактную
+  нижнюю панель. Плавающий контейнер-подсказка («Можно ставить» / «Наведите на палету») удалён:
+  допустимость показывает сам призрак, недопустимый клик игнорируется. Добавлены PWA:
+  `manifest.webmanifest`, иконки 192/512, `src/pwa.ts` (включая авто-перезагрузку при обновлении
+  service worker), генерируемый `scripts/pwa-postbuild.mjs` service worker с precache всех 23 файлов
+  `dist/`, очисткой старых кэшей и `.br`/`.gz`-предсжатием (21 файл: 4,40 МБ → 1,26 МБ Brotli /
+  1,56 МБ gzip); `scripts/serve-dist.mjs` (`npm run preview`) отдаёт предсжатие по
+  `Accept-Encoding`. Десктоп-упаковка: Electron 45 (`desktop/main.cjs`, привилегированный
+  `app://bundle/` протокол, `contextIsolation`/`sandbox`, без `nodeIntegration`), `@electron/packager`
+  (`scripts/package-desktop.mjs`), скрипты `desktop`, `desktop:smoke`, `desktop:pack`, `desktop:build`;
+  собран `release/Compacty-win32-x64/Compacty.exe` (ASAR ~4,6 МБ, папка ~362 МБ, zip ~153 МБ).
+  Проверено: `npm run build`, service worker активен и кэширует 23 URL, офлайн-открытие при
+  остановленном сервере, HTTP `br`/`gzip`; Node-смоук (`Solved 24/24`, `EvaluateLayout`, `Solve`,
+  ошибки протокола); браузерные сценарии (магнит/автопоиск, `R`/`Shift+R`, ПКМ-удаление,
+  подтверждение сброса, ручной финиш на 24/24, авторасчёт/переключение раскладок, отсутствие
+  контейнера-подсказки); `npm run desktop:smoke` и smoke-запуск упакованного `Compacty.exe` (код 0,
+  `app://`, WASM/данные из ASAR). Ядро не менялось; все 168 тестов проходят. Ограничения:
+  Electron-пакет только Windows x64 без инсталлятора/подписи/автообновления; подсветка отличий и
+  `PickingPlan` не переносились.
 - **Бенчмарки (MVP-11):** `benchmarks/Compacty.Palletization.Benchmarks` — BenchmarkDotNet и
   `--baseline`-отчёт (M-01…M-09) по 7 детерминированным наборам для стратегии по умолчанию; время —
   от 0,07 до ~0,52 с на набор (запас до 10 с), нарушений жёстких ограничений 0.

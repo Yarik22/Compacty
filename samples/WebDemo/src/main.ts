@@ -33,13 +33,6 @@ interface HoverCandidate {
   placement: Placement;
   ghost: GhostPlacement;
   valid: boolean;
-  reason: string;
-  violationCode: string;
-  magnetX: boolean;
-  magnetY: boolean;
-  levelFallback: boolean;
-  autoAdjusted: boolean;
-  clampedToEdge: boolean;
 }
 
 interface RecordEntry {
@@ -52,8 +45,6 @@ interface RecordEntry {
 }
 
 const RECORDS_KEY = 'compacty-web-records-v1';
-const FEEDBACK_IDLE = 'Наведите на палету — коробка примагнитится к краям';
-const FEEDBACK_COMPLETE = 'Все товары размещены — нажмите «Завершить»';
 
 function byId<T extends HTMLElement>(id: string): T {
   const element = document.getElementById(id);
@@ -73,8 +64,6 @@ const elements = {
   progressBar: byId<HTMLDivElement>('progress-bar'),
   record: byId<HTMLSpanElement>('record'),
   message: byId<HTMLDivElement>('message'),
-  feedback: byId<HTMLDivElement>('placement-feedback'),
-  feedbackText: byId<HTMLSpanElement>('feedback-text'),
   undo: byId<HTMLButtonElement>('undo-btn'),
   finish: byId<HTMLButtonElement>('finish-btn'),
   restart: byId<HTMLButtonElement>('restart-btn'),
@@ -290,7 +279,6 @@ function bindSceneInput(): void {
     hover = null;
     lastValidationKey = '';
     scene.updateGhost(null);
-    setFeedback('neutral', FEEDBACK_IDLE);
   });
 }
 
@@ -336,7 +324,6 @@ function resetGame(): void {
   clearMessage();
   updateTimerDisplay();
   updateHud();
-  setFeedback('neutral', FEEDBACK_IDLE);
 }
 
 function placedIds(): Set<string> {
@@ -454,15 +441,8 @@ function rotate(direction: 1 | -1): void {
   orientationIndex = (orientationIndex + direction + choices.length) % choices.length;
   clearMessage();
   updateHud();
-  const orientation = choices[orientationIndex];
-  const oriented = applyOrientation(orientation, info.type.size);
   if (lastPointer) {
     scheduleHover(lastPointer.x, lastPointer.y);
-  } else {
-    setFeedback(
-      'neutral',
-      `Поворот · ${oriented.width}×${oriented.depth}×${oriented.height} мм`,
-    );
   }
 }
 
@@ -511,27 +491,6 @@ function friendlyViolation(code: string, message: string): string {
   return message || 'нарушение правил размещения';
 }
 
-function magnetLabel(candidate: HoverCandidate): string {
-  if (candidate.levelFallback) {
-    return 'автопоиск: другой уровень';
-  }
-  if (candidate.clampedToEdge) {
-    return candidate.autoAdjusted
-      ? 'прижат к краю · автопоиск'
-      : 'прижат к краю палеты';
-  }
-  if (candidate.magnetX && candidate.magnetY) {
-    return 'примагничено к граням';
-  }
-  if (candidate.magnetX || candidate.magnetY) {
-    return 'примагничено к грани';
-  }
-  if (candidate.autoAdjusted) {
-    return 'автопоиск: ближайшее свободное место';
-  }
-  return 'сетка 10 мм';
-}
-
 function updateHover(clientX: number, clientY: number): void {
   if (!request || !lookups || finished || confirmOpen) {
     hover = null;
@@ -542,7 +501,6 @@ function updateHover(clientX: number, clientY: number): void {
   if (!info) {
     hover = null;
     scene.updateGhost(null);
-    setFeedback('neutral', FEEDBACK_COMPLETE);
     return;
   }
   const picked = scene.pickOrPlane(clientX, clientY);
@@ -550,7 +508,6 @@ function updateHover(clientX: number, clientY: number): void {
     hover = null;
     lastValidationKey = '';
     scene.updateGhost(null);
-    setFeedback('neutral', FEEDBACK_IDLE);
     return;
   }
   const pallet = lookups.palletsById.get(picked.palletId);
@@ -583,8 +540,6 @@ function updateHover(clientX: number, clientY: number): void {
       unplaced: unplacedIds(placement),
     };
     let valid = false;
-    let reason = '';
-    let violationCode = '';
     try {
       const response = JSON.parse(
         api.EvaluateLayout(requestText, JSON.stringify(layout)),
@@ -593,23 +548,9 @@ function updateHover(clientX: number, clientY: number): void {
         valid =
           response.evaluation.hardConstraintsValid &&
           response.evaluation.violations.length === 0;
-        if (!valid) {
-          const first = response.evaluation.violations[0];
-          violationCode = first?.code ?? '';
-          reason =
-            first?.message ??
-            response.evaluation.status ??
-            'нарушение правил размещения';
-        }
-      } else {
-        violationCode = response.error?.code ?? response.inputErrors?.[0]?.code ?? '';
-        reason =
-          response.error?.message ??
-          response.inputErrors?.[0]?.message ??
-          'ошибка проверки хода';
       }
-    } catch (error) {
-      reason = error instanceof Error ? error.message : String(error);
+    } catch {
+      valid = false;
     }
     hover = {
       key,
@@ -622,23 +563,11 @@ function updateHover(clientX: number, clientY: number): void {
         magnetized: magnet.magnetX || magnet.magnetY,
       },
       valid,
-      reason,
-      violationCode,
-      magnetX: magnet.magnetX,
-      magnetY: magnet.magnetY,
-      levelFallback: magnet.levelFallback,
-      autoAdjusted: magnet.autoAdjusted,
-      clampedToEdge: magnet.clampedToEdge,
     };
   }
 
   if (hover) {
     scene.updateGhost(hover.ghost);
-    if (hover.valid) {
-      setFeedback('valid', `Можно ставить · ${magnetLabel(hover)}`);
-    } else {
-      setFeedback('invalid', `Нельзя: ${friendlyViolation(hover.violationCode, hover.reason)}`);
-    }
   } else {
     scene.updateGhost(null);
   }
@@ -648,14 +577,7 @@ function tryPlace(): void {
   if (finished || confirmOpen || !request || !lookups) {
     return;
   }
-  if (!hover) {
-    setFeedback('invalid', 'Наведите коробку на палету');
-    shakeFeedback();
-    return;
-  }
-  if (!hover.valid) {
-    setFeedback('invalid', `Нельзя: ${friendlyViolation(hover.violationCode, hover.reason)}`);
-    shakeFeedback();
+  if (!hover || !hover.valid) {
     return;
   }
   const placement = hover.placement;
@@ -678,14 +600,12 @@ function tryPlace(): void {
     stopTimer();
     updateTimerDisplay();
     scene.updateGhost(null);
-    setFeedback('neutral', FEEDBACK_COMPLETE);
     return;
   }
   if (lastPointer) {
     scheduleHover(lastPointer.x, lastPointer.y);
   } else {
     scene.updateGhost(null);
-    setFeedback('neutral', FEEDBACK_IDLE);
   }
 }
 
@@ -721,7 +641,7 @@ function resumeTimerIfNeeded(): void {
   }
 }
 
-function refreshAfterRemoval(feedbackText: string): void {
+function refreshAfterRemoval(): void {
   orientationIndex = 0;
   hover = null;
   lastValidationKey = '';
@@ -736,7 +656,6 @@ function refreshAfterRemoval(feedbackText: string): void {
   }
   updatePlacementsScene();
   updateHud();
-  setFeedback('neutral', feedbackText);
   if (lastPointer) {
     scheduleHover(lastPointer.x, lastPointer.y);
   } else {
@@ -749,7 +668,7 @@ function undo(): void {
     return;
   }
   placements.pop();
-  refreshAfterRemoval('Последний ход отменён');
+  refreshAfterRemoval();
 }
 
 function removePlacedItem(itemId: string): void {
@@ -761,7 +680,7 @@ function removePlacedItem(itemId: string): void {
     return;
   }
   placements.splice(index, 1);
-  refreshAfterRemoval('Коробка убрана — верните её на палету');
+  refreshAfterRemoval();
 }
 
 function startTimer(): void {
@@ -1005,18 +924,6 @@ function saveRecord(key: string, entry: RecordEntry): void {
   } catch {
     // Ignore unavailable storage (private mode / quota).
   }
-}
-
-function setFeedback(state: 'neutral' | 'valid' | 'invalid', text: string): void {
-  elements.feedback.classList.remove('neutral', 'valid', 'invalid');
-  elements.feedback.classList.add(state);
-  elements.feedbackText.textContent = text;
-}
-
-function shakeFeedback(): void {
-  elements.feedback.classList.remove('shake');
-  void elements.feedback.offsetWidth;
-  elements.feedback.classList.add('shake');
 }
 
 function setMessage(text: string, error = false): void {

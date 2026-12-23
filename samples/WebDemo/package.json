@@ -3,18 +3,25 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
+  "main": "desktop/main.cjs",
   "scripts": {
     "build:wasm": "node scripts/build-wasm.mjs",
     "dev": "npm run build:wasm && vite",
     "dev:fast": "vite",
     "build": "npm run build:wasm && tsc --noEmit && vite build && node scripts/pwa-postbuild.mjs",
-    "preview": "node scripts/serve-dist.mjs"
+    "preview": "node scripts/serve-dist.mjs",
+    "desktop": "electron .",
+    "desktop:smoke": "node scripts/smoke-desktop.mjs",
+    "desktop:pack": "node scripts/package-desktop.mjs",
+    "desktop:build": "npm run build && npm run desktop:pack"
   },
   "dependencies": {
     "three": "^0.181.0"
   },
   "devDependencies": {
+    "@electron/packager": "^20.3.1",
     "@types/three": "^0.181.0",
+    "electron": "^45.8.2",
     "typescript": "^5.9.3",
     "vite": "^7.2.2"
   }
