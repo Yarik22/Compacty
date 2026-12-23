@@ -99,11 +99,7 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
 
                 var branchView = new SearchLayoutView(branch.Placements, branch.States);
                 var bestCandidates = new List<PlacementCandidate>(_beamWidth);
-                var boundsRejections = 0;
-                var heightRejections = 0;
-                var overlapRejections = 0;
-                var supportRejections = 0;
-                var ruleRejections = 0;
+                var rejections = new CandidateRejectionCounter();
 
                 for (var palletIndex = 0; palletIndex < branch.States.Length; palletIndex++)
                 {
@@ -142,27 +138,9 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
                                 branchView,
                                 context);
 
-                            switch (check.Rejection)
+                            if (!rejections.Record(check.Rejection))
                             {
-                                case CandidateRejection.None:
-                                    break;
-                                case CandidateRejection.Bounds:
-                                    boundsRejections++;
-                                    continue;
-                                case CandidateRejection.Height:
-                                    heightRejections++;
-                                    continue;
-                                case CandidateRejection.Overlap:
-                                    overlapRejections++;
-                                    continue;
-                                case CandidateRejection.Support:
-                                    supportRejections++;
-                                    continue;
-                                case CandidateRejection.Rule:
-                                    ruleRejections++;
-                                    continue;
-                                default:
-                                    throw new InvalidOperationException($"Unknown rejection '{check.Rejection}'.");
+                                continue;
                             }
 
                             var candidate = new PlacementCandidate
@@ -186,14 +164,7 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
 
                 if (bestCandidates.Count == 0)
                 {
-                    branch.Unplaced.Add(UnplacedItemFactory.NoAdmissiblePosition(
-                        item,
-                        size,
-                        boundsRejections,
-                        heightRejections,
-                        overlapRejections,
-                        supportRejections,
-                        ruleRejections));
+                    branch.Unplaced.Add(rejections.ToUnplacedItem(item, size));
                     next.Add(branch);
                     if (isGreedyParent)
                     {

@@ -17,25 +17,9 @@ public readonly struct Ratio : IEquatable<Ratio>, IComparable<Ratio>
         Denominator = denominator;
     }
 
-    public static Ratio Create(long numerator, long denominator)
-    {
-        if (denominator <= 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(denominator), "Denominator must be positive.");
-        }
+    public static Ratio Create(long numerator, long denominator) => FromBig(numerator, denominator);
 
-        if (numerator < 0)
-        {
-            throw new ArgumentOutOfRangeException(nameof(numerator), "Ratio must be non-negative.");
-        }
-
-        if (numerator == 0)
-        {
-            return Zero;
-        }
-
-        return FromBig(numerator, denominator);
-    }
+    public static Ratio Create(Int128 numerator, Int128 denominator) => FromBig(numerator, denominator);
 
     public static Ratio FromWhole(long value)
     {

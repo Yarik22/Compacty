@@ -84,11 +84,7 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
             }
 
             var itemVolume = size.Volume;
-            var boundsRejections = 0;
-            var heightRejections = 0;
-            var overlapRejections = 0;
-            var supportRejections = 0;
-            var ruleRejections = 0;
+            var rejections = new CandidateRejectionCounter();
             var hasBest = false;
             PlacementCandidate best = default;
 
@@ -127,14 +123,7 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
                 continue;
             }
 
-            unplaced.Add(UnplacedItemFactory.NoAdmissiblePosition(
-                item,
-                size,
-                boundsRejections,
-                heightRejections,
-                overlapRejections,
-                supportRejections,
-                ruleRejections));
+            unplaced.Add(rejections.ToUnplacedItem(item, size));
 
             void TryCandidate(
                 int palletIndex,
@@ -160,27 +149,9 @@ public sealed class GreedyExtremePointsOptimizer : IPlacementOptimizer
                     view,
                     context);
 
-                switch (check.Rejection)
+                if (!rejections.Record(check.Rejection))
                 {
-                    case CandidateRejection.None:
-                        break;
-                    case CandidateRejection.Bounds:
-                        boundsRejections++;
-                        return;
-                    case CandidateRejection.Height:
-                        heightRejections++;
-                        return;
-                    case CandidateRejection.Overlap:
-                        overlapRejections++;
-                        return;
-                    case CandidateRejection.Support:
-                        supportRejections++;
-                        return;
-                    case CandidateRejection.Rule:
-                        ruleRejections++;
-                        return;
-                    default:
-                        throw new InvalidOperationException($"Unknown rejection '{check.Rejection}'.");
+                    return;
                 }
 
                 var imbalanceAfter = SearchHeuristics.ComputeImbalanceAfter(states, palletIndex, itemVolume);

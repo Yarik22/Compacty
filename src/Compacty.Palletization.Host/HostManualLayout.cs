@@ -36,45 +36,32 @@ public static partial class HostContract
         string layoutJson,
         bool indented = false)
     {
-        try
-        {
-            var request = ParseRequest(requestJson);
-            if (request.Pallets is null ||
-                request.ItemTypes is null ||
-                request.Items is null ||
-                request.Settings is null)
+        return RunContract(
+            () =>
             {
-                throw new HostProtocolException(
-                    ErrorInvalidRequest,
-                    "Manual layout evaluation requires pallets, itemTypes, items and settings.");
-            }
+                var request = ParseRequest(requestJson);
+                if (request.Pallets is null ||
+                    request.ItemTypes is null ||
+                    request.Items is null ||
+                    request.Settings is null)
+                {
+                    throw new HostProtocolException(
+                        ErrorInvalidRequest,
+                        "Manual layout evaluation requires pallets, itemTypes, items and settings.");
+                }
 
-            var layout = JsonSerializer.Deserialize<ManualLayoutDto>(layoutJson, InputOptions)
-                ?? throw new HostProtocolException(ErrorInvalidRequest, "Layout JSON must not be null.");
-            var placements = ParseManualPlacements(layout.Placements);
-            var unplaced = ParseManualUnplaced(layout.Unplaced);
-            var result = new PalletizationEngine().EvaluateLayout(request, placements, unplaced);
-            var lookup = BuildItemLookup(request);
-            return JsonSerializer.Serialize(
-                MapResult(result, lookup, optimizer: null),
-                indented ? PrettyOutputOptions : OutputOptions);
-        }
-        catch (HostProtocolException ex)
-        {
-            return ProtocolErrorJson(ex.Code, ex.Message, indented);
-        }
-        catch (JsonException ex)
-        {
-            return ProtocolErrorJson(ErrorInvalidJson, ex.Message, indented);
-        }
-        catch (ArgumentException ex)
-        {
-            return ProtocolErrorJson(ErrorInvalidRequest, ex.Message, indented);
-        }
-        catch (Exception ex)
-        {
-            return ProtocolErrorJson(ErrorInternal, ex.Message, indented);
-        }
+                var layout = JsonSerializer.Deserialize<ManualLayoutDto>(layoutJson, InputOptions)
+                    ?? throw new HostProtocolException(ErrorInvalidRequest, "Layout JSON must not be null.");
+                var placements = ParseManualPlacements(layout.Placements);
+                var unplaced = ParseManualUnplaced(layout.Unplaced);
+                var result = new PalletizationEngine().EvaluateLayout(request, placements, unplaced);
+                var lookup = BuildItemLookup(request);
+                return JsonSerializer.Serialize(
+                    MapResult(result, lookup, optimizer: null),
+                    indented ? PrettyOutputOptions : OutputOptions);
+            },
+            indented,
+            mapArgumentErrors: true);
     }
 
     private static List<Placement> ParseManualPlacements(List<ManualPlacementDto>? dtos)

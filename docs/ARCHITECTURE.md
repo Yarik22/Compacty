@@ -778,8 +778,7 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   максимальное паросочетание алгоритмом Куна (`_try_layout_match`): одинаковые коробки сопоставляются
   по фактическому положению, а не по `itemId`/порядку, поэтому перестановка одинаковых товаров или
   смена их id не создаёт ложных отличий. Результат — **два раздельных набора**:
-  `{"first": <несовпавшие id ручной раскладки>, "second": <несовпавшие id авторасчёта>}`;
-  `_diff_item_ids_between` остаётся вспомогательной обёрткой, возвращающей объединение. После
+  `{"first": <несовпавшие id ручной раскладки>, "second": <несовпавшие id авторасчёта>}`. После
   успешного `game_compare` `_recompute_layout_diff` сохраняет наборы в `_layout_diff_manual_ids` и
   `_layout_diff_auto_ids`; `_current_layout_diff_ids` выбирает набор по `_showing_auto_layout`, а
   `_render_finish_layout` при включённом `_diff_highlight_enabled` передаёт именно его в

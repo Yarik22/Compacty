@@ -55,31 +55,12 @@ public sealed class PalletizationEngine
             }
 
             var unplacedIds = solution.Unplaced.Select(u => u.ItemId).ToList();
-            var baseLayout = new FinalLayout(palletLayouts, unplacedIds);
-
-            var context = new RuleContext(problem);
-            var notes = new List<InformationalNote>();
-            foreach (var noteRule in rules.NoteRules)
-            {
-                notes.AddRange(noteRule.Generate(baseLayout, context));
-            }
-
-            var finalLayout = notes.Count == 0
-                ? baseLayout
-                : new FinalLayout(palletLayouts, unplacedIds, notes);
-
-            var validation = _validator.Validate(finalLayout, problem, rules);
-            var measurements = _analyzer.Analyze(finalLayout, problem);
-            var evaluation = _policy.Evaluate(finalLayout, validation, measurements, problem);
-            var pickingPlan = _pickingPlanner.Build(finalLayout, problem);
-
-            return new PalletizationResult(
-                evaluation.Status,
-                finalLayout,
-                evaluation,
-                pickingPlan,
+            return CompleteLayout(
+                problem,
+                rules,
+                palletLayouts,
+                unplacedIds,
                 solution.Unplaced,
-                null,
                 solution.Diagnostics);
         }
         catch (OperationCanceledException)
@@ -136,6 +117,27 @@ public sealed class PalletizationEngine
             palletLayouts.Add(new PalletLayout(pallet, placementsByPallet[pallet.Id]));
         }
 
+        var unplacedItems = new List<UnplacedItem>(unplacedIds.Count);
+        foreach (var itemId in unplacedIds)
+        {
+            unplacedItems.Add(new UnplacedItem(
+                itemId,
+                UnplacedReasonCode.NoAdmissiblePosition,
+                $"Item '{itemId}' is not placed in the layout.",
+                new Dictionary<string, int>(StringComparer.Ordinal)));
+        }
+
+        return CompleteLayout(problem, rules, palletLayouts, unplacedIds, unplacedItems, diagnostics: null);
+    }
+
+    private PalletizationResult CompleteLayout(
+        PalletizationProblem problem,
+        RuleSet rules,
+        List<PalletLayout> palletLayouts,
+        List<ItemId> unplacedIds,
+        IReadOnlyList<UnplacedItem> unplacedItems,
+        OptimizationDiagnostics? diagnostics)
+    {
         var baseLayout = new FinalLayout(palletLayouts, unplacedIds);
         var context = new RuleContext(problem);
         var notes = new List<InformationalNote>();
@@ -152,15 +154,6 @@ public sealed class PalletizationEngine
         var measurements = _analyzer.Analyze(finalLayout, problem);
         var evaluation = _policy.Evaluate(finalLayout, validation, measurements, problem);
         var pickingPlan = _pickingPlanner.Build(finalLayout, problem);
-        var unplacedItems = new List<UnplacedItem>(unplacedIds.Count);
-        foreach (var itemId in unplacedIds)
-        {
-            unplacedItems.Add(new UnplacedItem(
-                itemId,
-                UnplacedReasonCode.NoAdmissiblePosition,
-                $"Item '{itemId}' is not placed in the layout.",
-                new Dictionary<string, int>(StringComparer.Ordinal)));
-        }
 
         return new PalletizationResult(
             evaluation.Status,
@@ -169,7 +162,7 @@ public sealed class PalletizationEngine
             pickingPlan,
             unplacedItems,
             null,
-            null);
+            diagnostics);
     }
 
     private static List<InputError> ValidateRequest(

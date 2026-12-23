@@ -43,11 +43,6 @@ func _start(
 	if host_path.strip_edges() == "":
 		solve_failed.emit("Host path is empty.")
 		return false
-	if not FileAccess.file_exists(host_path):
-		# FileAccess.file_exists can be false for executables in some cases; also check absolute path.
-		if not FileAccess.file_exists(ProjectSettings.globalize_path(host_path)):
-			# fall through to create_process which will fail with a clear error if missing
-			pass
 
 	var dir_path := OS.get_temp_dir().path_join("compacty_godot_demo")
 	var mk_err := DirAccess.make_dir_recursive_absolute(dir_path)

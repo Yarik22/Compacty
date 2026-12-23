@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -44,22 +43,7 @@ public static class StrategyComparison
             foreach (var (strategy, optimizer) in optimizers)
             {
                 var engine = new PalletizationEngine(optimizer);
-                for (var i = 0; i < WarmupRuns; i++)
-                {
-                    _ = engine.Solve(request);
-                }
-
-                var times = new List<double>(RunsPerDataset);
-                PalletizationResult last = null!;
-                for (var i = 0; i < RunsPerDataset; i++)
-                {
-                    var sw = Stopwatch.StartNew();
-                    last = engine.Solve(request);
-                    sw.Stop();
-                    times.Add(sw.Elapsed.TotalMilliseconds);
-                }
-
-                times.Sort();
+                var times = BenchmarkTimer.Measure(engine, request, WarmupRuns, RunsPerDataset, out var last);
                 var row = Row.From(name, strategy, request, last, times);
                 rows.Add(row);
 

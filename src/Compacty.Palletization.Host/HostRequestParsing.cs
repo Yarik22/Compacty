@@ -5,6 +5,18 @@ namespace Compacty.Palletization.Host;
 
 public static partial class HostContract
 {
+    private static T Guard<T>(string path, Func<T> factory)
+    {
+        try
+        {
+            return factory();
+        }
+        catch (Exception ex) when (ex is ArgumentException or OverflowException)
+        {
+            throw new HostProtocolException(ErrorInvalidRequest, $"{path}: {ex.Message}");
+        }
+    }
+
     private static IReadOnlyList<PalletSpec>? ParsePallets(List<PalletDto>? dtos)
     {
         if (dtos is null)
@@ -20,14 +32,7 @@ public static partial class HostContract
             var width = dto.Width ?? throw new HostProtocolException(ErrorInvalidRequest, $"pallets[{i}].width: required.");
             var depth = dto.Depth ?? throw new HostProtocolException(ErrorInvalidRequest, $"pallets[{i}].depth: required.");
             var maxHeight = dto.MaxHeight ?? throw new HostProtocolException(ErrorInvalidRequest, $"pallets[{i}].maxHeight: required.");
-            try
-            {
-                list.Add(new PalletSpec(new PalletId(id), width, depth, maxHeight));
-            }
-            catch (Exception ex) when (ex is ArgumentException or ArgumentOutOfRangeException or OverflowException)
-            {
-                throw new HostProtocolException(ErrorInvalidRequest, $"pallets[{i}]: {ex.Message}");
-            }
+            list.Add(Guard($"pallets[{i}]", () => new PalletSpec(new PalletId(id), width, depth, maxHeight)));
         }
 
         return list;
@@ -52,14 +57,7 @@ public static partial class HostContract
 
             var size = ParseSize(dto.Size, $"itemTypes[{i}].size");
             var orientations = ParseOrientations(dto.AllowedOrientations, $"itemTypes[{i}].allowedOrientations");
-            try
-            {
-                list.Add(new ItemType(new ItemTypeId(id), size, orientations, dto.Tags));
-            }
-            catch (Exception ex) when (ex is ArgumentException or ArgumentOutOfRangeException or OverflowException)
-            {
-                throw new HostProtocolException(ErrorInvalidRequest, $"itemTypes[{i}]: {ex.Message}");
-            }
+            list.Add(Guard($"itemTypes[{i}]", () => new ItemType(new ItemTypeId(id), size, orientations, dto.Tags)));
         }
 
         return list;
@@ -81,14 +79,7 @@ public static partial class HostContract
             OrientationSet? orientations = dto.AllowedOrientations is null
                 ? null
                 : ParseOrientations(dto.AllowedOrientations, $"items[{i}].allowedOrientations");
-            try
-            {
-                list.Add(new Item(new ItemId(id), new ItemTypeId(typeId), orientations, dto.ExtraTags));
-            }
-            catch (Exception ex) when (ex is ArgumentException or ArgumentOutOfRangeException or OverflowException)
-            {
-                throw new HostProtocolException(ErrorInvalidRequest, $"items[{i}]: {ex.Message}");
-            }
+            list.Add(Guard($"items[{i}]", () => new Item(new ItemId(id), new ItemTypeId(typeId), orientations, dto.ExtraTags)));
         }
 
         return list;
@@ -99,14 +90,7 @@ public static partial class HostContract
         var w = dto.Width ?? throw new HostProtocolException(ErrorInvalidRequest, $"{path}.width: required.");
         var d = dto.Depth ?? throw new HostProtocolException(ErrorInvalidRequest, $"{path}.depth: required.");
         var h = dto.Height ?? throw new HostProtocolException(ErrorInvalidRequest, $"{path}.height: required.");
-        try
-        {
-            return new Size3(w, d, h);
-        }
-        catch (Exception ex) when (ex is ArgumentException or ArgumentOutOfRangeException or OverflowException)
-        {
-            throw new HostProtocolException(ErrorInvalidRequest, $"{path}: {ex.Message}");
-        }
+        return Guard(path, () => new Size3(w, d, h));
     }
 
     private static PalletizationSettings? ParseSettings(SettingsDto? dto)
@@ -138,14 +122,7 @@ public static partial class HostContract
         var gates = ParseGates(dto.Gates);
         var chunk = ParseChunk(dto.Chunk);
 
-        try
-        {
-            return new PalletizationSettings(support, boundaries, gates, chunk);
-        }
-        catch (Exception ex) when (ex is ArgumentException or ArgumentOutOfRangeException or OverflowException)
-        {
-            throw new HostProtocolException(ErrorInvalidRequest, $"settings: {ex.Message}");
-        }
+        return Guard("settings", () => new PalletizationSettings(support, boundaries, gates, chunk));
     }
 
     private static SupportSettings ParseSupport(SupportDto dto)
@@ -161,28 +138,14 @@ public static partial class HostContract
 
         var min = ParseRatio(minEl, "settings.support.minSupportRatio");
         var tol = ParseRatio(tolEl, "settings.support.supportTolerance");
-        try
-        {
-            return new SupportSettings(min, tol);
-        }
-        catch (Exception ex) when (ex is ArgumentException or ArgumentOutOfRangeException or OverflowException)
-        {
-            throw new HostProtocolException(ErrorInvalidRequest, $"settings.support: {ex.Message}");
-        }
+        return Guard("settings.support", () => new SupportSettings(min, tol));
     }
 
     private static BoundarySettings ParseBoundaries(BoundariesDto dto)
     {
         var overhang = dto.OverhangToleranceMm ?? throw new HostProtocolException(ErrorInvalidRequest, "settings.boundaries.overhangToleranceMm: required.");
         var height = dto.HeightToleranceMm ?? throw new HostProtocolException(ErrorInvalidRequest, "settings.boundaries.heightToleranceMm: required.");
-        try
-        {
-            return new BoundarySettings(overhang, height);
-        }
-        catch (Exception ex) when (ex is ArgumentException or ArgumentOutOfRangeException or OverflowException)
-        {
-            throw new HostProtocolException(ErrorInvalidRequest, $"settings.boundaries: {ex.Message}");
-        }
+        return Guard("settings.boundaries", () => new BoundarySettings(overhang, height));
     }
 
     private static ToleranceGates ParseGates(GatesDto dto)
@@ -190,27 +153,13 @@ public static partial class HostContract
         var perimeterMax = ParseOptionalRatio(dto.PerimeterMax, "settings.gates.perimeterMax");
         var topMax = ParseOptionalRatio(dto.TopDeviationMax, "settings.gates.topDeviationMax");
         var topEpsilon = dto.TopEpsilonMm ?? throw new HostProtocolException(ErrorInvalidRequest, "settings.gates.topEpsilonMm: required.");
-        try
-        {
-            return new ToleranceGates(perimeterMax, topMax, topEpsilon);
-        }
-        catch (Exception ex) when (ex is ArgumentException or ArgumentOutOfRangeException or OverflowException)
-        {
-            throw new HostProtocolException(ErrorInvalidRequest, $"settings.gates: {ex.Message}");
-        }
+        return Guard("settings.gates", () => new ToleranceGates(perimeterMax, topMax, topEpsilon));
     }
 
     private static ChunkSettings ParseChunk(ChunkDto dto)
     {
         var max = dto.MaxChunkVolumeMm3 ?? throw new HostProtocolException(ErrorInvalidRequest, "settings.chunk.maxChunkVolumeMm3: required.");
-        try
-        {
-            return new ChunkSettings(max);
-        }
-        catch (Exception ex) when (ex is ArgumentException or ArgumentOutOfRangeException or OverflowException)
-        {
-            throw new HostProtocolException(ErrorInvalidRequest, $"settings.chunk: {ex.Message}");
-        }
+        return Guard("settings.chunk", () => new ChunkSettings(max));
     }
 }
 

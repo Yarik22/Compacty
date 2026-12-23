@@ -60,15 +60,26 @@ public static partial class HostContract
         IPlacementOptimizer? optimizer = null)
     {
         var selectedOptimizer = optimizer ?? new BeamSearchOptimizer();
+        return RunContract(
+            () =>
+            {
+                var request = ParseRequest(requestJson);
+                var lookup = BuildItemLookup(request);
+                var engine = new PalletizationEngine(selectedOptimizer);
+                var result = engine.Solve(request);
+                return JsonSerializer.Serialize(
+                    MapResult(result, lookup, selectedOptimizer),
+                    indented ? PrettyOutputOptions : OutputOptions);
+            },
+            indented,
+            mapArgumentErrors: false);
+    }
+
+    private static string RunContract(Func<string> action, bool indented, bool mapArgumentErrors)
+    {
         try
         {
-            var request = ParseRequest(requestJson);
-            var lookup = BuildItemLookup(request);
-            var engine = new PalletizationEngine(selectedOptimizer);
-            var result = engine.Solve(request);
-            return JsonSerializer.Serialize(
-                MapResult(result, lookup, selectedOptimizer),
-                indented ? PrettyOutputOptions : OutputOptions);
+            return action();
         }
         catch (HostProtocolException ex)
         {
@@ -77,6 +88,10 @@ public static partial class HostContract
         catch (JsonException ex)
         {
             return ProtocolErrorJson(ErrorInvalidJson, ex.Message, indented);
+        }
+        catch (ArgumentException ex) when (mapArgumentErrors)
+        {
+            return ProtocolErrorJson(ErrorInvalidRequest, ex.Message, indented);
         }
         catch (Exception ex)
         {
@@ -104,15 +119,7 @@ public static partial class HostContract
 
     private static PalletizationRequest ParseRequest(string requestJson)
     {
-        SolveRequestDto? dto;
-        try
-        {
-            dto = JsonSerializer.Deserialize<SolveRequestDto>(requestJson, InputOptions);
-        }
-        catch (JsonException)
-        {
-            throw;
-        }
+        var dto = JsonSerializer.Deserialize<SolveRequestDto>(requestJson, InputOptions);
 
         if (dto is null)
         {

@@ -85,11 +85,7 @@ public sealed class LayerBasedOptimizer : IPlacementOptimizer
             }
 
             var itemVolume = size.Volume;
-            var boundsRejections = 0;
-            var heightRejections = 0;
-            var overlapRejections = 0;
-            var supportRejections = 0;
-            var ruleRejections = 0;
+            var rejections = new CandidateRejectionCounter();
             var hasBest = false;
             LayerCandidate best = default;
 
@@ -174,14 +170,7 @@ public sealed class LayerBasedOptimizer : IPlacementOptimizer
                 continue;
             }
 
-            unplaced.Add(UnplacedItemFactory.NoAdmissiblePosition(
-                item,
-                size,
-                boundsRejections,
-                heightRejections,
-                overlapRejections,
-                supportRejections,
-                ruleRejections));
+            unplaced.Add(rejections.ToUnplacedItem(item, size));
 
             void TryCandidates(
                 int palletIndex,
@@ -228,27 +217,9 @@ public sealed class LayerBasedOptimizer : IPlacementOptimizer
                         view,
                         context);
 
-                    switch (check.Rejection)
+                    if (!rejections.Record(check.Rejection))
                     {
-                        case CandidateRejection.None:
-                            break;
-                        case CandidateRejection.Bounds:
-                            boundsRejections++;
-                            continue;
-                        case CandidateRejection.Height:
-                            heightRejections++;
-                            continue;
-                        case CandidateRejection.Overlap:
-                            overlapRejections++;
-                            continue;
-                        case CandidateRejection.Support:
-                            supportRejections++;
-                            continue;
-                        case CandidateRejection.Rule:
-                            ruleRejections++;
-                            continue;
-                        default:
-                            throw new InvalidOperationException($"Unknown rejection '{check.Rejection}'.");
+                        continue;
                     }
 
                     var fitCount = (long)(state.Pallet.Width / orientedSize.Width) *

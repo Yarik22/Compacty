@@ -116,12 +116,10 @@ var _game_pallets: Array = []
 var _game_placements: Array = []
 var _game_current_index := 0
 var _game_pending_replacement_id := ""
-var _game_total_volume := 0
 var _game_elapsed_sec := 0.0
 var _game_final_elapsed_ms := 0
 var _game_last_timer_tenth := -1
 var _game_pending_candidate: Dictionary = {}
-var _game_finish_score := 0
 var _autotest := false
 
 func _build_scene() -> void:
@@ -898,22 +896,6 @@ func _write_game_records() -> void:
 	file.close()
 
 
-func _record_text_for(label: String) -> String:
-	if not _game_records.has(label):
-		return "нет"
-	var raw = _game_records[label]
-	if typeof(raw) != TYPE_DICTIONARY:
-		return "нет"
-	var record: Dictionary = raw
-	return "%d очков (%s, %d/%d, %.1f с)" % [
-		int(record.get("score", 0)),
-		_escape_bb(str(record.get("status", ""))),
-		int(record.get("placedCount", 0)),
-		int(record.get("totalItemCount", 0)),
-		float(record.get("elapsedMs", 0)) / 1000.0,
-	]
-
-
 func _save_game_record(label: String, score: int, eval: Dictionary, elapsed_ms: int) -> bool:
 	var previous := -1
 	if _game_records.has(label):
@@ -1242,7 +1224,7 @@ func _build_finish_card(canvas: CanvasLayer) -> void:
 	finish_buttons.add_child(_layout_toggle_button)
 	_play_again_button = Button.new()
 	_play_again_button.text = "Начать заново"
-	_play_again_button.pressed.connect(_on_play_again_pressed)
+	_play_again_button.pressed.connect(_on_restart_pressed)
 	finish_buttons.add_child(_play_again_button)
 
 func _build_restart_confirm(canvas: CanvasLayer) -> void:
@@ -1454,9 +1436,6 @@ func _placement_match_distance(first: Dictionary, second: Dictionary, tolerance_
 		return -1
 	return dx * dx + dy * dy + dz * dz
 
-func _placements_match(first: Dictionary, second: Dictionary, tolerance_mm: int = DIFF_POSITION_TOLERANCE_MM) -> bool:
-	return _placement_match_distance(first, second, tolerance_mm) >= 0
-
 func _diff_candidate_less(a: Dictionary, b: Dictionary) -> bool:
 	var da := int(a.get("dist", 0))
 	var db := int(b.get("dist", 0))
@@ -1529,19 +1508,6 @@ func _diff_unmatched_ids(first: Dictionary, second: Dictionary, tolerance_mm: in
 		if not match_right.has(right_id):
 			second_unmatched[right_id] = true
 	return {"first": first_unmatched, "second": second_unmatched}
-
-func _diff_item_ids_between(first: Dictionary, second: Dictionary, tolerance_mm: int = DIFF_POSITION_TOLERANCE_MM) -> Dictionary:
-	var unmatched := _diff_unmatched_ids(first, second, tolerance_mm)
-	var diff: Dictionary = {}
-	var first_unmatched = unmatched.get("first", {})
-	if typeof(first_unmatched) == TYPE_DICTIONARY:
-		for raw_id in first_unmatched.keys():
-			diff[str(raw_id)] = true
-	var second_unmatched = unmatched.get("second", {})
-	if typeof(second_unmatched) == TYPE_DICTIONARY:
-		for raw_id in second_unmatched.keys():
-			diff[str(raw_id)] = true
-	return diff
 
 func _recompute_layout_diff() -> void:
 	if _has_layout_diff():
@@ -1616,7 +1582,6 @@ func _start_game_from_text(request_text: String, record_key: String) -> bool:
 	_clear_layout_diff_ids()
 	_diff_render_ids = {}
 	_diff_highlight_enabled = true
-	_game_finish_score = 0
 	_pending_action = ""
 	_click_candidate = false
 	_dragging = false
@@ -1711,7 +1676,6 @@ func _parse_game_request(request_text: String) -> bool:
 
 	var items: Array = []
 	var items_by_id: Dictionary = {}
-	var total_volume := 0
 	for it in items_raw:
 		if typeof(it) != TYPE_DICTIONARY:
 			continue
@@ -1724,7 +1688,6 @@ func _parse_game_request(request_text: String) -> bool:
 		var width := int(type_data.get("width", 0))
 		var depth := int(type_data.get("depth", 0))
 		var height := int(type_data.get("height", 0))
-		var volume := width * depth * height
 		var allowed_for_item: Array = []
 		var allowed_override = item_dict.get("allowedOrientations", null)
 		if typeof(allowed_override) == TYPE_ARRAY:
@@ -1755,13 +1718,11 @@ func _parse_game_request(request_text: String) -> bool:
 			"depth": depth,
 			"height": height,
 			"weightGrams": item_weight,
-			"volume": volume,
 			"allowedOrientations": allowed_for_item,
 			"tags": item_tags,
 		}
 		items.append(item_data)
 		items_by_id[item_id] = item_data
-		total_volume += volume
 	if items.is_empty():
 		return false
 
@@ -1789,7 +1750,6 @@ func _parse_game_request(request_text: String) -> bool:
 	_game_types = types
 	_game_items = items
 	_game_items_by_id = items_by_id
-	_game_total_volume = total_volume
 	_game_settings = settings
 	return true
 
@@ -1961,9 +1921,6 @@ func _set_game_move_enabled(enabled: bool) -> void:
 	var usable := enabled and _game_active and not _game_waiting and not _restart_confirm_open
 	if not usable:
 		_hide_game_ghost()
-
-func _escape_bb(text: String) -> String:
-	return text.replace("[", "[lb]")
 
 func _on_game_place_pressed() -> void:
 	if not _game_active or _game_waiting:
@@ -2540,7 +2497,6 @@ func _handle_game_finish_response(response: Dictionary) -> void:
 	var eval: Dictionary = eval_raw if typeof(eval_raw) == TYPE_DICTIONARY else {}
 	var score := _compute_game_score(eval, _game_final_elapsed_ms)
 	_save_game_record(_game_record_key, score, eval, _game_final_elapsed_ms)
-	_game_finish_score = score
 	_game_active = false
 	_show_finish_card("Очки: %d" % score, false)
 	_launch_game_auto_compare()
@@ -2697,15 +2653,6 @@ func _on_solve_failed(message: String) -> void:
 		_refresh_diff_controls()
 		_set_finish_buttons_enabled(true)
 		_layout_ui()
-
-func _on_play_again_pressed() -> void:
-	if _client.is_running() or _game_waiting:
-		return
-	if _game_request_text != "":
-		if not _start_game_from_text(_game_request_text, _game_record_key):
-			_show_message("Не удалось начать игру заново: проверьте JSON-запрос.")
-	else:
-		_load_initial_game()
 
 func _on_restart_pressed() -> void:
 	if _client.is_running() or _game_waiting:

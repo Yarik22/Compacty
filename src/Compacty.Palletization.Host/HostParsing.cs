@@ -202,34 +202,15 @@ public static partial class HostContract
             den *= 10;
         }
 
-        // Reduce via Ratio.Create by converting through long if possible.
-        if (mantissa <= long.MaxValue && den <= long.MaxValue)
+        try
         {
-            ratio = Ratio.Create((long)mantissa, (long)den);
+            ratio = Ratio.Create(mantissa, den);
             return true;
         }
-
-        // Manual reduction for large decimal mantissa.
-        var g = Gcd(mantissa, den);
-        mantissa /= g;
-        den /= g;
-        if (mantissa > long.MaxValue || den > long.MaxValue)
+        catch (OverflowException)
         {
             throw new HostProtocolException(ErrorInvalidRequest, "Ratio is too large.");
         }
-
-        ratio = Ratio.Create((long)mantissa, (long)den);
-        return true;
-    }
-
-    private static Int128 Gcd(Int128 a, Int128 b)
-    {
-        while (b != 0)
-        {
-            (a, b) = (b, a % b);
-        }
-
-        return a;
     }
 
     private static OrientationSet ParseOrientations(List<string>? names, string path)
@@ -250,14 +231,7 @@ public static partial class HostContract
             list.Add(ParseOrientation(names[i], $"{path}[{i}]"));
         }
 
-        try
-        {
-            return new OrientationSet(list.ToArray());
-        }
-        catch (Exception ex) when (ex is ArgumentException or ArgumentOutOfRangeException)
-        {
-            throw new HostProtocolException(ErrorInvalidRequest, $"{path}: {ex.Message}");
-        }
+        return Guard(path, () => new OrientationSet(list.ToArray()));
     }
 
     private static Orientation ParseOrientation(string? name, string path)

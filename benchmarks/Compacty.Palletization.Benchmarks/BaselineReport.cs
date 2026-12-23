@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -24,26 +23,7 @@ public static class BaselineReport
         {
             var request = DatasetFactory.Build(name);
             var engine = new PalletizationEngine();
-
-            // Warm up JIT and allocators (enough iterations for tiered JIT to reach the optimized tier)
-            // so min/max/median reflect steady-state performance, matching BenchmarkDotNet's warmup.
-            for (var i = 0; i < WarmupRuns; i++)
-            {
-                _ = engine.Solve(request);
-            }
-
-            var times = new List<double>(RunsPerDataset);
-            PalletizationResult last = null!;
-
-            for (var i = 0; i < RunsPerDataset; i++)
-            {
-                var sw = Stopwatch.StartNew();
-                last = engine.Solve(request);
-                sw.Stop();
-                times.Add(sw.Elapsed.TotalMilliseconds);
-            }
-
-            times.Sort();
+            var times = BenchmarkTimer.Measure(engine, request, WarmupRuns, RunsPerDataset, out var last);
             rows.Add(Row.From(name, request, last, times));
         }
 

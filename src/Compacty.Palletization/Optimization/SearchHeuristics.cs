@@ -24,7 +24,13 @@ internal static class SearchHeuristics
     /// Every pallet participates (an empty pallet has share 0), so the local heuristic spreads items
     /// across pallets and uses all passed pallets. The final evaluation still excludes empty pallets.
     /// </summary>
-    public static ImbalanceKey ComputeImbalanceAfter(PalletSearchState[] states, int chosenIndex, long addedVolume)
+    public static ImbalanceKey ComputeImbalanceAfter(PalletSearchState[] states, int chosenIndex, long addedVolume) =>
+        ComputeImbalance(states, chosenIndex, addedVolume);
+
+    public static ImbalanceKey ComputeCurrentImbalance(PalletSearchState[] states) =>
+        ComputeImbalance(states, chosenIndex: -1, addedVolume: 0);
+
+    private static ImbalanceKey ComputeImbalance(PalletSearchState[] states, int chosenIndex, long addedVolume)
     {
         var firstVolume = states[0].OccupiedVolume + (chosenIndex == 0 ? addedVolume : 0);
         var firstPalletVolume = states[0].Pallet.PalletVolume;
@@ -34,36 +40,6 @@ internal static class SearchHeuristics
         for (var k = 1; k < states.Length; k++)
         {
             var volume = states[k].OccupiedVolume + (chosenIndex == k ? addedVolume : 0);
-            var palletVolume = states[k].Pallet.PalletVolume;
-
-            if ((Int128)volume * maxP > (Int128)maxV * palletVolume)
-            {
-                maxV = volume;
-                maxP = palletVolume;
-            }
-
-            if ((Int128)volume * minP < (Int128)minV * palletVolume)
-            {
-                minV = volume;
-                minP = palletVolume;
-            }
-        }
-
-        var numerator = (Int128)maxV * minP - (Int128)minV * maxP;
-        var denominator = (Int128)maxP * minP;
-        return new ImbalanceKey(numerator, denominator);
-    }
-
-    public static ImbalanceKey ComputeCurrentImbalance(PalletSearchState[] states)
-    {
-        var firstVolume = states[0].OccupiedVolume;
-        var firstPalletVolume = states[0].Pallet.PalletVolume;
-        long maxV = firstVolume, maxP = firstPalletVolume;
-        long minV = firstVolume, minP = firstPalletVolume;
-
-        for (var k = 1; k < states.Length; k++)
-        {
-            var volume = states[k].OccupiedVolume;
             var palletVolume = states[k].Pallet.PalletVolume;
 
             if ((Int128)volume * maxP > (Int128)maxV * palletVolume)

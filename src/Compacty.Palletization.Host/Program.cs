@@ -1,5 +1,6 @@
 using System.Text;
 using Compacty.Palletization.Host;
+using Compacty.Palletization.Optimization;
 
 internal static class Program
 {
@@ -34,30 +35,7 @@ internal static class Program
 
             if (cli.Stdio)
             {
-                var stdioRequestJson = Console.In.ReadToEnd();
-                string stdioResponseJson;
-                if (cli.LayoutSpec is null)
-                {
-                    stdioResponseJson = HostContract.SolveToJson(stdioRequestJson, cli.Pretty, optimizer);
-                }
-                else
-                {
-                    string stdioLayoutJson;
-                    try
-                    {
-                        stdioLayoutJson = File.ReadAllText(cli.LayoutSpec, Encoding.UTF8);
-                    }
-                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-                    {
-                        Console.Error.WriteLine($"Cannot read layout file '{cli.LayoutSpec}': {ex.Message}");
-                        return ExitIoError;
-                    }
-
-                    stdioResponseJson = HostContract.EvaluateLayoutToJson(stdioRequestJson, stdioLayoutJson, cli.Pretty);
-                }
-
-                Console.Out.Write(stdioResponseJson);
-                return ExitOk;
+                return RunStdio(cli, optimizer);
             }
 
             if (cli.Positionals.Count < 1 || cli.Positionals.Count > 2)
@@ -69,48 +47,20 @@ internal static class Program
             var requestPath = cli.Positionals[0];
             var responsePath = cli.Positionals.Count == 2 ? cli.Positionals[1] : null;
 
-            string requestJson;
-            try
+            var requestJson = TryReadText(requestPath, out var requestReadError);
+            if (requestJson is null)
             {
-                requestJson = File.ReadAllText(requestPath, Encoding.UTF8);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-            {
-                var err = HostContract.ProtocolErrorJson(HostContract.ErrorInvalidRequest, $"Cannot read request file '{requestPath}': {ex.Message}", cli.Pretty);
-                if (responsePath is not null)
-                {
-                    TryWrite(responsePath, err);
-                }
-                else
-                {
-                    Console.Error.WriteLine(ex.Message);
-                }
-
+                ReportInputReadError("request", requestPath, requestReadError!, responsePath, cli.Pretty);
                 return ExitIoError;
             }
 
             string? layoutJson = null;
             if (cli.LayoutSpec is not null)
             {
-                try
+                layoutJson = TryReadText(cli.LayoutSpec, out var layoutReadError);
+                if (layoutJson is null)
                 {
-                    layoutJson = File.ReadAllText(cli.LayoutSpec, Encoding.UTF8);
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-                {
-                    var err = HostContract.ProtocolErrorJson(
-                        HostContract.ErrorInvalidRequest,
-                        $"Cannot read layout file '{cli.LayoutSpec}': {ex.Message}",
-                        cli.Pretty);
-                    if (responsePath is not null)
-                    {
-                        TryWrite(responsePath, err);
-                    }
-                    else
-                    {
-                        Console.Error.WriteLine(ex.Message);
-                    }
-
+                    ReportInputReadError("layout", cli.LayoutSpec, layoutReadError!, responsePath, cli.Pretty);
                     return ExitIoError;
                 }
             }
@@ -127,16 +77,10 @@ internal static class Program
 
             try
             {
-                var dir = Path.GetDirectoryName(Path.GetFullPath(responsePath));
-                if (!string.IsNullOrEmpty(dir))
-                {
-                    Directory.CreateDirectory(dir);
-                }
-
-                File.WriteAllText(responsePath, response, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+                WriteFile(responsePath, response);
                 return ExitOk;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
+            catch (Exception ex) when (IsFileError(ex))
             {
                 Console.Error.WriteLine($"Cannot write response file '{responsePath}': {ex.Message}");
                 return ExitIoError;
@@ -149,16 +93,85 @@ internal static class Program
         }
     }
 
+    private static int RunStdio(HostCliOptions cli, IPlacementOptimizer optimizer)
+    {
+        var requestJson = Console.In.ReadToEnd();
+        string responseJson;
+        if (cli.LayoutSpec is null)
+        {
+            responseJson = HostContract.SolveToJson(requestJson, cli.Pretty, optimizer);
+        }
+        else
+        {
+            var layoutJson = TryReadText(cli.LayoutSpec, out var readError);
+            if (layoutJson is null)
+            {
+                Console.Error.WriteLine($"Cannot read layout file '{cli.LayoutSpec}': {readError}");
+                return ExitIoError;
+            }
+
+            responseJson = HostContract.EvaluateLayoutToJson(requestJson, layoutJson, cli.Pretty);
+        }
+
+        Console.Out.Write(responseJson);
+        return ExitOk;
+    }
+
+    private static void ReportInputReadError(
+        string kind,
+        string path,
+        string errorMessage,
+        string? responsePath,
+        bool pretty)
+    {
+        if (responsePath is not null)
+        {
+            TryWrite(
+                responsePath,
+                HostContract.ProtocolErrorJson(
+                    HostContract.ErrorInvalidRequest,
+                    $"Cannot read {kind} file '{path}': {errorMessage}",
+                    pretty));
+        }
+        else
+        {
+            Console.Error.WriteLine(errorMessage);
+        }
+    }
+
+    private static string? TryReadText(string path, out string? errorMessage)
+    {
+        try
+        {
+            errorMessage = null;
+            return File.ReadAllText(path, Encoding.UTF8);
+        }
+        catch (Exception ex) when (IsFileError(ex))
+        {
+            errorMessage = ex.Message;
+            return null;
+        }
+    }
+
+    private static void WriteFile(string path, string content)
+    {
+        var dir = Path.GetDirectoryName(Path.GetFullPath(path));
+        if (!string.IsNullOrEmpty(dir))
+        {
+            Directory.CreateDirectory(dir);
+        }
+
+        File.WriteAllText(path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+    }
+
+    private static bool IsFileError(Exception ex) =>
+        ex is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException;
+
     private static void TryWrite(string path, string content)
     {
         try
         {
-            var dir = Path.GetDirectoryName(Path.GetFullPath(path));
-            if (!string.IsNullOrEmpty(dir))
-            {
-                Directory.CreateDirectory(dir);
-            }
-            File.WriteAllText(path, content, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+            WriteFile(path, content);
         }
         catch
         {
