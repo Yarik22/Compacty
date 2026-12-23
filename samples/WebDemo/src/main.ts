@@ -8,6 +8,12 @@ import {
   type PickedSurfacePoint,
 } from './placement';
 import {
+  autoDiffPlacements,
+  computeLayoutDiff,
+  manualDiffPlacements,
+  type LayoutDiff,
+} from './diff';
+import {
   BASE_DATA_FILE,
   BASE_RECORD_KEY,
   allowedOrientationsFor,
@@ -74,9 +80,14 @@ const elements = {
   finishStatus: byId<HTMLDivElement>('finish-status'),
   finishDetails: byId<HTMLDivElement>('finish-details'),
   finishCompare: byId<HTMLDivElement>('finish-compare'),
+  diffControls: byId<HTMLDivElement>('diff-controls'),
+  diffToggle: byId<HTMLInputElement>('diff-toggle'),
+  diffSummary: byId<HTMLDivElement>('diff-summary'),
   toggleLayout: byId<HTMLButtonElement>('toggle-layout-btn'),
   finishRestart: byId<HTMLButtonElement>('finish-restart-btn'),
   finishBar: byId<HTMLElement>('finish-bar'),
+  barDiffWrap: byId<HTMLLabelElement>('bar-diff-wrap'),
+  barDiffToggle: byId<HTMLInputElement>('bar-diff-toggle'),
   barToggle: byId<HTMLButtonElement>('bar-toggle-btn'),
   barResult: byId<HTMLButtonElement>('bar-result-btn'),
   barRestart: byId<HTMLButtonElement>('bar-restart-btn'),
@@ -105,6 +116,8 @@ let hoverRaf: number | null = null;
 let records: Record<string, RecordEntry> = {};
 let autoResult: HostResult | null = null;
 let showAuto = false;
+let layoutDiff: LayoutDiff | null = null;
+let diffHighlightEnabled = true;
 let pointerDown: { x: number; y: number; pointerId: number; button: number } | null = null;
 let pointerMoved = false;
 let highlightedRemovalId: string | null = null;
@@ -143,6 +156,10 @@ function bindUi(): void {
   elements.toggleLayout.addEventListener('click', () => toggleLayout());
   elements.barToggle.addEventListener('click', () => toggleLayout());
   elements.barResult.addEventListener('click', () => showResultCard());
+  elements.diffToggle.addEventListener('change', () => setDiffHighlight(elements.diffToggle.checked));
+  elements.barDiffToggle.addEventListener('change', () =>
+    setDiffHighlight(elements.barDiffToggle.checked),
+  );
   elements.restartCancel.addEventListener('click', () => closeRestartConfirm());
   elements.restartConfirm.addEventListener('click', () => confirmRestart());
   elements.restartOverlay.addEventListener('click', (event) => {
@@ -307,6 +324,8 @@ function resetGame(): void {
   lastPointer = null;
   autoResult = null;
   showAuto = false;
+  layoutDiff = null;
+  diffHighlightEnabled = true;
   pointerDown = null;
   pointerMoved = false;
   highlightedRemovalId = null;
@@ -317,10 +336,8 @@ function resetGame(): void {
   elements.finishOverlay.classList.remove('visible');
   elements.finishBar.classList.remove('visible');
   elements.finishCompare.textContent = '';
-  elements.toggleLayout.disabled = true;
-  elements.toggleLayout.textContent = 'Показать авторасчёт';
-  elements.barToggle.disabled = true;
-  elements.barToggle.textContent = 'Показать авторасчёт';
+  elements.diffSummary.textContent = '';
+  updateFinishUi();
   clearMessage();
   updateTimerDisplay();
   updateHud();
@@ -629,9 +646,85 @@ function manualRenderPlacements(): RenderPlacement[] {
   return result;
 }
 
+function autoRenderPlacements(): RenderPlacement[] {
+  if (!autoResult?.ok || !autoResult.finalLayout) {
+    return [];
+  }
+  const result: RenderPlacement[] = [];
+  for (const pallet of autoResult.finalLayout.pallets) {
+    for (const placement of pallet.placements) {
+      result.push({
+        itemId: placement.itemId,
+        typeId: placement.typeId,
+        palletId: placement.palletId,
+        orientation: placement.orientation,
+        origin: placement.origin,
+        size: placement.size,
+      });
+    }
+  }
+  return result;
+}
+
+function highlightedFor(side: 'manual' | 'auto'): Set<string> | undefined {
+  if (!finished || !diffHighlightEnabled || !layoutDiff) {
+    return undefined;
+  }
+  return side === 'manual' ? layoutDiff.manualUnmatched : layoutDiff.autoUnmatched;
+}
+
 function updatePlacementsScene(): void {
   highlightedRemovalId = null;
-  scene.renderPlacements(manualRenderPlacements());
+  scene.renderPlacements(manualRenderPlacements(), highlightedFor('manual'));
+}
+
+function renderFinishedView(): void {
+  if (!finished) {
+    return;
+  }
+  if (showAuto && autoResult?.ok && autoResult.finalLayout) {
+    highlightedRemovalId = null;
+    scene.renderPlacements(autoRenderPlacements(), highlightedFor('auto'));
+  } else {
+    updatePlacementsScene();
+  }
+}
+
+function hasAutoLayout(): boolean {
+  return finished && Boolean(autoResult?.ok && autoResult.finalLayout && layoutDiff);
+}
+
+function updateFinishUi(): void {
+  const hasAuto = hasAutoLayout();
+  const label = showAuto && hasAuto ? 'Показать мою раскладку' : 'Показать авторасчёт';
+  elements.toggleLayout.textContent = label;
+  elements.barToggle.textContent = label;
+  elements.toggleLayout.disabled = !hasAuto;
+  elements.barToggle.disabled = !hasAuto;
+  elements.diffControls.classList.toggle('hidden', !hasAuto);
+  elements.barDiffWrap.classList.toggle('hidden', !hasAuto);
+  elements.diffToggle.disabled = !hasAuto;
+  elements.barDiffToggle.disabled = !hasAuto;
+  elements.diffToggle.checked = diffHighlightEnabled;
+  elements.barDiffToggle.checked = diffHighlightEnabled;
+  if (!hasAuto || !layoutDiff) {
+    elements.diffSummary.textContent = '';
+    return;
+  }
+  const manualCount = layoutDiff.manualUnmatched.size;
+  const autoCount = layoutDiff.autoUnmatched.size;
+  elements.diffSummary.textContent =
+    manualCount === 0 && autoCount === 0
+      ? 'Раскладки совпадают — отличий нет'
+      : `Отличия: ${manualCount} в вашей раскладке · ${autoCount} в авторасчёте`;
+}
+
+function setDiffHighlight(enabled: boolean): void {
+  diffHighlightEnabled = enabled;
+  if (finished) {
+    renderFinishedView();
+  }
+  updateFinishUi();
 }
 
 function resumeTimerIfNeeded(): void {
@@ -737,6 +830,8 @@ function finishGame(): void {
   clearRemovalHighlight();
   scene.updateGhost(null);
   updateHud();
+  layoutDiff = null;
+  diffHighlightEnabled = true;
 
   const layout = {
     placements,
@@ -782,12 +877,9 @@ function finishGame(): void {
   elements.finishDetails.textContent = details.join('\n');
   elements.finishCompare.textContent = 'Считаем авторасчёт…';
   elements.finishBar.classList.remove('visible');
-  elements.toggleLayout.disabled = true;
-  elements.toggleLayout.textContent = 'Показать авторасчёт';
-  elements.barToggle.disabled = true;
-  elements.barToggle.textContent = 'Показать авторасчёт';
   autoResult = null;
   showAuto = false;
+  updateFinishUi();
   elements.finishOverlay.classList.add('visible');
 
   window.setTimeout(() => {
@@ -802,20 +894,26 @@ function finishGame(): void {
       autoResult = result;
       const autoEval = result.evaluation;
       if (result.ok && autoEval && result.finalLayout) {
+        layoutDiff = computeLayoutDiff(
+          manualDiffPlacements(manualRenderPlacements()),
+          autoDiffPlacements(result.finalLayout),
+        );
         elements.finishCompare.textContent =
           `Авторасчёт (Beam-4 + EMS): ${autoEval.placedCount}/${autoEval.totalItemCount}, ` +
           `статус «${statusLabel(result.status)}», нарушений ${autoEval.violations.length}. ` +
-          'Нажмите «Показать авторасчёт», чтобы осмотреть раскладку.';
-        elements.toggleLayout.disabled = false;
-        elements.barToggle.disabled = false;
+          'Нажмите «Показать авторасчёт», чтобы осмотреть раскладку и отличия.';
       } else {
+        layoutDiff = null;
         elements.finishCompare.textContent =
           `Авторасчёт недоступен: ${result.error?.message ?? 'неизвестная ошибка'}.`;
       }
+      updateFinishUi();
     } catch (error) {
       if (finished) {
+        layoutDiff = null;
         elements.finishCompare.textContent =
           `Авторасчёт недоступен: ${error instanceof Error ? error.message : String(error)}.`;
+        updateFinishUi();
       }
     }
   }, 60);
@@ -826,40 +924,23 @@ function toggleLayout(): void {
     return;
   }
   showAuto = !showAuto;
-  const label = showAuto ? 'Показать мою раскладку' : 'Показать авторасчёт';
-  elements.toggleLayout.textContent = label;
-  elements.barToggle.textContent = label;
-  if (showAuto) {
-    const autoPlacements: RenderPlacement[] = [];
-    for (const pallet of autoResult.finalLayout.pallets) {
-      for (const placement of pallet.placements) {
-        autoPlacements.push({
-          itemId: placement.itemId,
-          typeId: placement.typeId,
-          palletId: placement.palletId,
-          orientation: placement.orientation,
-          origin: placement.origin,
-          size: placement.size,
-        });
-      }
-    }
-    scene.renderPlacements(autoPlacements);
-    document.body.classList.add('viewing-auto');
-    elements.finishOverlay.classList.remove('visible');
-    elements.finishBar.classList.add('visible');
-  } else {
-    document.body.classList.remove('viewing-auto');
-    updatePlacementsScene();
-  }
+  renderFinishedView();
+  document.body.classList.add('viewing-auto');
+  elements.finishOverlay.classList.remove('visible');
+  elements.finishBar.classList.add('visible');
+  updateFinishUi();
 }
 
 function showResultCard(): void {
   if (!finished) {
     return;
   }
+  showAuto = false;
   document.body.classList.remove('viewing-auto');
   elements.finishBar.classList.remove('visible');
   elements.finishOverlay.classList.add('visible');
+  updatePlacementsScene();
+  updateFinishUi();
 }
 
 function requestRestart(): void {

@@ -85,6 +85,11 @@
       </aside>
 
       <nav id="finish-bar" class="finish-bar panel" aria-label="Просмотр результата">
+        <label id="bar-diff-wrap" class="diff-toggle bar-diff hidden" title="Подсветить отличия">
+          <input type="checkbox" id="bar-diff-toggle" checked disabled />
+          <span class="diff-swatch" aria-hidden="true"></span>
+          <span>Отличия</span>
+        </label>
         <button id="bar-toggle-btn" class="tool-btn text-btn" disabled>Показать авторасчёт</button>
         <button id="bar-result-btn" class="tool-btn text-btn">Результат</button>
         <button id="bar-restart-btn" class="tool-btn primary text-btn">Начать заново</button>
@@ -116,6 +121,14 @@
           <div id="finish-status" class="finish-status"></div>
           <div id="finish-details" class="finish-details"></div>
           <div class="finish-compare" id="finish-compare">Считаем авторасчёт…</div>
+          <div id="diff-controls" class="diff-controls hidden">
+            <label class="diff-toggle">
+              <input type="checkbox" id="diff-toggle" checked disabled />
+              <span class="diff-swatch" aria-hidden="true"></span>
+              <span>Подсветить отличия</span>
+            </label>
+            <div id="diff-summary" class="diff-summary"></div>
+          </div>
           <div class="finish-actions">
             <button id="toggle-layout-btn" class="tool-btn text-btn" disabled>Показать авторасчёт</button>
             <button id="finish-restart-btn" class="tool-btn primary text-btn">Начать заново</button>

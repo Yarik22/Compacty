@@ -191,7 +191,7 @@ export class PackingScene {
     this.fitCamera();
   }
 
-  renderPlacements(placements: RenderPlacement[]): void {
+  renderPlacements(placements: RenderPlacement[], highlightedIds?: Set<string>): void {
     this.clearBoxes();
     this.pickables = [...this.basePickables];
 
@@ -201,6 +201,7 @@ export class PackingScene {
         continue;
       }
       const color = this.typeColors.get(placement.typeId) ?? new THREE.Color(0x8fa3bf);
+      const highlighted = highlightedIds?.has(placement.itemId) ?? false;
       const size = placement.size;
       const geometry = new THREE.BoxGeometry(
         Math.max(0.001, size.width * SCALE - 0.002),
@@ -208,8 +209,10 @@ export class PackingScene {
         Math.max(0.001, size.depth * SCALE - 0.002),
       );
       const material = new THREE.MeshStandardMaterial({
-        color,
-        roughness: 0.55,
+        color: highlighted ? 0xf472d0 : color,
+        emissive: highlighted ? 0xf472d0 : 0x000000,
+        emissiveIntensity: highlighted ? 0.55 : 0,
+        roughness: 0.5,
         metalness: 0.04,
       });
       this.boxMaterials.set(placement.itemId, material);
@@ -225,7 +228,11 @@ export class PackingScene {
 
       const edges = new THREE.LineSegments(
         new THREE.EdgesGeometry(geometry),
-        new THREE.LineBasicMaterial({ color: 0x0b0d11, transparent: true, opacity: 0.35 }),
+        new THREE.LineBasicMaterial({
+          color: highlighted ? 0xffe3f8 : 0x0b0d11,
+          transparent: true,
+          opacity: highlighted ? 0.75 : 0.35,
+        }),
       );
       edges.position.copy(mesh.position);
       this.boxesRoot.add(edges);
