@@ -1,3 +1,6 @@
+using Compacty.Palletization.Geometry;
+using Compacty.Palletization.Optimization;
+
 namespace Compacty.Palletization.Tests;
 
 /// <summary>Regression tests for the V1 automatic layout quality criteria.</summary>
@@ -29,6 +32,53 @@ public sealed class AutoLayoutQualityTests
         Assert.All(
             result.FinalLayout!.AllPlacements,
             p => Assert.Contains(p.Orientation, new[] { Orientation.WDH, Orientation.DWH }));
+
+        var pallet = request.Pallets![0];
+        var boxes = result.FinalLayout.AllPlacements.Select(p =>
+        {
+            var size = request.ItemTypes.Single(t => t.Id == new ItemTypeId("tile")).Size;
+            return OrientationGeometry.Place(size, p.Orientation, p.Origin);
+        }).ToArray();
+        var surface = SurfaceQuality.Evaluate(new[] { pallet }, new[] { boxes });
+        Assert.Equal(1.0, surface.Coverage, 6);
+        Assert.Equal(1.0, surface.WorstPalletCoverage, 6);
+        Assert.Equal(1.0, surface.PerimeterCoverage, 6);
+    }
+
+    [Fact]
+    public void Chunks_AreAssembledBottomUp_EvenWhenLaterChunkHasLargerBox()
+    {
+        var pallets = new[] { TestHelpers.Pallet("p1", 600, 400, 1000) };
+        var types = new[]
+        {
+            TestHelpers.Type("small", 300, 200, 100),
+            TestHelpers.Type("big", 600, 400, 100),
+        };
+        var items = new[]
+        {
+            TestHelpers.Item("s1", "small"),
+            TestHelpers.Item("s2", "small"),
+            TestHelpers.Item("s3", "small"),
+            TestHelpers.Item("s4", "small"),
+            TestHelpers.Item("b1", "big"),
+        };
+        // Four small boxes form chunk 1 (24M mm3); the big box forms chunk 2.
+        var settings = TestHelpers.DefaultSettings(maxChunkVolume: 25_000_000);
+        var request = TestHelpers.Request(types, items, settings: settings, pallets: pallets);
+
+        var result = new PalletizationEngine().Solve(request);
+
+        Assert.Equal(PalletizationStatus.Solved, result.Status);
+        Assert.Equal(5, result.Evaluation!.PlacedCount);
+        TestHelpers.AssertValid(result, request);
+        Assert.Equal(
+            new[]
+            {
+                new ItemId("s1"), new ItemId("s2"), new ItemId("s3"), new ItemId("s4"), new ItemId("b1"),
+            },
+            TestHelpers.PickedItemIds(result).ToArray());
+        var big = result.FinalLayout!.AllPlacements.Single(p => p.ItemId == new ItemId("b1"));
+        Assert.True(big.Origin.Z > 0, "later-chunk big box must rest on the earlier chunk, not start a tower below it");
     }
 
     [Fact]

@@ -1,5 +1,6 @@
 using Compacty.Palletization.Domain;
 using Compacty.Palletization.Geometry;
+using Compacty.Palletization.Picking;
 using Compacty.Palletization.Rules;
 
 namespace Compacty.Palletization.Optimization;
@@ -25,7 +26,7 @@ internal static class SurfaceColumnPlanner
     private const int MaxClassesInTiledSubset = 4;
     private const int MaxLeftoverForCompletion = 22;
     private const int MaxHeightExclusions = 3;
-    private const int MaxCompletionCandidates = 128;
+    private const int MaxCompletionCandidates = 32;
 
     // 90-degree rotated cell recipes produce the same canonical column classes and height
     // multisets, so each complementary pair only needs to be evaluated once.
@@ -55,11 +56,12 @@ internal static class SurfaceColumnPlanner
 
         PlacementSolution? bestSolution = null;
         SurfaceQualityReport? bestQuality = null;
+        var chunkIndices = ChunkSplitter.GetItemChunkIndices(problem);
         var seenModeSignatures = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (cellWidth, cellDepth) in CellModes)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var bricks = BuildBricks(problem, cellWidth, cellDepth, cancellationToken);
+            var bricks = BuildBricks(problem, cellWidth, cellDepth, chunkIndices, cancellationToken);
             if (bricks.Count == 0)
             {
                 continue;
@@ -263,7 +265,7 @@ internal static class SurfaceColumnPlanner
         }
 
         if (bestQuality is null ||
-            SurfaceAwareOptimizer.CompareQuality(quality, bestQuality) < 0)
+            SurfaceAwareOptimizer.CompareQualityForSelection(quality, bestQuality) < 0)
         {
             bestSolution = candidate;
             bestQuality = quality;
@@ -489,7 +491,7 @@ internal static class SurfaceColumnPlanner
             }
 
             if (bestQuality is null ||
-                SurfaceAwareOptimizer.CompareQuality(completed.Quality, bestQuality) < 0)
+                SurfaceAwareOptimizer.CompareQualityForSelection(completed.Quality, bestQuality) < 0)
             {
                 bestSolution = completed.Solution;
                 bestQuality = completed.Quality;
@@ -523,10 +525,23 @@ internal static class SurfaceColumnPlanner
         }
 
         var catalog = problem.Catalog;
+        var chunkIndices = ChunkSplitter.GetItemChunkIndices(problem);
+        var chunkByItemId = new Dictionary<ItemId, int>(problem.Items.Count);
+        for (var i = 0; i < problem.Items.Count; i++)
+        {
+            chunkByItemId[problem.Items[i].Id] = chunkIndices[i];
+        }
+
         var orders = new List<List<ItemId>>
         {
             leftoverItems
                 .OrderByDescending(id => (long)catalog.GetSize(id).Width * catalog.GetSize(id).Depth)
+                .ThenByDescending(id => catalog.GetSize(id).Height)
+                .ThenBy(id => id.Value, StringComparer.Ordinal)
+                .ToList(),
+            leftoverItems
+                .OrderBy(id => chunkByItemId[id])
+                .ThenByDescending(id => (long)catalog.GetSize(id).Width * catalog.GetSize(id).Depth)
                 .ThenByDescending(id => catalog.GetSize(id).Height)
                 .ThenBy(id => id.Value, StringComparer.Ordinal)
                 .ToList(),
@@ -536,10 +551,20 @@ internal static class SurfaceColumnPlanner
             .ThenByDescending(id => (long)catalog.GetSize(id).Width * catalog.GetSize(id).Depth)
             .ThenBy(id => id.Value, StringComparer.Ordinal)
             .ToList());
+        orders.Add(leftoverItems
+            .OrderBy(id => chunkByItemId[id])
+            .ThenByDescending(id => catalog.GetSize(id).Height)
+            .ThenByDescending(id => (long)catalog.GetSize(id).Width * catalog.GetSize(id).Depth)
+            .ThenBy(id => id.Value, StringComparer.Ordinal)
+            .ToList());
         if (leftoverItems.Count <= 6)
         {
             orders.Add(leftoverItems
                 .OrderBy(id => id.Value, StringComparer.Ordinal)
+                .ToList());
+            orders.Add(leftoverItems
+                .OrderBy(id => chunkByItemId[id])
+                .ThenBy(id => id.Value, StringComparer.Ordinal)
                 .ToList());
         }
 
@@ -551,8 +576,9 @@ internal static class SurfaceColumnPlanner
             : new[] { 0 };
         foreach (var minPalletIndex in restrictedPasses)
         {
-            foreach (var order in orders)
+            for (var orderIndex = 0; orderIndex < orders.Count; orderIndex++)
             {
+                var order = orders[orderIndex];
                 cancellationToken.ThrowIfCancellationRequested();
                 var orderKey = $"{minPalletIndex}:{string.Join('|', order.Select(id => id.Value))}";
                 if (!seenOrders.Add(orderKey))
@@ -560,67 +586,35 @@ internal static class SurfaceColumnPlanner
                     continue;
                 }
 
-                var options = new SurfaceRunOptions(
-                    SurfaceItemOrder.InputOrder,
-                    SurfaceObjective.FinalQuality,
-                    MaxExactCandidates: MaxCompletionCandidates,
-                    MinPalletIndex: minPalletIndex);
-                var builder = new SurfacePlacementBuilder(
+                // Constrained greedy pass: never rests on a later chunk.
+                var constrained = TryGreedyCompletion(
                     problem,
                     rules,
                     candidateGenerator,
-                    options,
-                    corePlacements);
-                var candidatesEvaluated = 0;
-                var allPlaced = true;
-                foreach (var itemId in order)
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var item = catalog.GetItem(itemId);
-                    var size = catalog.GetSize(itemId);
-                    var allowed = AutoOrientationPolicy.GetAllowedOrientations(catalog, itemId);
-                    var orientedSizes = OrientationGeometry.DistinctAllowed(size, allowed);
-                    if (orientedSizes.Count == 0)
-                    {
-                        allPlaced = false;
-                        break;
-                    }
+                    corePlacements,
+                    order,
+                    minPalletIndex,
+                    enforceChunkOrder: true,
+                    chunkIndices,
+                    cancellationToken);
+                ConsiderCompletion(ref bestSolution, ref bestQuality, constrained);
 
-                    var rejections = new CandidateRejectionCounter();
-                    if (!builder.TryPlace(
-                            item,
-                            orientedSizes,
-                            ref rejections,
-                            ref candidatesEvaluated,
-                            out _))
-                    {
-                        allPlaced = false;
-                        break;
-                    }
-                }
-
-                if (!allPlaced)
+                // Legacy greedy order followed by a vertical-layer repair can recover flat
+                // columns where the greedy path temporarily puts a later-chunk base under an
+                // earlier-chunk layer (for example a 600x400 box under four 300x200 boxes).
+                if (leftoverItems.Count <= 16 && orderIndex < 2)
                 {
-                    continue;
-                }
-
-                var placements = builder.Placements.ToList();
-                if (placements.Count != problem.Items.Count ||
-                    !ValidatePlacements(problem, rules, placements, cancellationToken))
-                {
-                    continue;
-                }
-
-                var solution = new PlacementSolution(
-                    placements,
-                    Array.Empty<UnplacedItem>(),
-                    new OptimizationDiagnostics(candidatesEvaluated, placements.Count, placements.Count));
-                var quality = SurfaceAwareOptimizer.EvaluateSolution(problem, solution);
-                if (bestQuality is null ||
-                    SurfaceAwareOptimizer.CompareQuality(quality, bestQuality) < 0)
-                {
-                    bestSolution = solution;
-                    bestQuality = quality;
+                    var repaired = TryGreedyCompletion(
+                        problem,
+                        rules,
+                        candidateGenerator,
+                        corePlacements,
+                        order,
+                        minPalletIndex,
+                        enforceChunkOrder: false,
+                        chunkIndices,
+                        cancellationToken);
+                    ConsiderCompletion(ref bestSolution, ref bestQuality, repaired);
                 }
             }
 
@@ -631,6 +625,106 @@ internal static class SurfaceColumnPlanner
         }
 
         return (bestSolution, bestQuality);
+    }
+
+    private static void ConsiderCompletion(
+        ref PlacementSolution? bestSolution,
+        ref SurfaceQualityReport? bestQuality,
+        (PlacementSolution? Solution, SurfaceQualityReport? Quality) candidate)
+    {
+        if (candidate.Solution is null || candidate.Quality is null)
+        {
+            return;
+        }
+
+        if (bestQuality is null ||
+            SurfaceAwareOptimizer.CompareQualityForSelection(candidate.Quality, bestQuality) < 0)
+        {
+            bestSolution = candidate.Solution;
+            bestQuality = candidate.Quality;
+        }
+    }
+
+    private static (PlacementSolution? Solution, SurfaceQualityReport? Quality) TryGreedyCompletion(
+        PalletizationProblem problem,
+        RuleSet rules,
+        ICandidateGenerator candidateGenerator,
+        IReadOnlyList<Placement> corePlacements,
+        IReadOnlyList<ItemId> order,
+        int minPalletIndex,
+        bool enforceChunkOrder,
+        int[] chunkIndices,
+        CancellationToken cancellationToken)
+    {
+        var catalog = problem.Catalog;
+        var options = new SurfaceRunOptions(
+            SurfaceItemOrder.InputOrder,
+            SurfaceObjective.FinalQuality,
+            MaxExactCandidates: MaxCompletionCandidates,
+            MinPalletIndex: minPalletIndex,
+            EnforceChunkOrder: enforceChunkOrder);
+        var builder = new SurfacePlacementBuilder(
+            problem,
+            rules,
+            candidateGenerator,
+            options,
+            corePlacements);
+        var candidatesEvaluated = 0;
+        var allPlaced = true;
+        foreach (var itemId in order)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var item = catalog.GetItem(itemId);
+            var size = catalog.GetSize(itemId);
+            var allowed = AutoOrientationPolicy.GetAllowedOrientations(catalog, itemId);
+            var orientedSizes = OrientationGeometry.DistinctAllowed(size, allowed);
+            if (orientedSizes.Count == 0)
+            {
+                allPlaced = false;
+                break;
+            }
+
+            var rejections = new CandidateRejectionCounter();
+            if (!builder.TryPlace(
+                    item,
+                    orientedSizes,
+                    ref rejections,
+                    ref candidatesEvaluated,
+                    out _))
+            {
+                allPlaced = false;
+                break;
+            }
+        }
+
+        if (!allPlaced)
+        {
+            return (null, null);
+        }
+
+        var placements = builder.Placements.ToList();
+        if (!enforceChunkOrder)
+        {
+            var repaired = SurfaceChunkRepair.TryRepair(problem, placements, chunkIndices);
+            if (repaired is null)
+            {
+                return (null, null);
+            }
+
+            placements = repaired;
+        }
+
+        if (placements.Count != problem.Items.Count ||
+            !ValidatePlacements(problem, rules, placements, cancellationToken))
+        {
+            return (null, null);
+        }
+
+        var solution = new PlacementSolution(
+            placements,
+            Array.Empty<UnplacedItem>(),
+            new OptimizationDiagnostics(candidatesEvaluated, placements.Count, placements.Count));
+        return (solution, SurfaceAwareOptimizer.EvaluateSolution(problem, solution));
     }
 
     private static bool ValidatePlacements(
@@ -698,6 +792,7 @@ internal static class SurfaceColumnPlanner
         PalletizationProblem problem,
         int cellWidth,
         int cellDepth,
+        int[] chunkIndices,
         CancellationToken cancellationToken)
     {
         var catalog = problem.Catalog;
@@ -785,7 +880,13 @@ internal static class SurfaceColumnPlanner
             }
 
             used[i] = true;
-            bricks.Add(new ColumnBrick(cellWidth, cellDepth, size.Height, subs, CanRotate: true));
+            bricks.Add(new ColumnBrick(
+                cellWidth,
+                cellDepth,
+                size.Height,
+                subs,
+                CanRotate: true,
+                ChunkIndex: chunkIndices[i]));
         }
 
         if (cellWidth % 2 == 0)
@@ -836,15 +937,18 @@ internal static class SurfaceColumnPlanner
                 oriented.Depth,
                 oriented.Height,
                 subs,
-                CanRotateBrick(subs)));
+                CanRotateBrick(subs),
+                ChunkIndex: chunkIndices[i]));
         }
 
         return bricks;
 
         void AddGroups(int subWidth, int subDepth, int groupSize, int layout)
         {
-            var groups = new Dictionary<(int Height, Orientation Orientation), List<int>>();
-            var order = new List<(int Height, Orientation Orientation)>();
+            // Bricks must not mix chunks: chunks are assembled bottom-up, so every brick
+            // (a single horizontal layer) belongs to exactly one chunk.
+            var groups = new Dictionary<(int Chunk, int Height, Orientation Orientation), List<int>>();
+            var order = new List<(int Chunk, int Height, Orientation Orientation)>();
             for (var i = 0; i < problem.Items.Count; i++)
             {
                 if (used[i])
@@ -859,7 +963,7 @@ internal static class SurfaceColumnPlanner
                     continue;
                 }
 
-                var key = (size.Height, orientation.Value);
+                var key = (chunkIndices[i], size.Height, orientation.Value);
                 if (!groups.TryGetValue(key, out var list))
                 {
                     list = new List<int>();
@@ -872,7 +976,9 @@ internal static class SurfaceColumnPlanner
 
             order.Sort((a, b) =>
             {
-                var result = b.Height.CompareTo(a.Height);
+                var result = a.Chunk.CompareTo(b.Chunk);
+                if (result != 0) return result;
+                result = b.Height.CompareTo(a.Height);
                 if (result != 0) return result;
                 return ((int)a.Orientation).CompareTo((int)b.Orientation);
             });
@@ -914,7 +1020,13 @@ internal static class SurfaceColumnPlanner
                         used[list[offset + k]] = true;
                     }
 
-                    bricks.Add(new ColumnBrick(cellWidth, cellDepth, key.Height, subs, CanRotate: true));
+                    bricks.Add(new ColumnBrick(
+                        cellWidth,
+                        cellDepth,
+                        key.Height,
+                        subs,
+                        CanRotate: true,
+                        ChunkIndex: key.Chunk));
                     offset += groupSize;
                 }
 
@@ -1329,6 +1441,14 @@ internal static class SurfaceColumnPlanner
                         continue;
                     }
 
+                    if (rng.Next(2000) == 0 &&
+                        EvaluateHeights(problem, plan, heights) is { } kickedQuality)
+                    {
+                        currentSpread = candidateSpread;
+                        currentQuality = kickedQuality;
+                        continue;
+                    }
+
                     assignment[b].RemoveAt(assignment[b].Count - 1);
                     assignment[a].Insert(brickPosition, brickIndex);
                     heights[a] += brickHeight;
@@ -1384,6 +1504,14 @@ internal static class SurfaceColumnPlanner
                         continue;
                     }
 
+                    if (rng.Next(2000) == 0 &&
+                        EvaluateHeights(problem, plan, heights) is { } kickedQuality)
+                    {
+                        currentSpread = candidateSpread;
+                        currentQuality = kickedQuality;
+                        continue;
+                    }
+
                     assignment[a][ia] = brickA;
                     assignment[b][ib] = brickB;
                     heights[a] = oldA;
@@ -1396,6 +1524,7 @@ internal static class SurfaceColumnPlanner
                 continue;
             }
 
+            PolishAssignment(problem, plan, bricks, slotsByClass, assignment, heights);
             var quality = EvaluateHeights(problem, plan, heights);
             if (quality is null)
             {
@@ -1411,6 +1540,189 @@ internal static class SurfaceColumnPlanner
         }
 
         return best;
+    }
+
+    /// <summary>
+    /// Deterministic steepest-descent polish of a bumpy height partition: repeatedly applies the
+    /// best single-brick move or swap between columns of the same class on one pallet while the
+    /// area-weighted height dispersion decreases. This evens the front before the final quality
+    /// comparison without touching the chunk order (bricks are ordered by chunk on emission).
+    /// </summary>
+    private static void PolishAssignment(
+        PalletizationProblem problem,
+        PlanCandidate plan,
+        List<ColumnBrick> bricks,
+        int[][] slotsByClass,
+        List<int>[] assignment,
+        int[] heights)
+    {
+        const int maxSteps = 128;
+        var slotAreas = new double[plan.Slots.Length];
+        var palletAreas = new double[plan.UsedPallets];
+        var sumAH = new double[plan.UsedPallets];
+        var sumAH2 = new double[plan.UsedPallets];
+        for (var s = 0; s < plan.Slots.Length; s++)
+        {
+            var slot = plan.Slots[s];
+            var area = (double)slot.Width * slot.Depth;
+            slotAreas[s] = area;
+            palletAreas[slot.PalletIndex] += area;
+            sumAH[slot.PalletIndex] += area * heights[s];
+            sumAH2[slot.PalletIndex] += area * heights[s] * heights[s];
+        }
+
+        var currentSpread = 0.0;
+        for (var p = 0; p < plan.UsedPallets; p++)
+        {
+            currentSpread += sumAH2[p] - sumAH[p] * sumAH[p] / palletAreas[p];
+        }
+
+        for (var step = 0; step < maxSteps; step++)
+        {
+            var bestSpread = currentSpread - 1e-6;
+            var bestMove = false;
+            var bestSwap = false;
+            var bestA = -1;
+            var bestB = -1;
+            var bestIa = -1;
+            var bestIb = -1;
+            var bestHeightA = 0;
+
+            for (var c = 0; c < slotsByClass.Length; c++)
+            {
+                var classSlots = slotsByClass[c];
+                for (var ai = 0; ai < classSlots.Length; ai++)
+                {
+                    var a = classSlots[ai];
+                    for (var bi = ai + 1; bi < classSlots.Length; bi++)
+                    {
+                        var b = classSlots[bi];
+                        var palletIndex = plan.Slots[a].PalletIndex;
+                        if (palletIndex != plan.Slots[b].PalletIndex)
+                        {
+                            continue;
+                        }
+
+                        var palletLimit = problem.Pallets[palletIndex].MaxHeight;
+                        var areaA = slotAreas[a];
+                        var areaB = slotAreas[b];
+                        var palletArea = palletAreas[palletIndex];
+                        var oldPalletSpread = sumAH2[palletIndex] -
+                                              sumAH[palletIndex] * sumAH[palletIndex] / palletArea;
+                        var baseSpread = currentSpread - oldPalletSpread;
+                        var hA = heights[a];
+                        var hB = heights[b];
+                        // Move one brick from a to b.
+                        if (assignment[a].Count > 1)
+                        {
+                            for (var ia = 0; ia < assignment[a].Count; ia++)
+                            {
+                                var brickHeight = bricks[assignment[a][ia]].Height;
+                                var newA = hA - brickHeight;
+                                var newB = hB + brickHeight;
+                                if (newB > palletLimit || newA <= 0)
+                                {
+                                    continue;
+                                }
+
+                                var newAH = sumAH[palletIndex] +
+                                            areaA * (newA - hA) + areaB * (newB - hB);
+                                var newAH2 = sumAH2[palletIndex] +
+                                             areaA * ((double)newA * newA - hA * hA) +
+                                             areaB * ((double)newB * newB - hB * hB);
+                                var spread = baseSpread + newAH2 - newAH * newAH / palletArea;
+                                if (spread < bestSpread)
+                                {
+                                    bestSpread = spread;
+                                    bestMove = true;
+                                    bestSwap = false;
+                                    bestA = a;
+                                    bestB = b;
+                                    bestIa = ia;
+                                    bestHeightA = brickHeight;
+                                }
+                            }
+                        }
+
+                        // Swap one brick between a and b.
+                        for (var ia = 0; ia < assignment[a].Count; ia++)
+                        {
+                            var heightA = bricks[assignment[a][ia]].Height;
+                            for (var ib = 0; ib < assignment[b].Count; ib++)
+                            {
+                                var heightB = bricks[assignment[b][ib]].Height;
+                                if (heightA == heightB)
+                                {
+                                    continue;
+                                }
+
+                                var newA = hA - heightA + heightB;
+                                var newB = hB - heightB + heightA;
+                                if (newA > palletLimit || newB > palletLimit || newA <= 0 || newB <= 0)
+                                {
+                                    continue;
+                                }
+
+                                var newAH = sumAH[palletIndex] +
+                                            areaA * (newA - hA) + areaB * (newB - hB);
+                                var newAH2 = sumAH2[palletIndex] +
+                                             areaA * ((double)newA * newA - hA * hA) +
+                                             areaB * ((double)newB * newB - hB * hB);
+                                var spread = baseSpread + newAH2 - newAH * newAH / palletArea;
+                                if (spread < bestSpread)
+                                {
+                                    bestSpread = spread;
+                                    bestMove = false;
+                                    bestSwap = true;
+                                    bestA = a;
+                                    bestB = b;
+                                    bestIa = ia;
+                                    bestIb = ib;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!bestSwap && !bestMove)
+            {
+                break;
+            }
+
+            var pallet = plan.Slots[bestA].PalletIndex;
+            var oldBestA = heights[bestA];
+            var oldBestB = heights[bestB];
+            int newBestA;
+            int newBestB;
+            if (bestMove)
+            {
+                var brickIndex = assignment[bestA][bestIa];
+                assignment[bestA].RemoveAt(bestIa);
+                assignment[bestB].Add(brickIndex);
+                newBestA = oldBestA - bestHeightA;
+                newBestB = oldBestB + bestHeightA;
+            }
+            else
+            {
+                var brickA = assignment[bestA][bestIa];
+                var brickB = assignment[bestB][bestIb];
+                assignment[bestA][bestIa] = brickB;
+                assignment[bestB][bestIb] = brickA;
+                var heightA = bricks[brickA].Height;
+                var heightB = bricks[brickB].Height;
+                newBestA = oldBestA + heightB - heightA;
+                newBestB = oldBestB + heightA - heightB;
+            }
+
+            heights[bestA] = newBestA;
+            heights[bestB] = newBestB;
+            sumAH[pallet] += slotAreas[bestA] * (newBestA - oldBestA) +
+                             slotAreas[bestB] * (newBestB - oldBestB);
+            sumAH2[pallet] += slotAreas[bestA] * ((double)newBestA * newBestA - oldBestA * oldBestA) +
+                              slotAreas[bestB] * ((double)newBestB * newBestB - oldBestB * oldBestB);
+            currentSpread = bestSpread;
+        }
     }
 
     /// <summary>
@@ -1472,8 +1784,15 @@ internal static class SurfaceColumnPlanner
         int[] slotHeights)
     {
         var metrics = new List<PalletSurfaceMetrics>(plan.UsedPallets);
+        long totalBounding = 0;
+        long totalGap = 0;
         long totalRoof = 0;
         long totalOccupied = 0;
+        long totalFootprint = 0;
+        long totalPalletArea = 0;
+        long totalPalletPerimeter = 0;
+        double totalCoveredPerimeter = 0;
+        double worstCoverage = double.MaxValue;
         var maxDrop = 0;
         var maxTop = 0;
         var worstDeviation = 0.0;
@@ -1493,27 +1812,60 @@ internal static class SurfaceColumnPlanner
             var topHeight = 0;
             var minHeight = int.MaxValue;
             long occupied = 0;
+            long footprintArea = 0;
+            long coveredPerimeter = 0;
+            var minX = int.MaxValue;
+            var minY = int.MaxValue;
+            var maxX = int.MinValue;
+            var maxY = int.MinValue;
+            var slotCount = 0;
             for (var s = 0; s < plan.Slots.Length; s++)
             {
-                if (plan.Slots[s].PalletIndex != p)
+                var slot = plan.Slots[s];
+                if (slot.PalletIndex != p)
                 {
                     continue;
                 }
 
+                slotCount++;
                 var h = slotHeights[s];
                 if (h > topHeight) topHeight = h;
                 if (h < minHeight) minHeight = h;
-                occupied += (long)plan.Slots[s].Width * plan.Slots[s].Depth * h;
+                long area = (long)slot.Width * slot.Depth;
+                footprintArea += area;
+                occupied += area * h;
+                if (slot.X < minX) minX = slot.X;
+                if (slot.Y < minY) minY = slot.Y;
+                if (slot.X + slot.Width > maxX) maxX = slot.X + slot.Width;
+                if (slot.Y + slot.Depth > maxY) maxY = slot.Y + slot.Depth;
+                if (slot.X <= 0)
+                {
+                    coveredPerimeter += slot.Depth;
+                }
+
+                if (slot.X + slot.Width >= pallet.Width)
+                {
+                    coveredPerimeter += slot.Depth;
+                }
+
+                if (slot.Y <= 0)
+                {
+                    coveredPerimeter += slot.Width;
+                }
+
+                if (slot.Y + slot.Depth >= pallet.Depth)
+                {
+                    coveredPerimeter += slot.Width;
+                }
             }
 
-            if (topHeight == 0 || topHeight > pallet.MaxHeight)
+            if (slotCount == 0 || topHeight == 0 || topHeight > pallet.MaxHeight)
             {
                 return null;
             }
 
             long lowArea = 0;
             long deepArea = 0;
-            long footprintArea = 0;
             for (var s = 0; s < plan.Slots.Length; s++)
             {
                 var slot = plan.Slots[s];
@@ -1523,33 +1875,55 @@ internal static class SurfaceColumnPlanner
                 }
 
                 long area = (long)slot.Width * slot.Depth;
-                footprintArea += area;
                 var drop = topHeight - slotHeights[s];
                 if (drop > SurfaceQuality.DefaultTopEpsilonMm) lowArea += area;
                 if (drop > SurfaceQuality.DefaultDeepDepressionMm) deepArea += area;
             }
 
             var roofVolume = footprintArea * topHeight;
+            var bboxArea = (long)(maxX - minX) * (maxY - minY);
+            var boundingVolume = bboxArea * topHeight;
+            var gapVolume = Math.Max(0L, boundingVolume - roofVolume);
             var deviation = (double)lowArea / footprintArea;
             var deep = (double)deepArea / footprintArea;
             var fill = Math.Clamp((double)occupied / roofVolume, 0, 1);
             var palletDrop = topHeight - minHeight;
+            var lateralGap = boundingVolume > 0
+                ? Math.Clamp((double)gapVolume / boundingVolume, 0, 1)
+                : 0.0;
+            var palletArea = (long)pallet.Width * pallet.Depth;
+            var coverage = palletArea > 0
+                ? Math.Clamp((double)footprintArea / palletArea, 0, 1)
+                : 0.0;
+            var palletPerimeter = 2L * (pallet.Width + pallet.Depth);
+            var perimeterCoverage = palletPerimeter > 0
+                ? Math.Clamp((double)coveredPerimeter / palletPerimeter, 0, 1)
+                : 0.0;
             metrics.Add(new PalletSurfaceMetrics(
                 pallet,
-                plan.Slots.Count(slot => slot.PalletIndex == p),
+                slotCount,
                 topHeight,
                 minHeight,
                 palletDrop,
                 footprintArea,
-                roofVolume,
+                boundingVolume,
                 occupied,
                 Math.Clamp(deviation, 0, 1),
                 Math.Clamp(deep, 0, 1),
                 fill,
-                0));
+                lateralGap,
+                coverage,
+                perimeterCoverage));
 
+            totalBounding += boundingVolume;
+            totalGap += gapVolume;
             totalRoof += roofVolume;
             totalOccupied += occupied;
+            totalFootprint += footprintArea;
+            totalPalletArea += palletArea;
+            totalPalletPerimeter += palletPerimeter;
+            totalCoveredPerimeter += perimeterCoverage * palletPerimeter;
+            if (coverage < worstCoverage) worstCoverage = coverage;
             if (palletDrop > maxDrop) maxDrop = palletDrop;
             if (topHeight > maxTop) maxTop = topHeight;
             if (deviation > worstDeviation) worstDeviation = deviation;
@@ -1561,19 +1935,31 @@ internal static class SurfaceColumnPlanner
             return null;
         }
 
+        var aggregateGap = totalBounding > 0
+            ? Math.Clamp((double)totalGap / totalBounding, 0, 1)
+            : 0.0;
         var aggregateFill = totalRoof > 0 ? Math.Clamp((double)totalOccupied / totalRoof, 0, 1) : 0;
+        var aggregateCoverage = totalPalletArea > 0
+            ? Math.Clamp((double)totalFootprint / totalPalletArea, 0, 1)
+            : 0.0;
+        var aggregatePerimeter = totalPalletPerimeter > 0
+            ? Math.Clamp(totalCoveredPerimeter / totalPalletPerimeter, 0, 1)
+            : 0.0;
         return new SurfaceQualityReport(
             metrics.Count,
             maxDrop,
             Math.Clamp(worstDeviation, 0, 1),
             Math.Clamp(worstDeep, 0, 1),
-            0,
-            1,
+            aggregateGap,
+            1 - aggregateGap,
             aggregateFill,
             1,
             0,
             maxTop,
-            metrics);
+            metrics,
+            worstCoverage == double.MaxValue ? 0 : Math.Clamp(worstCoverage, 0, 1),
+            aggregateCoverage,
+            aggregatePerimeter);
     }
 
     private static List<Placement>? EmitCore(
@@ -1594,7 +1980,13 @@ internal static class SurfaceColumnPlanner
             var slot = plan.Slots[s];
             var pallet = problem.Pallets[slot.PalletIndex];
             var z = 0;
-            foreach (var brickIndex in assignment[s])
+            // Chunks are assembled bottom-up: every column stacks its bricks in chunk order
+            // (items inside one chunk may be reordered freely).
+            var orderedBricks = assignment[s]
+                .OrderBy(brickIndex => bricks[brickIndex].ChunkIndex)
+                .ThenBy(brickIndex => brickIndex)
+                .ToList();
+            foreach (var brickIndex in orderedBricks)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var brick = bricks[brickIndex];
@@ -1723,7 +2115,8 @@ internal static class SurfaceColumnPlanner
         int Height,
         SubBox[] Boxes,
         bool CanRotate,
-        int ClassIndex = -1)
+        int ClassIndex = -1,
+        int ChunkIndex = 0)
     {
         public long Volume => (long)Width * Depth * Height;
     }

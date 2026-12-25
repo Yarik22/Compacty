@@ -1,5 +1,6 @@
 using Compacty.Palletization.Domain;
 using Compacty.Palletization.Geometry;
+using Compacty.Palletization.Picking;
 using Compacty.Palletization.Rules;
 
 namespace Compacty.Palletization.Optimization;
@@ -25,6 +26,8 @@ internal sealed class SurfacePlacementBuilder
     private readonly SearchLayoutView _view;
     private readonly List<Vec3> _origins = new();
     private readonly SurfaceRunOptions _options;
+    private readonly Dictionary<ItemId, int> _chunkIndexByItemId;
+    private readonly PalletSurfaceMetrics?[] _currentMetrics;
 
     public SurfacePlacementBuilder(
         PalletizationProblem problem,
@@ -40,6 +43,13 @@ internal sealed class SurfacePlacementBuilder
         _problem = problem;
         _candidateGenerator = candidateGenerator;
         _options = options;
+        var chunkIndices = ChunkSplitter.GetItemChunkIndices(problem);
+        _chunkIndexByItemId = new Dictionary<ItemId, int>(problem.Items.Count);
+        for (var i = 0; i < problem.Items.Count; i++)
+        {
+            _chunkIndexByItemId[problem.Items[i].Id] = chunkIndices[i];
+        }
+
         _customRules = rules.PlacementRules
             .Where(rule => rule is not OrientationRule and not SupportRule)
             .ToArray();
@@ -78,31 +88,35 @@ internal sealed class SurfacePlacementBuilder
                 _placements.Add(placement);
             }
         }
-    }
 
-    public IReadOnlyList<Placement> Placements => _placements;
-
-    public SurfaceQualityReport EvaluateCurrentQuality()
-    {
-        var boxesByPallet = new Box3[_states.Length][];
+        _currentMetrics = new PalletSurfaceMetrics?[_states.Length];
         for (var palletIndex = 0; palletIndex < _states.Length; palletIndex++)
         {
             var state = _states[palletIndex];
+            if (state.Boxes.Count == 0)
+            {
+                continue;
+            }
+
             var boxes = new Box3[state.Boxes.Count];
-            for (var i = 0; i < state.Boxes.Count; i++)
+            for (var i = 0; i < boxes.Length; i++)
             {
                 boxes[i] = state.Boxes[i].Box;
             }
 
-            boxesByPallet[palletIndex] = boxes;
+            _currentMetrics[palletIndex] = SurfaceQuality.EvaluatePallet(
+                state.Pallet,
+                boxes,
+                boxes.Length,
+                SurfaceQuality.DefaultTopEpsilonMm,
+                SurfaceQuality.DefaultDeepDepressionMm);
         }
-
-        return SurfaceQuality.Evaluate(
-            _problem.Pallets,
-            boxesByPallet,
-            SurfaceQuality.DefaultTopEpsilonMm,
-            SurfaceQuality.DefaultDeepDepressionMm);
     }
+
+    public IReadOnlyList<Placement> Placements => _placements;
+
+    public SurfaceQualityReport EvaluateCurrentQuality() =>
+        SurfaceQuality.Combine(_problem.Pallets, _currentMetrics);
 
     public bool TryPlace(
         Item item,
@@ -179,87 +193,109 @@ internal sealed class SurfacePlacementBuilder
         }
 
         candidates.Sort((a, b) => CompareCheapCandidates(a, b, _options));
-        var take = Math.Min(_options.MaxExactCandidates, candidates.Count);
-        var evaluation = new CandidateEvaluationCache(_states);
-        var selected = candidates[0];
-        var selectedQuality = EvaluateCandidate(candidates[0], evaluation);
-        for (var i = 1; i < take; i++)
+        var take = _options.MaxExactCandidates;
+        var metricsScratch = new PalletSurfaceMetrics?[_states.Length];
+        var palletBuffers = new Box3[]?[_states.Length];
+        SurfaceCandidate? selected = null;
+        SurfaceQualityReport? selectedQuality = null;
+        PalletSurfaceMetrics? selectedMetrics = null;
+        var evaluated = 0;
+        foreach (var candidate in candidates)
         {
-            var candidate = candidates[i];
-            var quality = EvaluateCandidate(candidate, evaluation);
-            if (CompareExactQuality(candidate, quality, selected, selectedQuality, _options) < 0)
+            // Chunks are assembled bottom-up: a box must never rest on a box from a later
+            // chunk. This matters for seeded completion of column-planner leftovers.
+            var targetState = _states[candidate.PalletIndex];
+            if (_options.EnforceChunkOrder &&
+                !SupportsChunkOrder(item.Id, candidate.Box, targetState))
+            {
+                rejections.Record(CandidateRejection.Rule);
+                continue;
+            }
+
+            var buffer = palletBuffers[candidate.PalletIndex];
+            var count = targetState.Boxes.Count;
+            if (buffer is null)
+            {
+                buffer = new Box3[count + 1];
+                for (var b = 0; b < count; b++)
+                {
+                    buffer[b] = targetState.Boxes[b].Box;
+                }
+
+                palletBuffers[candidate.PalletIndex] = buffer;
+            }
+
+            buffer[count] = candidate.Box;
+            var changedMetrics = SurfaceQuality.EvaluatePallet(
+                targetState.Pallet,
+                buffer,
+                count + 1,
+                SurfaceQuality.DefaultTopEpsilonMm,
+                SurfaceQuality.DefaultDeepDepressionMm);
+            for (var p = 0; p < metricsScratch.Length; p++)
+            {
+                metricsScratch[p] = p == candidate.PalletIndex ? changedMetrics : _currentMetrics[p];
+            }
+
+            var quality = SurfaceQuality.Combine(_problem.Pallets, metricsScratch);
+            if (selected is null ||
+                CompareExactQuality(candidate, quality, selected.Value, selectedQuality!, _options) < 0)
             {
                 selected = candidate;
                 selectedQuality = quality;
+                selectedMetrics = changedMetrics;
+            }
+
+            evaluated++;
+            if (evaluated >= take)
+            {
+                break;
             }
         }
 
-        var selectedState = _states[selected.PalletIndex];
+        if (selected is null)
+        {
+            return false;
+        }
+
+        var chosen = selected.Value;
+        var selectedState = _states[chosen.PalletIndex];
         placement = new Placement(
             item.Id,
             selectedState.Pallet.Id,
-            selected.Orientation,
-            selected.Origin);
-        selectedState.Add(new PlacedBox(item.Id, selected.Box));
+            chosen.Orientation,
+            chosen.Origin);
+        selectedState.Add(new PlacedBox(item.Id, chosen.Box));
+        _currentMetrics[chosen.PalletIndex] = selectedMetrics;
         _placements.Add(placement);
         return true;
     }
 
-    private SurfaceQualityReport EvaluateCandidate(
-        in SurfaceCandidate candidate,
-        CandidateEvaluationCache cache)
+    private bool SupportsChunkOrder(ItemId itemId, Box3 box, PalletSearchState state)
     {
-        var palletIndex = candidate.PalletIndex;
-        var state = _states[palletIndex];
-        var buffer = cache.Buffers[palletIndex];
-        var count = state.Boxes.Count;
-        buffer[count] = candidate.Box;
-        var changedMetrics = SurfaceQuality.EvaluatePallet(
-            state.Pallet,
-            buffer,
-            count + 1,
-            SurfaceQuality.DefaultTopEpsilonMm,
-            SurfaceQuality.DefaultDeepDepressionMm);
-        var metrics = cache.Metrics;
-        for (var p = 0; p < metrics.Length; p++)
+        if (!_chunkIndexByItemId.TryGetValue(itemId, out var itemChunk))
         {
-            metrics[p] = p == palletIndex ? changedMetrics : cache.BaseMetrics[p];
+            return true;
         }
 
-        return SurfaceQuality.Combine(_problem.Pallets, metrics);
-    }
-
-    private sealed class CandidateEvaluationCache
-    {
-        public Box3[][] Buffers { get; }
-        public PalletSurfaceMetrics?[] BaseMetrics { get; }
-        public PalletSurfaceMetrics?[] Metrics { get; }
-
-        public CandidateEvaluationCache(PalletSearchState[] states)
+        foreach (var placed in state.Boxes)
         {
-            Buffers = new Box3[states.Length][];
-            BaseMetrics = new PalletSurfaceMetrics?[states.Length];
-            Metrics = new PalletSurfaceMetrics?[states.Length];
-            for (var p = 0; p < states.Length; p++)
+            var support = placed.Box;
+            if (support.MaxZ != box.MinZ ||
+                support.MaxX <= box.MinX || box.MaxX <= support.MinX ||
+                support.MaxY <= box.MinY || box.MaxY <= support.MinY)
             {
-                var state = states[p];
-                var buffer = new Box3[state.Boxes.Count + 1];
-                for (var i = 0; i < state.Boxes.Count; i++)
-                {
-                    buffer[i] = state.Boxes[i].Box;
-                }
+                continue;
+            }
 
-                Buffers[p] = buffer;
-                BaseMetrics[p] = state.Boxes.Count == 0
-                    ? null
-                    : SurfaceQuality.EvaluatePallet(
-                        state.Pallet,
-                        buffer,
-                        state.Boxes.Count,
-                        SurfaceQuality.DefaultTopEpsilonMm,
-                        SurfaceQuality.DefaultDeepDepressionMm);
+            if (_chunkIndexByItemId.TryGetValue(placed.ItemId, out var supportChunk) &&
+                supportChunk > itemChunk)
+            {
+                return false;
             }
         }
+
+        return true;
     }
 
     private static int CompareCheapCandidates(

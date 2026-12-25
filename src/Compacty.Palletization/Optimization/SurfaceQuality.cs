@@ -15,13 +15,17 @@ internal sealed record PalletSurfaceMetrics(
     double TopDeviation,
     double DeepDepressionRatio,
     double Fill,
-    double LateralGapRatio);
+    double LateralGapRatio,
+    double PalletCoverage,
+    double PerimeterCoverage);
 
 /// <summary>
 /// Deterministic surface/density metrics for the automatic palletization objective.
 /// The optimizer depends only on Geometry (HeightField/Box3), not on Analysis or Scoring.
 /// Empty floor outside the stack bounding box is not counted as a lateral gap; an empty column
-/// inside the bounding box is.
+/// inside the bounding box is. Coverage and perimeter coverage measure how much of each used
+/// pallet footprint/perimeter is occupied by the stack (the optimizer tries to fill the whole
+/// pallet rather than building a compact tower in a corner).
 /// </summary>
 internal sealed record SurfaceQualityReport(
     int UsedPalletCount,
@@ -34,9 +38,27 @@ internal sealed record SurfaceQualityReport(
     double Balance,
     double Imbalance,
     int MaxTopHeightMm,
-    IReadOnlyList<PalletSurfaceMetrics> Pallets)
+    IReadOnlyList<PalletSurfaceMetrics> Pallets,
+    double WorstPalletCoverage,
+    double Coverage,
+    double PerimeterCoverage)
 {
     public double TopPlateauShare => 1.0 - WorstTopDeviation;
+
+    public bool SatisfiesV1Thresholds => V1FailureCount == 0;
+
+    public int V1FailureCount
+    {
+        get
+        {
+            var failures = 0;
+            if (MaxDropMm > SurfaceQuality.V1MaxDropMm) failures++;
+            if (WorstTopDeviation > SurfaceQuality.V1WorstTopDeviation) failures++;
+            if (LateralGapRatio > SurfaceQuality.V1LateralGapRatio) failures++;
+            if (Fill < SurfaceQuality.V1Fill) failures++;
+            return failures;
+        }
+    }
 
     public static SurfaceQualityReport Empty { get; } = new(
         UsedPalletCount: 0,
@@ -49,13 +71,20 @@ internal sealed record SurfaceQualityReport(
         Balance: 1,
         Imbalance: 0,
         MaxTopHeightMm: 0,
-        Pallets: Array.Empty<PalletSurfaceMetrics>());
+        Pallets: Array.Empty<PalletSurfaceMetrics>(),
+        WorstPalletCoverage: 0,
+        Coverage: 0,
+        PerimeterCoverage: 0);
 }
 
 internal static class SurfaceQuality
 {
     public const int DefaultTopEpsilonMm = 50;
     public const int DefaultDeepDepressionMm = 150;
+    public const int V1MaxDropMm = 150;
+    public const double V1WorstTopDeviation = 0.10;
+    public const double V1LateralGapRatio = 0.03;
+    public const double V1Fill = 0.80;
 
     public static SurfaceQualityReport Evaluate(
         IReadOnlyList<PalletSpec> pallets,
@@ -171,9 +200,14 @@ internal static class SurfaceQuality
         long footprintArea = 0;
         long lowArea = 0;
         long deepArea = 0;
+        long coveredPerimeter = 0;
         for (var ix = 0; ix < field.CellCountX; ix++)
         {
-            var dx = field.XEdges[ix + 1] - field.XEdges[ix];
+            var x0 = field.XEdges[ix];
+            var x1 = field.XEdges[ix + 1];
+            var dx = x1 - x0;
+            var touchesLeft = x0 <= 0 && x1 > 0;
+            var touchesRight = x0 < pallet.Width && x1 >= pallet.Width;
             for (var iy = 0; iy < field.CellCountY; iy++)
             {
                 var h = field.GetHeight(ix, iy);
@@ -182,7 +216,9 @@ internal static class SurfaceQuality
                     continue;
                 }
 
-                var dy = field.YEdges[iy + 1] - field.YEdges[iy];
+                var y0 = field.YEdges[iy];
+                var y1 = field.YEdges[iy + 1];
+                var dy = y1 - y0;
                 var area = (long)dx * dy;
                 footprintArea += area;
                 var drop = topHeight - h;
@@ -194,6 +230,26 @@ internal static class SurfaceQuality
                 if (drop > deepDepressionMm)
                 {
                     deepArea += area;
+                }
+
+                if (touchesLeft)
+                {
+                    coveredPerimeter += dy;
+                }
+
+                if (touchesRight)
+                {
+                    coveredPerimeter += dy;
+                }
+
+                if (y0 <= 0 && y1 > 0)
+                {
+                    coveredPerimeter += dx;
+                }
+
+                if (y0 < pallet.Depth && y1 >= pallet.Depth)
+                {
+                    coveredPerimeter += dx;
                 }
             }
         }
@@ -236,6 +292,12 @@ internal static class SurfaceQuality
         var gapVolume = Math.Max(0L, boundingVolume - roofVolume);
         var lateralGap = boundingVolume > 0 ? Math.Clamp((double)gapVolume / boundingVolume, 0.0, 1.0) : 0.0;
         var fill = Math.Clamp((double)occupiedVolume / roofVolume, 0.0, 1.0);
+        var palletArea = (long)pallet.Width * pallet.Depth;
+        var palletCoverage = palletArea > 0 ? Math.Clamp((double)footprintArea / palletArea, 0.0, 1.0) : 0.0;
+        var palletPerimeter = 2L * (pallet.Width + pallet.Depth);
+        var perimeterCoverage = palletPerimeter > 0
+            ? Math.Clamp((double)coveredPerimeter / palletPerimeter, 0.0, 1.0)
+            : 0.0;
 
         return new PalletSurfaceMetrics(
             pallet,
@@ -249,7 +311,9 @@ internal static class SurfaceQuality
             Math.Clamp(topDeviation, 0.0, 1.0),
             Math.Clamp(deepRatio, 0.0, 1.0),
             fill,
-            lateralGap);
+            lateralGap,
+            palletCoverage,
+            perimeterCoverage);
     }
 
     internal static SurfaceQualityReport Combine(
@@ -283,6 +347,11 @@ internal static class SurfaceQuality
         long totalGapVolume = 0;
         long totalRoofVolume = 0;
         long totalOccupiedVolume = 0;
+        long totalFootprintArea = 0;
+        long totalPalletArea = 0;
+        long totalPalletPerimeter = 0;
+        double totalCoveredPerimeter = 0;
+        var worstPalletCoverage = double.MaxValue;
         var maxDrop = 0;
         var worstTopDeviation = 0.0;
         var worstDeepDepression = 0.0;
@@ -302,6 +371,13 @@ internal static class SurfaceQuality
             totalGapVolume += gapVolume;
             totalRoofVolume += roofVolume;
             totalOccupiedVolume += metric.OccupiedVolumeMm3;
+            totalFootprintArea += metric.FootprintAreaMm2;
+            var pallet = pallets[i];
+            totalPalletArea += (long)pallet.Width * pallet.Depth;
+            var palletPerimeter = 2L * (pallet.Width + pallet.Depth);
+            totalPalletPerimeter += palletPerimeter;
+            totalCoveredPerimeter += metric.PerimeterCoverage * palletPerimeter;
+            if (metric.PalletCoverage < worstPalletCoverage) worstPalletCoverage = metric.PalletCoverage;
             if (metric.MaxDropMm > maxDrop) maxDrop = metric.MaxDropMm;
             if (metric.TopDeviation > worstTopDeviation) worstTopDeviation = metric.TopDeviation;
             if (metric.DeepDepressionRatio > worstDeepDepression) worstDeepDepression = metric.DeepDepressionRatio;
@@ -322,6 +398,12 @@ internal static class SurfaceQuality
         var imbalance = pallets.Count > 1
             ? Math.Clamp(maxShare - minShare, 0.0, 1.0)
             : 0.0;
+        var aggregateCoverage = totalPalletArea > 0
+            ? Math.Clamp((double)totalFootprintArea / totalPalletArea, 0.0, 1.0)
+            : 0.0;
+        var aggregatePerimeterCoverage = totalPalletPerimeter > 0
+            ? Math.Clamp(totalCoveredPerimeter / totalPalletPerimeter, 0.0, 1.0)
+            : 0.0;
 
         return new SurfaceQualityReport(
             metrics.Count,
@@ -334,6 +416,9 @@ internal static class SurfaceQuality
             1.0 - imbalance,
             imbalance,
             maxTopHeight,
-            metrics.AsReadOnly());
+            metrics.AsReadOnly(),
+            worstPalletCoverage == double.MaxValue ? 0.0 : Math.Clamp(worstPalletCoverage, 0.0, 1.0),
+            aggregateCoverage,
+            aggregatePerimeterCoverage);
     }
 }

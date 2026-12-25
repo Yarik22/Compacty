@@ -1,5 +1,6 @@
 using Compacty.Palletization.Domain;
 using Compacty.Palletization.Geometry;
+using Compacty.Palletization.Picking;
 using Compacty.Palletization.Rules;
 
 namespace Compacty.Palletization.Optimization;
@@ -24,6 +25,7 @@ internal sealed class SurfaceLocalSearch
     private readonly IPlacementRule[] _customRules;
     private readonly RuleContext _context;
     private readonly Dictionary<PalletId, int> _palletIndex = new();
+    private readonly Dictionary<ItemId, int> _chunkIndexByItemId;
     private readonly int _overhang;
     private readonly int _heightTolerance;
     private readonly Ratio _supportThreshold;
@@ -49,6 +51,13 @@ internal sealed class SurfaceLocalSearch
         for (var i = 0; i < problem.Pallets.Count; i++)
         {
             _palletIndex[problem.Pallets[i].Id] = i;
+        }
+
+        var chunkIndices = ChunkSplitter.GetItemChunkIndices(problem);
+        _chunkIndexByItemId = new Dictionary<ItemId, int>(problem.Items.Count);
+        for (var i = 0; i < problem.Items.Count; i++)
+        {
+            _chunkIndexByItemId[problem.Items[i].Id] = chunkIndices[i];
         }
 
         var settings = problem.Settings;
@@ -187,12 +196,26 @@ internal sealed class SurfaceLocalSearch
                 }
 
                 candidates.Sort(CompareCandidates);
-                var take = Math.Min(MaxShortlist, candidates.Count);
                 Candidate? bestCandidate = null;
                 SurfaceQualityReport? bestQuality = null;
-                for (var i = 0; i < take && exactEvaluations < MaxExactEvaluations; i++)
+                var evaluated = 0;
+                for (var i = 0;
+                     i < candidates.Count && evaluated < MaxShortlist && exactEvaluations < MaxExactEvaluations;
+                     i++)
                 {
                     var candidate = candidates[i];
+                    if (!PreservesChunkOrder(
+                            entry.Placement.ItemId,
+                            candidate.Box,
+                            entries,
+                            palletIndex,
+                            entryIndex,
+                            candidate.PalletIndex))
+                    {
+                        continue;
+                    }
+
+                    evaluated++;
                     var quality = EvaluateAfterMove(
                         entries,
                         palletIndex,
@@ -252,6 +275,55 @@ internal sealed class SurfaceLocalSearch
                 solution.Diagnostics.CandidatesEvaluated + candidateChecks,
                 finalPlacements.Count,
                 solution.Diagnostics.ItemsProcessed));
+    }
+
+    private bool PreservesChunkOrder(
+        ItemId itemId,
+        Box3 movedBox,
+        List<Entry>[] entries,
+        int sourcePallet,
+        int sourceEntry,
+        int targetPallet)
+    {
+        if (!_chunkIndexByItemId.TryGetValue(itemId, out var itemChunk))
+        {
+            return true;
+        }
+
+        var list = entries[targetPallet];
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (targetPallet == sourcePallet && i == sourceEntry)
+            {
+                continue;
+            }
+
+            var other = list[i].Box;
+            if (other.MaxX <= movedBox.MinX || movedBox.MaxX <= other.MinX ||
+                other.MaxY <= movedBox.MinY || movedBox.MaxY <= other.MinY)
+            {
+                continue;
+            }
+
+            if (!_chunkIndexByItemId.TryGetValue(list[i].Placement.ItemId, out var otherChunk))
+            {
+                continue;
+            }
+
+            // The moved box rests on an existing box from a later chunk.
+            if (other.MaxZ == movedBox.MinZ && otherChunk > itemChunk)
+            {
+                return false;
+            }
+
+            // An existing box from an earlier chunk would rest on the moved later-chunk box.
+            if (movedBox.MaxZ == other.MinZ && otherChunk < itemChunk)
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     private List<(int PalletIndex, int EntryIndex)> CollectTopmost(

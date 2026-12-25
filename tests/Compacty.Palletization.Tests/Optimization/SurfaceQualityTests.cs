@@ -53,6 +53,36 @@ public sealed class SurfaceQualityTests
     }
 
     [Fact]
+    public void CoverageAndPerimeter_MeasureFullPalletFootprint()
+    {
+        var pallet = TestHelpers.Pallet("p", 1200, 800, 1800);
+        var cornerBox = new[]
+        {
+            Box3.FromOriginSize(new Vec3(0, 0, 0), new Size3(400, 300, 200)),
+        };
+        var corner = SurfaceQuality.Evaluate(new[] { pallet }, new[] { cornerBox });
+        Assert.Equal(0.125, corner.Coverage, 6);
+        Assert.Equal(0.125, corner.WorstPalletCoverage, 6);
+        Assert.Equal(0.175, corner.PerimeterCoverage, 6);
+
+        var full = new[]
+        {
+            Box3.FromOriginSize(new Vec3(0, 0, 0), new Size3(400, 300, 200)),
+            Box3.FromOriginSize(new Vec3(400, 0, 0), new Size3(400, 300, 200)),
+            Box3.FromOriginSize(new Vec3(800, 0, 0), new Size3(400, 300, 200)),
+            Box3.FromOriginSize(new Vec3(0, 300, 0), new Size3(400, 300, 200)),
+            Box3.FromOriginSize(new Vec3(400, 300, 0), new Size3(400, 300, 200)),
+            Box3.FromOriginSize(new Vec3(800, 300, 0), new Size3(400, 300, 200)),
+            Box3.FromOriginSize(new Vec3(0, 600, 0), new Size3(400, 200, 200)),
+            Box3.FromOriginSize(new Vec3(400, 600, 0), new Size3(400, 200, 200)),
+            Box3.FromOriginSize(new Vec3(800, 600, 0), new Size3(400, 200, 200)),
+        };
+        var fullReport = SurfaceQuality.Evaluate(new[] { pallet }, new[] { full });
+        Assert.Equal(1.0, fullReport.Coverage, 6);
+        Assert.Equal(1.0, fullReport.PerimeterCoverage, 6);
+    }
+
+    [Fact]
     public void DeepDepression_ReportsDepthAndArea()
     {
         var pallet = TestHelpers.Pallet("p", 1200, 800, 1800);

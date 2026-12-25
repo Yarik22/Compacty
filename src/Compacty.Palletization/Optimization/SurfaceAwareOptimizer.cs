@@ -1,5 +1,6 @@
 using Compacty.Palletization.Domain;
 using Compacty.Palletization.Geometry;
+using Compacty.Palletization.Picking;
 using Compacty.Palletization.Rules;
 
 namespace Compacty.Palletization.Optimization;
@@ -33,7 +34,8 @@ internal readonly record struct SurfaceRunOptions(
     bool ReverseY = false,
     bool ReverseOrientation = false,
     int MaxExactCandidates = 16,
-    int MinPalletIndex = 0);
+    int MinPalletIndex = 0,
+    bool EnforceChunkOrder = true);
 
 /// <summary>
 /// Surface-first automatic palletizer. The optimizer chooses its own internal item order and runs
@@ -91,21 +93,16 @@ public sealed class SurfaceAwareOptimizer : IPlacementOptimizer
             }
         }
 
-        var improved = new SurfaceLocalSearch(problem, rules, _candidateGenerator)
+        return new SurfaceLocalSearch(problem, rules, _candidateGenerator)
             .Improve(bestSolution!, cancellationToken);
-        return improved;
     }
 
     internal static SurfaceRunOptions[] PortfolioRuns() => new[]
     {
         new SurfaceRunOptions(SurfaceItemOrder.FootprintHeightDesc, SurfaceObjective.DropFirst),
         new SurfaceRunOptions(SurfaceItemOrder.HeightFootprintDesc, SurfaceObjective.DropFirst),
-        new SurfaceRunOptions(SurfaceItemOrder.FootprintHeightAsc, SurfaceObjective.DropFirst),
-        new SurfaceRunOptions(SurfaceItemOrder.VolumeDesc, SurfaceObjective.DropFirst),
         new SurfaceRunOptions(SurfaceItemOrder.InputOrder, SurfaceObjective.DropFirst),
         new SurfaceRunOptions(SurfaceItemOrder.FootprintHeightDesc, SurfaceObjective.TopDeviationFirst),
-        new SurfaceRunOptions(SurfaceItemOrder.FootprintHeightDesc, SurfaceObjective.DensityFirst),
-        new SurfaceRunOptions(SurfaceItemOrder.HeightFootprintDesc, SurfaceObjective.LowestLayerDrop),
     };
 
     internal static PlacementSolution Run(
@@ -159,6 +156,7 @@ public sealed class SurfaceAwareOptimizer : IPlacementOptimizer
     private static List<Item> OrderItems(PalletizationProblem problem, SurfaceRunOptions options)
     {
         var order = options.ItemOrder;
+        var chunkIndices = ChunkSplitter.GetItemChunkIndices(problem);
         var indexed = new List<(Item Item, int Index, Size3 Size)>(problem.Items.Count);
         for (var i = 0; i < problem.Items.Count; i++)
         {
@@ -168,6 +166,11 @@ public sealed class SurfaceAwareOptimizer : IPlacementOptimizer
 
         indexed.Sort((a, b) =>
         {
+            // Chunks are assembled sequentially bottom-up; only the order inside one chunk
+            // is chosen freely by the strategy.
+            var chunkResult = chunkIndices[a.Index].CompareTo(chunkIndices[b.Index]);
+            if (chunkResult != 0) return chunkResult;
+
             var footprintA = (long)a.Size.Width * a.Size.Depth;
             var footprintB = (long)b.Size.Width * b.Size.Depth;
             int result;
@@ -267,12 +270,17 @@ public sealed class SurfaceAwareOptimizer : IPlacementOptimizer
         var result = right.Placements.Count.CompareTo(left.Placements.Count);
         if (result != 0) return result;
 
-        result = CompareQuality(leftQuality, rightQuality);
+        result = CompareQualityForSelection(leftQuality, rightQuality);
         if (result != 0) return result;
 
         return CompareTieBreak(left, right);
     }
 
+    /// <summary>
+    /// Quality ordering used during construction/search: deep depressions are avoided first,
+    /// then V1-passing layouts are ranked by footprint/perimeter coverage before fine flatness,
+    /// while layouts that cannot satisfy V1 keep the best-achievable flat-top ordering.
+    /// </summary>
     internal static int CompareQuality(SurfaceQualityReport leftQuality, SurfaceQualityReport rightQuality)
     {
         var leftDeepExcess = Math.Max(0, leftQuality.MaxDropMm - SurfaceQuality.DefaultDeepDepressionMm);
@@ -283,16 +291,116 @@ public sealed class SurfaceAwareOptimizer : IPlacementOptimizer
         result = leftQuality.WorstDeepDepressionRatio.CompareTo(rightQuality.WorstDeepDepressionRatio);
         if (result != 0) return result;
 
+        var leftPassesV1 = leftQuality.SatisfiesV1Thresholds;
+        var rightPassesV1 = rightQuality.SatisfiesV1Thresholds;
+        if (leftPassesV1 != rightPassesV1)
+        {
+            return leftPassesV1 ? -1 : 1;
+        }
+
+        if (leftPassesV1)
+        {
+            result = rightQuality.WorstPalletCoverage.CompareTo(leftQuality.WorstPalletCoverage);
+            if (result != 0) return result;
+
+            result = rightQuality.Coverage.CompareTo(leftQuality.Coverage);
+            if (result != 0) return result;
+
+            result = rightQuality.PerimeterCoverage.CompareTo(leftQuality.PerimeterCoverage);
+            if (result != 0) return result;
+
+            result = leftQuality.WorstTopDeviation.CompareTo(rightQuality.WorstTopDeviation);
+            if (result != 0) return result;
+
+            result = leftQuality.MaxDropMm.CompareTo(rightQuality.MaxDropMm);
+            if (result != 0) return result;
+
+            result = leftQuality.LateralGapRatio.CompareTo(rightQuality.LateralGapRatio);
+            if (result != 0) return result;
+
+            result = rightQuality.Fill.CompareTo(leftQuality.Fill);
+            if (result != 0) return result;
+        }
+        else
+        {
+            result = leftQuality.WorstTopDeviation.CompareTo(rightQuality.WorstTopDeviation);
+            if (result != 0) return result;
+
+            result = leftQuality.MaxDropMm.CompareTo(rightQuality.MaxDropMm);
+            if (result != 0) return result;
+
+            result = leftQuality.LateralGapRatio.CompareTo(rightQuality.LateralGapRatio);
+            if (result != 0) return result;
+
+            result = rightQuality.Fill.CompareTo(leftQuality.Fill);
+            if (result != 0) return result;
+
+            result = rightQuality.WorstPalletCoverage.CompareTo(leftQuality.WorstPalletCoverage);
+            if (result != 0) return result;
+
+            result = rightQuality.Coverage.CompareTo(leftQuality.Coverage);
+            if (result != 0) return result;
+
+            result = rightQuality.PerimeterCoverage.CompareTo(leftQuality.PerimeterCoverage);
+            if (result != 0) return result;
+        }
+
+        result = leftQuality.UsedPalletCount.CompareTo(rightQuality.UsedPalletCount);
+        if (result != 0) return result;
+
+        return leftQuality.MaxTopHeightMm.CompareTo(rightQuality.MaxTopHeightMm);
+    }
+
+    /// <summary>
+    /// Final acceptance ordering between complete candidate layouts: a layout that satisfies
+    /// more V1 criteria wins; when both pass (or both fail the same number of criteria), V1
+    /// flatness/coverage priorities decide, so documented exceptions keep their best trade-off.
+    /// </summary>
+    internal static int CompareQualityForSelection(
+        SurfaceQualityReport leftQuality,
+        SurfaceQualityReport rightQuality)
+    {
+        var leftPasses = leftQuality.SatisfiesV1Thresholds;
+        var rightPasses = rightQuality.SatisfiesV1Thresholds;
+        if (leftPasses != rightPasses)
+        {
+            return leftPasses ? -1 : 1;
+        }
+
+        if (leftPasses)
+        {
+            return CompareQuality(leftQuality, rightQuality);
+        }
+
+        // Among exceptional layouts, prefer solutions that still meet the max-drop threshold,
+        // then the flatter top and the remaining best-achievable metrics.
+        var leftDropFailure = leftQuality.MaxDropMm > SurfaceQuality.V1MaxDropMm ? 1 : 0;
+        var rightDropFailure = rightQuality.MaxDropMm > SurfaceQuality.V1MaxDropMm ? 1 : 0;
+        var result = leftDropFailure.CompareTo(rightDropFailure);
+        if (result != 0) return result;
+
         result = leftQuality.WorstTopDeviation.CompareTo(rightQuality.WorstTopDeviation);
         if (result != 0) return result;
 
         result = leftQuality.MaxDropMm.CompareTo(rightQuality.MaxDropMm);
         if (result != 0) return result;
 
+        result = leftQuality.WorstDeepDepressionRatio.CompareTo(rightQuality.WorstDeepDepressionRatio);
+        if (result != 0) return result;
+
         result = leftQuality.LateralGapRatio.CompareTo(rightQuality.LateralGapRatio);
         if (result != 0) return result;
 
         result = rightQuality.Fill.CompareTo(leftQuality.Fill);
+        if (result != 0) return result;
+
+        result = rightQuality.WorstPalletCoverage.CompareTo(leftQuality.WorstPalletCoverage);
+        if (result != 0) return result;
+
+        result = rightQuality.Coverage.CompareTo(leftQuality.Coverage);
+        if (result != 0) return result;
+
+        result = rightQuality.PerimeterCoverage.CompareTo(leftQuality.PerimeterCoverage);
         if (result != 0) return result;
 
         result = leftQuality.UsedPalletCount.CompareTo(rightQuality.UsedPalletCount);

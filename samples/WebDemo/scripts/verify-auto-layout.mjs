@@ -94,7 +94,7 @@ function parseRatio(value) {
   return Number(text);
 }
 
-function computeMetrics(response) {
+function computeMetrics(response, request) {
   const pallets = response.evaluation?.pallets ?? [];
   let maxDropMm = 0;
   let boundingVolume = 0;
@@ -112,12 +112,77 @@ function computeMetrics(response) {
     occupiedVolume += pallet.occupiedVolumeMm3 ?? 0;
   }
   const gapVolume = Math.max(0, boundingVolume - roofVolume);
+  const footprint = computeFootprintCoverage(response, request);
   return {
     maxDropMm,
     worstTopDeviation: parseRatio(response.evaluation?.aggregate?.worstTopDeviation),
     lateralGapRatio: boundingVolume > 0 ? gapVolume / boundingVolume : 0,
     fill: roofVolume > 0 ? occupiedVolume / roofVolume : 0,
     usedPallets: response.evaluation?.aggregate?.usedPalletCount ?? 0,
+    coverage: footprint.coverage,
+    perimeterCoverage: footprint.perimeterCoverage,
+  };
+}
+
+function computeFootprintCoverage(response, request) {
+  const specs = new Map((request.pallets ?? []).map((pallet) => [pallet.id, pallet]));
+  let usedArea = 0;
+  let coveredArea = 0;
+  let totalPerimeter = 0;
+  let coveredPerimeter = 0;
+  for (const entry of response.finalLayout?.pallets ?? []) {
+    if (!entry.placements?.length) {
+      continue;
+    }
+    const id = entry.pallet?.id ?? entry.palletId;
+    const spec = specs.get(id);
+    if (!spec) {
+      continue;
+    }
+    const width = spec.width;
+    const depth = spec.depth;
+    const cell = 10;
+    const nx = Math.floor(width / cell);
+    const ny = Math.floor(depth / cell);
+    const grid = new Uint8Array(nx * ny);
+    for (const placement of entry.placements) {
+      const x0 = Math.max(0, placement.origin.x);
+      const y0 = Math.max(0, placement.origin.y);
+      const x1 = Math.min(width, placement.origin.x + placement.size.width);
+      const y1 = Math.min(depth, placement.origin.y + placement.size.depth);
+      const cx0 = Math.max(0, Math.floor(x0 / cell));
+      const cy0 = Math.max(0, Math.floor(y0 / cell));
+      const cx1 = Math.min(nx, Math.ceil(x1 / cell));
+      const cy1 = Math.min(ny, Math.ceil(y1 / cell));
+      for (let cy = cy0; cy < cy1; cy += 1) {
+        for (let cx = cx0; cx < cx1; cx += 1) {
+          grid[cy * nx + cx] = 1;
+        }
+      }
+    }
+    let covered = 0;
+    for (let i = 0; i < grid.length; i += 1) {
+      covered += grid[i];
+    }
+    const palletArea = width * depth;
+    usedArea += palletArea;
+    coveredArea += covered * (width / nx) * (depth / ny);
+    // Approximate perimeter coverage: fraction of 10 mm boundary samples with an
+    // occupied adjacent border cell.
+    let coveredBoundary = 0;
+    const boundarySamples = 2 * nx + 2 * ny;
+    for (let cx = 0; cx < nx; cx += 1) {
+      coveredBoundary += grid[cx] + grid[(ny - 1) * nx + cx];
+    }
+    for (let cy = 0; cy < ny; cy += 1) {
+      coveredBoundary += grid[cy * nx] + grid[cy * nx + nx - 1];
+    }
+    totalPerimeter += boundarySamples;
+    coveredPerimeter += coveredBoundary;
+  }
+  return {
+    coverage: usedArea > 0 ? coveredArea / usedArea : 0,
+    perimeterCoverage: totalPerimeter > 0 ? coveredPerimeter / totalPerimeter : 0,
   };
 }
 
@@ -180,6 +245,56 @@ function validateResponse(level, request, response, stats, metrics) {
     }
   }
 
+  // Chunks are assembled bottom-up: a box must never rest on a box from a later chunk.
+  // Items inside one chunk may be reordered freely.
+  const chunkByItem = new Map();
+  for (const chunk of response.pickingPlan?.chunks ?? []) {
+    for (const step of chunk.steps ?? []) {
+      if (step.placement?.itemId) {
+        chunkByItem.set(step.placement.itemId, chunk.number);
+      }
+    }
+  }
+  for (const entry of response.finalLayout?.pallets ?? []) {
+    const placements = entry.placements ?? [];
+    for (const p of placements) {
+      if (p.origin.z <= 0) {
+        continue;
+      }
+      const pChunk = chunkByItem.get(p.itemId);
+      if (pChunk === undefined) {
+        continue;
+      }
+      const px0 = p.origin.x;
+      const px1 = px0 + p.size.width;
+      const py0 = p.origin.y;
+      const py1 = py0 + p.size.depth;
+      for (const q of placements) {
+        if (q.itemId === p.itemId) {
+          continue;
+        }
+        if (q.origin.z + q.size.height !== p.origin.z) {
+          continue;
+        }
+        const qx0 = q.origin.x;
+        const qx1 = qx0 + q.size.width;
+        const qy0 = q.origin.y;
+        const qy1 = qy0 + q.size.depth;
+        if (Math.min(px1, qx1) <= Math.max(px0, qx0) ||
+            Math.min(py1, qy1) <= Math.max(py0, qy0)) {
+          continue;
+        }
+        const qChunk = chunkByItem.get(q.itemId);
+        if (qChunk !== undefined && qChunk > pChunk) {
+          errors.push(
+            `chunk order: ${p.itemId} (chunk ${pChunk}) rests on ${q.itemId} (chunk ${qChunk})`,
+          );
+          break;
+        }
+      }
+    }
+  }
+
   const exception = EXCEPTIONS[level.id];
   const waived = new Set(exception?.waived ?? []);
   const limits = { ...THRESHOLDS, ...(exception?.ceilings ?? {}) };
@@ -235,14 +350,15 @@ try {
     const responsePath = join(tempDir, `${level.id}.response.json`);
     writeFileSync(requestPath, JSON.stringify(request));
     const response = runHost(requestPath, responsePath);
-    const metrics = computeMetrics(response);
+    const metrics = computeMetrics(response, request);
     const errors = validateResponse(level, request, response, stats, metrics);
     const tag = errors.length === 0 ? (EXCEPTIONS[level.id] ? 'EXCEPTION' : 'PASS') : 'FAIL';
     console.log(
       `${level.id.padEnd(18)} ${tag.padEnd(9)} placed=${response.evaluation?.placedCount ?? 0}/${stats.itemCount} ` +
         `pallets=${metrics.usedPallets} drop=${metrics.maxDropMm} ` +
         `topDev=${metrics.worstTopDeviation.toFixed(3)} gap=${formatPercent(metrics.lateralGapRatio)} ` +
-        `fill=${formatPercent(metrics.fill)}`,
+        `fill=${formatPercent(metrics.fill)} cov=${formatPercent(metrics.coverage)} ` +
+        `perim=${formatPercent(metrics.perimeterCoverage)}`,
     );
     if (errors.length > 0) {
       failed = true;
