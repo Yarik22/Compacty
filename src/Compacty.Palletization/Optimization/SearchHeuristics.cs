@@ -25,6 +25,25 @@ internal enum ResidualSpacePreference
     Largest,
 }
 
+internal enum HeightPreference
+{
+    None,
+    MinHeight,
+    HeightSquareDelta,
+    MaxTop,
+}
+
+/// <summary>Deterministic tie-break and orientation preferences for one portfolio run.</summary>
+internal readonly record struct CandidateOrdering(
+    HeightPreference Height,
+    bool ReverseX,
+    bool ReverseY,
+    bool ReverseOrientation)
+{
+    public static CandidateOrdering Default { get; } =
+        new(HeightPreference.None, false, false, false);
+}
+
 internal struct PlacementCandidate
 {
     public int PalletIndex;
@@ -165,12 +184,23 @@ internal static class SearchHeuristics
         in PlacementCandidate a,
         in PlacementCandidate b,
         HeuristicProfile profile,
-        ResidualSpacePreference residualPreference)
+        ResidualSpacePreference residualPreference) =>
+        IsBetterGreedy(a, b, profile, residualPreference, CandidateOrdering.Default);
+
+    public static bool IsBetterGreedy(
+        in PlacementCandidate a,
+        in PlacementCandidate b,
+        HeuristicProfile profile,
+        ResidualSpacePreference residualPreference,
+        in CandidateOrdering ordering)
     {
         if (profile == HeuristicProfile.SupportAboveHeight)
         {
             var support = CompareSupport(a, b);
             if (support != 0) return support > 0;
+
+            var height = CompareHeight(a, b, ordering.Height);
+            if (height != 0) return height > 0;
 
             if (a.Origin.Z != b.Origin.Z)
             {
@@ -189,6 +219,9 @@ internal static class SearchHeuristics
         }
         else
         {
+            var height = CompareHeight(a, b, ordering.Height);
+            if (height != 0) return height > 0;
+
             if (a.Origin.Z != b.Origin.Z)
             {
                 return a.Origin.Z < b.Origin.Z;
@@ -234,15 +267,37 @@ internal static class SearchHeuristics
 
         if (a.Origin.Y != b.Origin.Y)
         {
-            return a.Origin.Y < b.Origin.Y;
+            return ordering.ReverseY ? a.Origin.Y > b.Origin.Y : a.Origin.Y < b.Origin.Y;
         }
 
         if (a.Origin.X != b.Origin.X)
         {
-            return a.Origin.X < b.Origin.X;
+            return ordering.ReverseX ? a.Origin.X > b.Origin.X : a.Origin.X < b.Origin.X;
         }
 
-        return (int)a.Orientation < (int)b.Orientation;
+        return ordering.ReverseOrientation
+            ? (int)a.Orientation > (int)b.Orientation
+            : (int)a.Orientation < (int)b.Orientation;
+    }
+
+    private static int CompareHeight(in PlacementCandidate a, in PlacementCandidate b, HeightPreference preference)
+    {
+        if (preference == HeightPreference.MinHeight)
+        {
+            return b.Box.Height.CompareTo(a.Box.Height);
+        }
+
+        if (preference == HeightPreference.HeightSquareDelta)
+        {
+            return (2L * b.Box.Min.Z + b.Box.Height).CompareTo(2L * a.Box.Min.Z + a.Box.Height);
+        }
+
+        if (preference == HeightPreference.MaxTop)
+        {
+            return b.Box.Max.Z.CompareTo(a.Box.Max.Z);
+        }
+
+        return 0;
     }
 
     private static int CompareSupport(in PlacementCandidate a, in PlacementCandidate b) =>

@@ -11,9 +11,10 @@ namespace Compacty.Palletization.Optimization;
 /// candidates by the local heuristic, and keeps the best <see cref="BeamWidth"/> resulting
 /// branches by placed count, imbalance, worst free space, height and deterministic order.
 /// A beam width of 1 reproduces <see cref="GreedyExtremePointsOptimizer"/> exactly.
-/// For widths greater than one the search runs a small deterministic portfolio of heuristic profiles
-/// (and box-aware candidate origins when the generator supports them) and returns the best resulting
-/// branch by the same branch ranking (placed count, imbalance, worst free space, height, sequence).
+/// For widths greater than one the search runs a small deterministic portfolio of heuristic profiles,
+/// candidate orderings and box-aware candidate origins (when the generator supports them), and returns
+/// the best resulting branch by placed count, layout quality (no deep depressions or lateral gaps,
+/// dense fill, balance) and the branch ranking as a deterministic tie-break.
 /// </summary>
 public sealed class BeamSearchOptimizer : IPlacementOptimizer
 {
@@ -57,42 +58,51 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
                 HeuristicProfile.ContactFirst,
                 useBoxAnchors: true,
                 ResidualSpacePreference.Smallest,
+                CandidateOrdering.Default,
                 cancellationToken);
             return ToSolution(single);
         }
 
         SearchBranch? bestBranch = null;
-        BranchScore bestScore = default;
-        foreach (var (profile, useBoxAnchors, residualPreference) in PortfolioRuns())
+        foreach (var run in PortfolioRuns())
         {
             cancellationToken.ThrowIfCancellationRequested();
             var branch = RunProfile(
                 problem,
                 rules,
-                profile,
-                useBoxAnchors,
-                residualPreference,
+                run.Profile,
+                run.UseBoxAnchors,
+                run.ResidualPreference,
+                run.Ordering,
                 cancellationToken);
-            var score = Score(branch);
-            if (bestBranch is null || CompareScores(score, bestScore) < 0)
+            if (bestBranch is null ||
+                ComparePortfolioQuality(branch, bestBranch, problem.Settings.Gates.TopEpsilonMm) < 0)
             {
                 bestBranch = branch;
-                bestScore = score;
             }
         }
 
         return ToSolution(bestBranch!);
     }
 
-    private (HeuristicProfile Profile, bool UseBoxAnchors, ResidualSpacePreference ResidualPreference)[] PortfolioRuns()
+    private PortfolioRun[] PortfolioRuns()
     {
+        var defaultOrdering = CandidateOrdering.Default;
+        var reverseX = new CandidateOrdering(HeightPreference.None, true, false, false);
+        var flat = new CandidateOrdering(HeightPreference.MinHeight, false, false, false);
+        var flatSquareRight = new CandidateOrdering(HeightPreference.HeightSquareDelta, true, false, false);
+
         if (_candidateGenerator is IEmptySpaceCandidateGenerator)
         {
             return new[]
             {
-                (HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Smallest),
-                (HeuristicProfile.ContactFirst, false, ResidualSpacePreference.None),
-                (HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Largest),
+                new PortfolioRun(HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Smallest, defaultOrdering),
+                new PortfolioRun(HeuristicProfile.ContactFirst, false, ResidualSpacePreference.None, defaultOrdering),
+                new PortfolioRun(HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Largest, defaultOrdering),
+                new PortfolioRun(HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Smallest, reverseX),
+                new PortfolioRun(HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Smallest, flat),
+                new PortfolioRun(HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Smallest, flatSquareRight),
+                new PortfolioRun(HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Largest, flatSquareRight),
             };
         }
 
@@ -100,18 +110,18 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
         {
             return new[]
             {
-                (HeuristicProfile.ContactFirst, true, ResidualSpacePreference.Smallest),
-                (HeuristicProfile.SupportFirst, true, ResidualSpacePreference.Smallest),
-                (HeuristicProfile.SupportAboveHeight, true, ResidualSpacePreference.Smallest),
-                (HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Smallest),
+                new PortfolioRun(HeuristicProfile.ContactFirst, true, ResidualSpacePreference.Smallest, defaultOrdering),
+                new PortfolioRun(HeuristicProfile.SupportFirst, true, ResidualSpacePreference.Smallest, defaultOrdering),
+                new PortfolioRun(HeuristicProfile.SupportAboveHeight, true, ResidualSpacePreference.Smallest, defaultOrdering),
+                new PortfolioRun(HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Smallest, defaultOrdering),
             };
         }
 
         return new[]
         {
-            (HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Smallest),
-            (HeuristicProfile.SupportFirst, false, ResidualSpacePreference.Smallest),
-            (HeuristicProfile.SupportAboveHeight, false, ResidualSpacePreference.Smallest),
+            new PortfolioRun(HeuristicProfile.ContactFirst, false, ResidualSpacePreference.Smallest, defaultOrdering),
+            new PortfolioRun(HeuristicProfile.SupportFirst, false, ResidualSpacePreference.Smallest, defaultOrdering),
+            new PortfolioRun(HeuristicProfile.SupportAboveHeight, false, ResidualSpacePreference.Smallest, defaultOrdering),
         };
     }
 
@@ -121,6 +131,7 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
         HeuristicProfile profile,
         bool useBoxAnchors,
         ResidualSpacePreference residualPreference,
+        CandidateOrdering ordering,
         CancellationToken cancellationToken)
     {
         var settings = problem.Settings;
@@ -237,7 +248,7 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
                                     itemVolume),
                             };
 
-                            InsertBestCandidate(bestCandidates, candidate, _beamWidth, profile, residualPreference);
+                            InsertBestCandidate(bestCandidates, candidate, _beamWidth, profile, residualPreference, ordering);
                         }
                     }
                 }
@@ -299,17 +310,18 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
         in PlacementCandidate candidate,
         int capacity,
         HeuristicProfile profile,
-        ResidualSpacePreference residualPreference)
+        ResidualSpacePreference residualPreference,
+        in CandidateOrdering ordering)
     {
         if (best.Count == capacity &&
-            !SearchHeuristics.IsBetterGreedy(candidate, best[^1], profile, residualPreference))
+            !SearchHeuristics.IsBetterGreedy(candidate, best[^1], profile, residualPreference, ordering))
         {
             return;
         }
 
         var index = 0;
         while (index < best.Count &&
-               !SearchHeuristics.IsBetterGreedy(candidate, best[index], profile, residualPreference))
+               !SearchHeuristics.IsBetterGreedy(candidate, best[index], profile, residualPreference, ordering))
         {
             index++;
         }
@@ -364,6 +376,181 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
         }
 
         return result;
+    }
+
+    private static int ComparePortfolioQuality(SearchBranch left, SearchBranch right, int topEpsilonMm)
+    {
+        var placed = right.Placements.Count.CompareTo(left.Placements.Count);
+        if (placed != 0)
+        {
+            return placed;
+        }
+
+        var usedPallets = CountUsedPallets(right).CompareTo(CountUsedPallets(left));
+        if (usedPallets != 0)
+        {
+            return usedPallets;
+        }
+
+        var leftQuality = ComputePortfolioQuality(left, topEpsilonMm);
+        var rightQuality = ComputePortfolioQuality(right, topEpsilonMm);
+        if (Math.Abs(leftQuality - rightQuality) <= 1e-9)
+        {
+            // Equal quality keeps the earlier portfolio run, so deterministic ordering is preserved.
+            return 0;
+        }
+
+        return leftQuality > rightQuality ? -1 : 1;
+    }
+
+    private static int CountUsedPallets(SearchBranch branch)
+    {
+        var count = 0;
+        foreach (var state in branch.States)
+        {
+            if (state.Boxes.Count > 0)
+            {
+                count++;
+            }
+        }
+
+        return count;
+    }
+
+    /// <summary>
+    /// Quality of a complete portfolio candidate used only to choose between finished layouts.
+    /// Penalizes empty vertical gap columns, low volume fill and deep top depressions (depth as well
+    /// as area), and rewards balanced occupancy between used pallets.
+    /// </summary>
+    private static double ComputePortfolioQuality(SearchBranch branch, int topEpsilonMm)
+    {
+        long totalBoundingVolume = 0;
+        long totalGapVolume = 0;
+        long totalRoofVolume = 0;
+        long totalOccupiedVolume = 0;
+        var worstTopDeviation = 0.0;
+        var worstDropRatio = 0.0;
+        var minShare = double.MaxValue;
+        var maxShare = double.MinValue;
+        var usedPalletCount = 0;
+
+        // Include empty pallets in the balance: an otherwise dense layout must not silently
+        // abandon a passed pallet or leave it much emptier than the others.
+        foreach (var state in branch.States)
+        {
+            var share = (double)state.OccupiedVolume / state.Pallet.PalletVolume;
+            if (share < minShare) minShare = share;
+            if (share > maxShare) maxShare = share;
+        }
+
+        foreach (var state in branch.States)
+        {
+            if (state.Boxes.Count == 0)
+            {
+                continue;
+            }
+
+            usedPalletCount++;
+            var field = HeightField.Build(state.Boxes.Select(b => b.Box));
+            var topHeight = field.MaxHeight();
+            if (topHeight <= 0)
+            {
+                continue;
+            }
+
+            long footprintArea = 0;
+            long lowArea = 0;
+            for (var ix = 0; ix < field.CellCountX; ix++)
+            {
+                var dx = field.XEdges[ix + 1] - field.XEdges[ix];
+                for (var iy = 0; iy < field.CellCountY; iy++)
+                {
+                    var h = field.GetHeight(ix, iy);
+                    if (h <= 0)
+                    {
+                        continue;
+                    }
+
+                    var dy = field.YEdges[iy + 1] - field.YEdges[iy];
+                    var area = (long)dx * dy;
+                    footprintArea += area;
+                    if (topHeight - h > topEpsilonMm)
+                    {
+                        lowArea += area;
+                    }
+                }
+            }
+
+            if (footprintArea <= 0)
+            {
+                continue;
+            }
+
+            var deviation = (double)lowArea / footprintArea;
+            if (deviation > worstTopDeviation)
+            {
+                worstTopDeviation = deviation;
+            }
+
+            var minCovered = field.MinCoveredHeight();
+            if (minCovered > 0)
+            {
+                var dropRatio = (double)(topHeight - minCovered) / topHeight;
+                if (dropRatio > worstDropRatio)
+                {
+                    worstDropRatio = dropRatio;
+                }
+            }
+
+            var minX = int.MaxValue;
+            var minY = int.MaxValue;
+            var minZ = int.MaxValue;
+            var maxX = int.MinValue;
+            var maxY = int.MinValue;
+            var maxZ = int.MinValue;
+            foreach (var placed in state.Boxes)
+            {
+                var box = placed.Box;
+                if (box.Min.X < minX) minX = box.Min.X;
+                if (box.Min.Y < minY) minY = box.Min.Y;
+                if (box.Min.Z < minZ) minZ = box.Min.Z;
+                if (box.Max.X > maxX) maxX = box.Max.X;
+                if (box.Max.Y > maxY) maxY = box.Max.Y;
+                if (box.Max.Z > maxZ) maxZ = box.Max.Z;
+            }
+
+            var boundingVolume = (long)(maxX - minX) * (maxY - minY) * (maxZ - minZ);
+            var roofVolume = footprintArea * topHeight;
+            totalBoundingVolume += Math.Max(0L, boundingVolume);
+            totalGapVolume += Math.Max(0L, boundingVolume - roofVolume);
+            totalRoofVolume += roofVolume;
+            totalOccupiedVolume += state.OccupiedVolume;
+        }
+
+        if (usedPalletCount == 0)
+        {
+            return 0;
+        }
+
+        var gapFree = totalBoundingVolume > 0
+            ? 1.0 - Math.Clamp((double)totalGapVolume / totalBoundingVolume, 0.0, 1.0)
+            : 1.0;
+        var fill = totalRoofVolume > 0
+            ? Math.Clamp((double)totalOccupiedVolume / totalRoofVolume, 0.0, 1.0)
+            : 0.0;
+        var areaFlatness = 1.0 - Math.Clamp(worstTopDeviation, 0.0, 1.0);
+        // A depression is especially noticeable when its depth approaches half of the top height;
+        // the factor reaches zero there instead of letting one tall spire dominate the layout.
+        var depth = 1.0 - Math.Clamp(worstDropRatio * 2.0, 0.0, 1.0);
+        var flatness = areaFlatness * depth;
+        var balance = branch.States.Length > 1
+            ? 1.0 - Math.Clamp(maxShare - minShare, 0.0, 1.0)
+            : 1.0;
+
+        var neatness = fill * 0.45 + flatness * 0.55;
+        // Lateral gaps are a hard gate: a modest uncovered column strip must outweigh a small
+        // gain in fill or flatness, so the gap-free share enters with a super-linear exponent.
+        return Math.Pow(gapFree, 1.4) * Math.Clamp(neatness, 0.0, 1.0) * balance;
     }
 
     private static BranchScore Score(SearchBranch branch)
@@ -441,6 +628,12 @@ public sealed class BeamSearchOptimizer : IPlacementOptimizer
 
         return left.Sequence.CompareTo(right.Sequence);
     }
+
+    private readonly record struct PortfolioRun(
+        HeuristicProfile Profile,
+        bool UseBoxAnchors,
+        ResidualSpacePreference ResidualPreference,
+        CandidateOrdering Ordering);
 
     private readonly record struct BranchScore(
         int PlacedCount,
