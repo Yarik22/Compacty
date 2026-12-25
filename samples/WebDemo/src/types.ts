@@ -175,6 +175,34 @@ export interface HostAggregate {
   maxOccupancy: string | null;
 }
 
+export interface HostPerimeterMetrics {
+  negativeX: string;
+  positiveX: string;
+  negativeY: string;
+  positiveY: string;
+  worst: string;
+  average: string;
+}
+
+export interface HostTopSurfaceMetrics {
+  deviation: string;
+  maxDropMm: number;
+  topHeightMm: number;
+  epsilonMm: number;
+  footprintAreaMm2: number;
+}
+
+export interface HostPalletMetrics {
+  palletId: string;
+  itemCount: number;
+  occupiedVolumeMm3: number;
+  boundingVolumeMm3: number;
+  occupancy: string;
+  freeSpace: string | null;
+  perimeter?: HostPerimeterMetrics | null;
+  topSurface?: HostTopSurfaceMetrics | null;
+}
+
 export interface HostEvaluation {
   hardConstraintsValid: boolean;
   withinToleranceGates: boolean;
@@ -182,6 +210,7 @@ export interface HostEvaluation {
   totalItemCount: number;
   violations: HostViolation[];
   aggregate?: HostAggregate | null;
+  pallets?: HostPalletMetrics[] | null;
 }
 
 export interface HostResult {
