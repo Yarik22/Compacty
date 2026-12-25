@@ -30,7 +30,13 @@ internal static class TestHelpers
         OrientationSet? orientations = null,
         IEnumerable<string>? tags = null,
         IReadOnlyDictionary<string, string>? properties = null) =>
-        new(new ItemTypeId(id), new Size3(width, depth, height), orientations ?? OrientationSet.All, tags, properties);
+        new(
+            new ItemTypeId(id),
+            new Size3(width, depth, height),
+            orientations ?? OrientationSet.All,
+            tags,
+            properties,
+            allowedOrientationsExplicit: orientations is not null);
 
     public static Item Item(
         string id,
