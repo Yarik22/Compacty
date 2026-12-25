@@ -189,7 +189,7 @@ internal static class Program
         Console.Error.WriteLine("  Compacty.Palletization.Host <request.json> <response.json> [--pretty] [--optimizer <spec>] [--generator ep|ems]");
         Console.Error.WriteLine("  Compacty.Palletization.Host <request.json> <response.json> --layout <layout.json> [--pretty]");
         Console.Error.WriteLine("  Compacty.Palletization.Host --stdio [--pretty] [--optimizer <spec>] [--generator ep|ems] < request.json > response.json");
-        Console.Error.WriteLine("  optimizer spec: beam[:N] (default beam:4), greedy, layer");
+        Console.Error.WriteLine("  optimizer spec: surface-aware (default), beam[:N], greedy, layer");
         Console.Error.WriteLine("  generator spec: ems (empty maximal spaces, default), ep (extreme points)");
         Console.Error.WriteLine("  --layout evaluates manual placements/unplaced instead of running an optimizer");
     }

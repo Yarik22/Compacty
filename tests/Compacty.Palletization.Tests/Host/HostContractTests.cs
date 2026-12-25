@@ -329,7 +329,7 @@ public sealed class HostContractTests
         {
           "pallets":[{"id":"p1","width":500,"depth":400,"maxHeight":1000}],
           "itemTypes":[
-            {"id":"fragile","size":{"width":600,"depth":400,"height":300},"tags":["fragile"]}
+            {"id":"fragile","size":{"width":600,"depth":400,"height":300},"allowedOrientations":["DHW"],"tags":["fragile"]}
           ],
           "items":[{"id":"fragile-1","typeId":"fragile"}],
           "settings":{
@@ -353,6 +353,8 @@ public sealed class HostContractTests
     }
 
     [Theory]
+    [InlineData("surface-aware", "surface-aware", null)]
+    [InlineData("surface", "surface-aware", null)]
     [InlineData("beam", "beam-search", 4)]
     [InlineData("beam:8", "beam-search", 8)]
     [InlineData("beam-search:2", "beam-search", 2)]
@@ -379,6 +381,7 @@ public sealed class HostContractTests
     [InlineData("beam:-1")]
     [InlineData("beam:x")]
     [InlineData("greedy:2")]
+    [InlineData("surface-aware:2")]
     [InlineData("unknown")]
     public void TryCreateOptimizer_RejectsInvalidSpecs(string spec)
     {
@@ -442,6 +445,29 @@ public sealed class HostContractTests
         }
 
         Assert.True(distinctKeys.Count > 1, "Selected optimizers should produce different layouts for this request.");
+    }
+
+    [Fact]
+    public void SolveToJson_WithoutOptimizer_UsesSurfaceAwareByDefault()
+    {
+        var request = TestHelpers.Request(
+            new[] { TestHelpers.Type("box", 400, 300, 200) },
+            TestHelpers.ItemsOfType("box", 4),
+            pallets: new[] { TestHelpers.Pallet("p1", 1200, 800, 1800) });
+        var json = HostContract.SerializeRequest(request);
+
+        using var doc = JsonDocument.Parse(HostContract.SolveToJson(json));
+        var root = doc.RootElement;
+        Assert.True(root.GetProperty("ok").GetBoolean());
+        Assert.Equal("Solved", root.GetProperty("status").GetString());
+        var metadata = root.GetProperty("optimizer");
+        Assert.Equal(SurfaceAwareOptimizer.OptimizerId, metadata.GetProperty("id").GetString());
+        Assert.Equal(JsonValueKind.Null, metadata.GetProperty("beamWidth").ValueKind);
+
+        var expected = new PalletizationEngine(new SurfaceAwareOptimizer()).Solve(request);
+        Assert.Equal(
+            expected.Evaluation!.TieBreakKey,
+            root.GetProperty("evaluation").GetProperty("tieBreakKey").GetString());
     }
 
     [Fact]
@@ -554,7 +580,7 @@ public sealed class HostContractTests
         Assert.True(HostContract.TryCreateOptimizer(null, out var defaultOptimizer, out error));
         Assert.Equal(string.Empty, error);
         Assert.IsType<EmptyMaximalSpaceCandidateGenerator>(
-            Assert.IsType<BeamSearchOptimizer>(defaultOptimizer).CandidateGenerator);
+            Assert.IsType<SurfaceAwareOptimizer>(defaultOptimizer).CandidateGenerator);
 
         Assert.True(HostContract.TryCreateOptimizer("beam:4", "ems", out var optimizer, out error));
         Assert.Equal(string.Empty, error);

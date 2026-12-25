@@ -5,12 +5,13 @@ namespace Compacty.Palletization.Host;
 
 public static partial class HostContract
 {
-    public const string DefaultOptimizerSpec = "beam:4";
+    public const string DefaultOptimizerSpec = "surface-aware";
 
     /// <summary>
-    /// Parses a CLI optimizer selector: <c>beam</c>, <c>beam:N</c>, <c>beam-search[:N]</c>,
+    /// Parses a CLI optimizer selector: <c>surface</c>/<c>surface-aware</c>,
+    /// <c>beam</c>, <c>beam:N</c>, <c>beam-search[:N]</c>,
     /// <c>greedy</c>/<c>greedy-extreme-points</c>, or <c>layer</c>/<c>layer-based</c>.
-    /// Null or blank selects the default Beam Search width.
+    /// Null or blank selects <see cref="SurfaceAwareOptimizer"/>.
     /// </summary>
     public static bool TryCreateOptimizer(
         string? spec,
@@ -36,7 +37,7 @@ public static partial class HostContract
 
         if (string.IsNullOrWhiteSpace(spec))
         {
-            optimizer = new BeamSearchOptimizer(candidateGenerator: generator);
+            optimizer = new SurfaceAwareOptimizer(candidateGenerator: generator);
             error = string.Empty;
             return true;
         }
@@ -48,6 +49,19 @@ public static partial class HostContract
 
         switch (name)
         {
+            case "surface":
+            case "surface-aware":
+                if (value is not null)
+                {
+                    optimizer = null;
+                    error = $"Optimizer '{name}' does not accept a parameter.";
+                    return false;
+                }
+
+                optimizer = new SurfaceAwareOptimizer(candidateGenerator: generator);
+                error = string.Empty;
+                return true;
+
             case "beam":
             case "beam-search":
                 if (value is null)
@@ -97,7 +111,7 @@ public static partial class HostContract
 
             default:
                 optimizer = null;
-                error = $"Unknown optimizer '{trimmed}'. Expected beam[:N], greedy, or layer.";
+                error = $"Unknown optimizer '{trimmed}'. Expected surface-aware, beam[:N], greedy, or layer.";
                 return false;
         }
     }

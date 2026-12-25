@@ -145,7 +145,7 @@ Plan: [`tasks/plan.md`](plan.md)
 
 ---
 
-## Task 5: Интеграция стратегии по умолчанию в engine/host/CLI и обновление тестов
+## Task 5: Интеграция стратегии по умолчанию в engine/host/CLI и обновление тестов — DONE
 
 **Description:** Сделать `SurfaceAwareOptimizer` стратегией по умолчанию для
 `PalletizationEngine()` и `HostContract.SolveToJson`/`SolveDefault` (WASM), сохранить явный выбор

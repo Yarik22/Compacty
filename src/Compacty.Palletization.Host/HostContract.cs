@@ -39,7 +39,7 @@ public static partial class HostContract
         bool indented = false,
         IPlacementOptimizer? optimizer = null)
     {
-        var selectedOptimizer = optimizer ?? new BeamSearchOptimizer();
+        var selectedOptimizer = optimizer ?? new SurfaceAwareOptimizer();
         return RunContract(
             () =>
             {

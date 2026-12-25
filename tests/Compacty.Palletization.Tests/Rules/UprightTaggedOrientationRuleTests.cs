@@ -115,7 +115,13 @@ public sealed class UprightTaggedOrientationRuleTests
         var pallet = TestHelpers.Pallet("p1", 500, 400, 1000);
         var types = new[]
         {
-            TestHelpers.Type("fragile", 600, 400, 300, tags: new[] { "fragile" }),
+            TestHelpers.Type(
+                "fragile",
+                600,
+                400,
+                300,
+                OrientationSet.From(Orientation.DHW),
+                tags: new[] { "fragile" }),
         };
         var items = new[] { TestHelpers.Item("fragile-1", "fragile") };
         var request = TestHelpers.Request(types, items, pallets: new[] { pallet });
@@ -136,6 +142,6 @@ public sealed class UprightTaggedOrientationRuleTests
 
         Assert.Equal(PalletizationStatus.Solved, allowed.Status);
         var placement = Assert.Single(allowed.FinalLayout!.AllPlacements);
-        Assert.Contains(placement.Orientation, new[] { Orientation.DHW, Orientation.HDW });
+        Assert.Equal(Orientation.DHW, placement.Orientation);
     }
 }

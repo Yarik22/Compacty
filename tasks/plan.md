@@ -57,13 +57,13 @@ Intent: [`docs/intent/auto-layout-quality.md`](../docs/intent/auto-layout-qualit
 
 - [x] **Task 3:** `SurfaceAwareOptimizer` — конструктор слоёв/плато с внутренней перестановкой
 - [x] **Task 4:** Многостартовый портфель, локальная доводка и детерминированный бюджет
-- [ ] **Task 5:** Интеграция стратегии по умолчанию в engine/host/CLI и обновление тестов
+- [x] **Task 5:** Интеграция стратегии по умолчанию в engine/host/CLI и обновление тестов
 
 ### Checkpoint: Core optimizer
 
-- [ ] Все unit/integration-тесты ядра и хоста проходят
-- [ ] `SolveDefault` решает 9 уровней валидно; явные `beam`/`greedy`/`layer` работают
-- [ ] `PickingPlan` сохраняет исходный порядок
+- [x] Все unit/integration-тесты ядра и хоста проходят
+- [x] `SolveDefault` решает 9 уровней валидно; явные `beam`/`greedy`/`layer` работают
+- [x] `PickingPlan` сохраняет исходный порядок
 
 ### Phase 3: Quality & performance acceptance
 

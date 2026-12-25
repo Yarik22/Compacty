@@ -73,7 +73,7 @@ public sealed class BeamSearchOptimizerTests
     }
 
     [Fact]
-    public void DefaultEngine_UsesBeamSearchWithDefaultWidth()
+    public void DefaultEngine_UsesSurfaceAwareOptimizer()
     {
         var problem = MixedProblem();
         var request = TestHelpers.Request(
@@ -83,12 +83,11 @@ public sealed class BeamSearchOptimizerTests
             problem.Pallets);
 
         var defaultResult = new PalletizationEngine().Solve(request);
-        var beamResult = new PalletizationEngine(
-            new BeamSearchOptimizer(BeamSearchOptimizer.DefaultBeamWidth)).Solve(request);
+        var surfaceResult = new PalletizationEngine(new SurfaceAwareOptimizer()).Solve(request);
 
-        Assert.Equal(4, BeamSearchOptimizer.DefaultBeamWidth);
-        Assert.Equal(beamResult.Evaluation!.TieBreakKey, defaultResult.Evaluation!.TieBreakKey);
-        Assert.Equal(beamResult.Evaluation.PlacedCount, defaultResult.Evaluation.PlacedCount);
+        Assert.Equal(surfaceResult.Evaluation!.TieBreakKey, defaultResult.Evaluation!.TieBreakKey);
+        Assert.Equal(surfaceResult.Evaluation.PlacedCount, defaultResult.Evaluation.PlacedCount);
+        TestHelpers.AssertValid(defaultResult, request);
     }
 
     [Fact]
