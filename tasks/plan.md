@@ -79,16 +79,16 @@ Intent: [`docs/intent/auto-layout-quality.md`](../docs/intent/auto-layout-qualit
 
 ### Phase 4: Product verification & docs
 
-- [ ] **Task 8:** Проверка WebDemo/PWA/Electron (build, browser, smoke/pack/update/installer)
-- [ ] **Task 9:** Обновление ADR/ROADMAP/README/ARCHITECTURE/WebDemo README
+- [x] **Task 8:** Проверка WebDemo/PWA/Electron (build, browser, smoke/pack/update/installer)
+- [x] **Task 9:** Обновление ADR/ROADMAP/README/ARCHITECTURE/WebDemo README
 
 ### Checkpoint: Complete
 
-- [ ] Все критерии успеха спецификации выполнены
-- [ ] `dotnet test` (Debug/Release), `npm run build`, `desktop:smoke`, `desktop:pack`,
+- [x] Все критерии успеха спецификации выполнены
+- [x] `dotnet test` (Debug/Release), `npm run build`, `desktop:smoke`, `desktop:pack`,
       `desktop:update-smoke` проходят
-- [ ] `docs/ALGORITHMS.md` не тронут; рабочее дерево содержит только согласованные изменения
-- [ ] Готово к ревью и коммиту
+- [x] `docs/ALGORITHMS.md` не тронут; рабочее дерево содержит только согласованные изменения
+- [x] Готово к ревью и коммиту
 
 ## Risks and Mitigations
 

@@ -5,8 +5,9 @@ Web-first прототип ручной палетизации: **TypeScript + V
 WebAssembly и вызывается из браузера через JSON-контракт sidecar-хоста. Приложение — статическая
 SPA/PWA без серверной части; та же сборка упаковывается в десктоп-приложение на Electron 45
 (`electron-builder`: NSIS-установщик, опциональная подпись кода и `electron-updater` для
-авто-обновлений). WASM-бандл собран с полным trimming и source-generated JSON (~3,85 МБ, 15 файлов),
-статика предсжата Brotli/gzip (суммарно ~1,26 МБ `.br` для сжимаемых файлов).
+авто-обновлений). WASM-бандл собран с полным trimming и source-generated JSON (~3,9 МБ, 15 файлов),
+статика предсжата Brotli/gzip (суммарно ~1,28 МБ `.br` для сжимаемых файлов). Авторасчёт по
+умолчанию — `SurfaceAwareOptimizer` (`SolveDefault`, ADR-067).
 
 ## Запуск
 
@@ -41,7 +42,11 @@ npm run preview
 
 `npm run build` пересобирает WASM, проверяет TypeScript (`tsc --noEmit`), собирает `dist/` через
 Vite, затем `scripts/pwa-postbuild.mjs` генерирует `dist/sw.js`, `.br`/`.gz`-предсжатия и печатает
-статистику. `npm run preview` запускает `scripts/serve-dist.mjs` — локальный статический сервер,
+статистику. `npm run verify:auto-layout` прогоняет через sidecar-хост все 9 уровней и проверяет
+`Solved`, валидность, ориентации, порядок `PickingPlan` и пороги V1 (`MaxDropMm ≤ 150`,
+`worstTopDeviation(ε=50) ≤ 0.10`, `lateralGapRatio ≤ 3%`, `fill ≥ 80%`) с явным списком
+документированных исключений (`bakery`, `drinks`, `beer-snacks`). `npm run preview` запускает
+`scripts/serve-dist.mjs` — локальный статический сервер,
 который отдаёт предсжатые `.br`/`.gz` по `Accept-Encoding` и корректные MIME/кэш-заголовки.
 Vite использует `base: './'`, поэтому `dist/` можно размещать как с корня домена, так и в подкаталоге
 (и позже открывать из Tauri/Electron). Service worker работает только в production-сборке
@@ -131,8 +136,8 @@ Vite использует `base: './'`, поэтому `dist/` можно раз
   `Промежутки между товарами: N%`.
   Прогресс и рекорды по уровням хранятся в
   `localStorage` (`compacty-web-progress-v1`: `{completed, records}`). После нажатия «Завершить» C#
-  WASM запускает авторасчёт по умолчанию (`SolveDefault`, Beam-4 + EMS с портфелем из 7 эвристик и
-  выбором по качеству без глубоких впадин и промежутков, ADR-066); карточка результата
+  WASM запускает авторасчёт по умолчанию (`SolveDefault`, `SurfaceAwareOptimizer` + EMS: авто-ориентации
+  `WDH`/`DWH`, `SurfaceQuality`, портфель + столбцовый планировщик + локальная доводка, ADR-067); карточка результата
   показывает счёт, статус (при победе — с открытым следующим уровнем), «Размещено», «Качество
   укладки», «Промежутки между товарами» и «Время» (без строк про ворота/нарушения, авторасчёт и без
   переключателя отличий). Кнопки: «Следующий
@@ -140,6 +145,15 @@ Vite использует `base: './'`, поэтому `dist/` можно раз
   заново». «Показать авторасчёт» скрывает карточку, показывает раскладку алгоритма и нижнюю панель с
   переключателем «Показать авторасчёт» / «Показать мою раскладку», переключателем «Отличия»,
   кнопками «План комплектации», «Результат» и «Начать заново».
+- **Качество автораскладки V1 (итерация 68, ADR-067):** на 9 уровнях `verify:auto-layout` даёт
+  PASS для `dairy` (drop 40, dev 0.000, gap 0%, fill 98.4%), `grocery` (10, 0.000, 0%, 99.1%),
+  `confectionery` (10, 0.000, 0%, 99.7%), `household` (0, 0.000, 0%, 100%), `evening` (0, 0.000, 0%,
+  100%), `central-warehouse` (150, 0.081, 2.8%, 98.8%) и документированные геометрические исключения
+  для `bakery` (70, 0.298, 16.1%, 90.0%), `drinks` (250, 0.153, 24.7%, 96.3%) и `beer-snacks`
+  (150, 0.571, 0%, 93.5%). В Chromium/Electron на production-preview WASM (interpreted, без AOT)
+  все 9 уровней решаются за 0,5–4,2 с; повторные запуски дают тот же `TieBreakKey`; на хосте CLI —
+  0,2–1,2 с. Пороги и обоснования исключений — в `docs/specs/auto-layout-quality.md`,
+  `docs/DECISIONS.md` (ADR-067) и `scripts/verify-auto-layout.mjs`.
 - **Подсветка отличий (`src/diff.ts`):** после готовности авторасчёта коробки сопоставляются с
   ручной раскладкой по палете, типу (если известен), точным габаритам и положению с допуском **20 мм
   по каждой оси**; одинаковые коробки сопоставляются по месту (не по `itemId`) максимальным
@@ -179,7 +193,7 @@ Vite использует `base: './'`, поэтому `dist/` можно раз
     старые кэши `compacty-web-*` и вызывает `clients.claim()`, в `fetch` отдаёт навигацию из
     `index.html`-кэша и ассеты cache-first с дозаписью в runtime-кэш;
   - сжимает 21 сжимаемый файл (`.html`, `.js`, `.css`, `.json`, `.webmanifest`, `.svg`, `.wasm`) в
-    Brotli (quality 11) и gzip (level 9): исходно **4,43 МБ** → **1,26 МБ** `.br` / **1,57 МБ** `.gz`
+    Brotli (quality 11) и gzip (level 9): исходно **4,48 МБ** → **1,28 МБ** `.br` / **1,59 МБ** `.gz`
     (оригиналы остаются рядом для серверов без предсжатия).
 - `scripts/serve-dist.mjs` (`npm run preview`) поддерживает `Accept-Encoding`: сначала `.br`, затем
   `.gz`, иначе оригинал; выставляет `Content-Encoding`, `Vary: Accept-Encoding`, `Content-Type`
@@ -321,10 +335,10 @@ samples/WebDemo/
 - `wasm/Compacty.Wasm.csproj` собирается с `PublishTrimmed=true`, `TrimMode=full`,
   `InvariantGlobalization=true`, `StackTraceSupport=false`, `WasmEnableSIMD=false` и отключёнными
   EventSource/Metrics/MetadataUpdater/Debugger — `_framework` содержит 15 файлов общим размером
-  ~3,85 МБ.
+  ~3,9 МБ.
 - `[JSExport]`-методы `CompactyWasm`: `Ping()`, `SolveDefault(requestJson)` (авторасчёт по умолчанию —
-  Beam-4 + EMS), `EvaluateLayout(requestJson, layoutJson)`. Варианты стратегий/генераторов в
-  web-сборку не входят.
+  `SurfaceAwareOptimizer` + EMS, ADR-067), `EvaluateLayout(requestJson, layoutJson)`. Варианты
+  стратегий/генераторов в web-сборку не входят.
 - `npm run build:wasm` запускает `scripts/build-wasm.mjs`: очищает `.wasm-publish` и Release-выходы
   `wasm/bin`, `wasm/obj`, выполняет `dotnet publish -c Release -o .wasm-publish`, затем переносит
   `wwwroot/_framework/*` в `public/wasm/_framework/` (без `.br`/`.gz` — их создаёт postbuild для
@@ -335,8 +349,9 @@ samples/WebDemo/
 
 ### Ограничения прототипа
 
-- Основную часть оставшихся ~3,85 МБ занимают нативный runtime (~1,48 МБ) и `System.Private.CoreLib`
-  (~1,28 МБ); по сети с Brotli передаётся ~1,26 МБ (плюс `index.html` и `sw.js`).
+- Основную часть оставшихся ~3,9 МБ занимают нативный runtime (~1,48 МБ) и `System.Private.CoreLib`
+  (~1,28 МБ); по сети с Brotli передаётся ~1,28 МБ (плюс `index.html` и `sw.js`). WASM остаётся
+  interpreted-сборкой (`RunAOTCompilation=false`) и укладывается в бюджет 0,5–4,2 с на уровень.
 - Electron-сборка значительно больше web-версии (~364 МБ папка, ~117 МБ установщик, ~153 МБ zip)
   из-за Chromium; собран Windows x64-установщик. Доверенный сертификат подписи кода и хостинг
   update-фида в репозиторий не входят (текущий установщик подписан временным самоподписанным
@@ -350,12 +365,13 @@ samples/WebDemo/
 
 ```powershell
 npm run build
+npm run verify:auto-layout
 npm run preview
 ```
 
-Ожидаемо: `dotnet publish` собирает `Compacty.Wasm` (15 файлов `_framework`, ~3,85 МБ), `tsc --noEmit`
+Ожидаемо: `dotnet publish` собирает `Compacty.Wasm` (15 файлов `_framework`, ~3,9 МБ), `tsc --noEmit`
 проходит, `vite build` пишет `dist/`, postbuild печатает `sw.js precaches 23 files` и
-`Precompressed 21 files: raw 4.43 MB -> br 1.26 MB, gz 1.57 MB`. Проверено в Node-смоуке (`Ping →
+`Precompressed 21 files: raw 4.48 MB -> br 1.28 MB, gz 1.59 MB`. Проверено в Node-смоуке (`Ping →
 pong`, `SolveDefault(sample_request) → Solved 70/70` (3 палеты, 6 чанков), все 9 уровней решаются
 `SolveDefault` (10/10…150/150), `EvaluateLayout` и ошибки протокола) и в
 браузере (preview): service worker активен, кэш `compacty-web-*` содержит 23 URL, повторное открытие
@@ -385,7 +401,9 @@ topDeviation 0.86→0.25 и промежутках 6%→0%; примагничи
 контролов; карточка финиша содержит только счёт, статус, «Размещено», «Качество укладки», «Промежутки между товарами», «Время» и кнопки; панель
 плана — без выбора чанка и строки-подсказки, сведения шага в формате
 `Тип · pallet (x; y; z) мм · Ш×Г×В мм`; нижняя панель сравнения не менялась; ошибок консоли нет;
-плавающий контейнер подсказки отсутствует; `dotnet test` — 173/173 (Debug/Release). Для десктопа
+плавающий контейнер подсказки отсутствует; `dotnet test` — 202/202 (Debug/Release); финальные замеры
+`verify:auto-layout` и WASM/browser-проверки итерации 68 — см. раздел «Качество автораскладки V1».
+Для десктопа
 проверено: `npm run desktop:smoke` (dev-Electron: `menuVisible:true`, 9 уровней, 1 открыт / 8
 закрыты, `sandboxDisabled:true`), `npm run desktop:pack` (electron-builder 26.18.0: папка `release/Compacty-win32-x64`,
 NSIS-установщик `release/Compacty-Setup-0.1.0.exe` ~117 МБ, `.blockmap` и `latest.yml`), smoke

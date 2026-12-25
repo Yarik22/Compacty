@@ -261,7 +261,7 @@ Plan: [`tasks/plan.md`](plan.md)
 
 ---
 
-## Task 8: Проверка WebDemo/PWA/Electron (build, browser, smoke, pack, update, installer)
+## Task 8: Проверка WebDemo/PWA/Electron (build, browser, smoke, pack, update, installer) — DONE
 
 **Description:** Собрать WASM/PWA/десктоп с новым оптимизатором, визуально проверить автораскладки
 уровней в браузере, переключение ручной/авто и план комплектации; выполнить полный цикл проверок
@@ -290,7 +290,7 @@ WebDemo/Electron, не меняя UI-контракт и формулу очко
 
 ---
 
-## Task 9: Обновление ADR/ROADMAP/README/ARCHITECTURE/WebDemo README
+## Task 9: Обновление ADR/ROADMAP/README/ARCHITECTURE/WebDemo README — DONE
 
 **Description:** Зафиксировать новую стратегию автораскладки, её ограничения, метрики/пороги и
 результаты проверки; обновить ADR (новый ADR-067), ROADMAP (итерация 68), README, ARCHITECTURE,

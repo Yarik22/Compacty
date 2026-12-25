@@ -2,17 +2,17 @@
 
 Независимое от игровых движков и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-25, итерация 67). Библиотека `Compacty.Palletization`
-> (`net11.0`, без внешних зависимостей) и 173 теста готовы и проходят в Debug и Release. Sidecar-хост
+> **Статус:** MVP реализован (обновлено 2026-12-25, итерация 68). Библиотека `Compacty.Palletization`
+> (`net11.0`, без внешних зависимостей) и 202 теста готовы и проходят в Debug и Release. Sidecar-хост
 > `Compacty.Palletization.Host` (JSON-контракт, `--optimizer`, `--generator ep|ems`, `--layout`)
 > и web-first приложение `samples/WebDemo` — TypeScript + Vite + Three.js + C# WASM, PWA с
-> офлайн-режимом и `.br`/`.gz`-предсжатием, а также Electron 45-упаковка (ADR-051…ADR-066).
+> офлайн-режимом и `.br`/`.gz`-предсжатием, а также Electron 45-упаковка (ADR-051…ADR-067).
 > В итерации 53 JSON-контракт переведён на source-generated `System.Text.Json`, включён полный
-> trimming: WASM-бандл ~3,85 МБ (15 файлов) вместо ~24,3 МБ. В итерациях 54–55: одна база продуктов
+> trimming: WASM-бандл ~3,9 МБ (15 файлов) вместо ~24,3 МБ. В итерациях 54–55: одна база продуктов
 > `sample_request.json` (70 уникальных товаров, включая 20 малых; `docs/PACK_SIZES.md`, веса
 > справочные), упрощённый HUD, меню из 9 уровней-отделов и прогресс, магнит 25 мм и автопоиск
 > позиции/уровня, отмена/удаление последней коробки (`Ctrl+Z`), подтверждение сброса, ручной финиш
-> после размещения всех товаров уровня, PWA (precache 23 файлов, офлайн-режим, сжатие 4,43 МБ → 1,26 МБ Brotli),
+> после размещения всех товаров уровня, PWA (precache 23 файлов, офлайн-режим, сжатие 4,48 МБ → 1,28 МБ Brotli),
 > Electron-пакет `release/Compacty-win32-x64/Compacty.exe`, NSIS-установщик
 > `release/Compacty-Setup-0.1.0.exe`, подпись кода (опционально `CSC_LINK`) и авто-обновление
 > (`electron-updater`, generic-фид) и smoke-проверки.
@@ -31,10 +31,12 @@
 > введён бонус за качество укладки по метрикам `EvaluateLayout` (ADR-064), в итерации 66 добавлен
 > мультипликативный учёт промежутков между товарами (ADR-065), в итерации 67 расширен портфель
 > эвристик Beam Search и автораскладка выбирается по качеству без глубоких впадин и промежутков
-> (ADR-066). Бенчмарк-инфраструктура
-> (`benchmarks/`, baseline M-01…M-09, ≤ 10 с), Beam Search ширины 4 (ADR-016/ADR-047), Layer-Based
-> и EMS-генератор по умолчанию (ADR-048…ADR-050) готовы; `--compare` сравнивает стратегии и
-> генераторы EP/EMS. В Phase 5 действуют правила `food` (только наверху), `water` (не на `water`) и
+> (ADR-066), а в итерации 68 стратегией по умолчанию стал `SurfaceAwareOptimizer` с
+> авто-ориентациями `WDH`/`DWH`, метриками `SurfaceQuality`, столбцовым планировщиком и локальной
+> доводкой (ADR-067). Бенчмарк-инфраструктура
+> (`benchmarks/`, baseline M-01…M-09, ≤ 10 с), явные стратегии Beam Search ширины 4
+> (ADR-016/ADR-047), Layer-Based и EMS-генератор по умолчанию (ADR-048…ADR-050) готовы;
+> `--compare` сравнивает стратегии и генераторы EP/EMS. В Phase 5 действуют правила `food` (только наверху), `water` (не на `water`) и
 > `fragile` (только upright) (ADR-017…ADR-019); см. [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Назначение
@@ -112,8 +114,8 @@ Console.WriteLine($"{result.Status}: {result.Evaluation?.PlacedCount}/{items.Len
 ```
 
 Публичная точка входа — `PalletizationEngine.Solve(PalletizationRequest?, CancellationToken)`.
-Конвейер: проверка входа → `IPlacementOptimizer` (по умолчанию `BeamSearchOptimizer` ширины 4; для
-сравнения и явного выбора доступны `GreedyExtremePointsOptimizer` и `LayerBasedOptimizer`) → `FinalLayout` (все палеты, включая пустые)
+Конвейер: проверка входа → `IPlacementOptimizer` (по умолчанию `SurfaceAwareOptimizer`, ADR-067; явно
+доступны `BeamSearchOptimizer` ширины 4, `GreedyExtremePointsOptimizer` и `LayerBasedOptimizer`) → `FinalLayout` (все палеты, включая пустые)
 → `INoteRule` → независимый `LayoutValidator` → `LayoutAnalyzer` → `EvaluationPolicy` → `PickingPlanner`.
 Ошибки входа возвращаются как `InvalidInput` с `InputErrors`; отмена — `Cancelled`; ожидаемые ошибки не
 бросаются исключениями. Для расширения можно передать свой `IPlacementOptimizer` в конструктор движка
@@ -127,7 +129,8 @@ Console.WriteLine($"{result.Status}: {result.Evaluation?.PlacedCount}/{items.Len
   JSON-запрос и возвращает JSON-ответ, вызывая `PalletizationEngine` как есть. Режимы: файловый
   (`Host request.json response.json [--pretty] [--optimizer <spec>]` или `--layout <layout.json>` для
   проверки/оценки ручной раскладки через `PalletizationEngine.EvaluateLayout`) и `--stdio`.
-  `--optimizer` принимает `beam[:N]` (по умолчанию `beam:4`), `greedy` или `layer`; `--generator`
+  `--optimizer` принимает `surface-aware`/`surface` (по умолчанию), `beam[:N]`, `greedy` или `layer`;
+  `--generator`
   принимает `ems` (по умолчанию) или `ep`. Выбранная стратегия возвращается в ответе как `optimizer`
   (`{id, beamWidth}`), при `--layout` — `optimizer = null`. Протокольные ошибки — `ok=false` с кодом
   `InvalidJson`/`InvalidRequest`/`InternalError`; ошибки входа движка — `ok=true`,
@@ -142,16 +145,17 @@ Console.WriteLine($"{result.Status}: {result.Evaluation?.PlacedCount}/{items.Len
 
 `samples/WebDemo/` — статическая SPA с ручной палетизацией; ядро `Compacty.Palletization` не
 переписывалось и вызывается из браузера через C# WASM (`Microsoft.NET.Sdk.WebAssembly`) и тот же
-JSON-контракт, что у sidecar-хоста (`EvaluateLayout`, `SolveDefault` — авторасчёт Beam-4 + EMS). Код
+JSON-контракт, что у sidecar-хоста (`EvaluateLayout`, `SolveDefault` — авторасчёт `SurfaceAwareOptimizer`
++ EMS, ADR-067). Код
 не использует серверные API; та же сборка упакована в десктоп-приложение на Electron
 (`desktop/main.cjs`, `electron-builder`, ADR-054/ADR-060) с NSIS-установщиком, поддержкой подписи
 кода и авто-обновлением через `electron-updater`; при необходимости может быть обёрнута в Tauri
 (ADR-051). JSON-контракт хоста переведён на source-generated `System.Text.Json` (`HostJsonContext`,
 `HostResponseDtos`), WASM собирается с `PublishTrimmed=true` и
-`JsonSerializerIsReflectionEnabledByDefault=false`: `_framework` занимает ~3,85 МБ (15 файлов) вместо
+`JsonSerializerIsReflectionEnabledByDefault=false`: `_framework` занимает ~3,9 МБ (15 файлов) вместо
 ~24,3 МБ без trimming (ADR-052). Это PWA: `manifest.webmanifest`, иконки 192/512 и генерируемый
 после сборки service worker кешируют все 23 файла `dist/` для офлайн-запуска; сжимаемые файлы
-предсжаты в `.br` и `.gz` (4,43 МБ → 1,26 МБ Brotli / 1,57 МБ gzip), а `npm run preview` отдаёт их
+предсжаты в `.br` и `.gz` (4,48 МБ → 1,28 МБ Brotli / 1,59 МБ gzip), а `npm run preview` отдаёт их
 по `Accept-Encoding` (ADR-053). Десктоп-сборка работает через привилегированный протокол
 `app://bundle/` (файлы из `dist/`/ASAR, без ограничений `file://`), с `contextIsolation`,
 `sandbox` и `nodeIntegration: false`; smoke-тест проверяет загрузку приложения в скрытом окне и
@@ -200,7 +204,7 @@ npm run desktop:build  # build + desktop:pack
 всех товаров уровня и запускается вручную
 (автозавершения нет), после неё — счёт, рекорд уровня в `compacty-web-progress-v1`, открытие
 следующего уровня, авторасчёт по умолчанию
-(`SolveDefault`, Beam-4 + EMS), переключение вида между своей и автоматической раскладкой и
+(`SolveDefault`, `SurfaceAwareOptimizer` + EMS), переключение вида между своей и автоматической раскладкой и
 **подсветка отличий**: одинаковые коробки сопоставляются по палете, типу, габаритам и месту с
 допуском 20 мм (независимо от `itemId`), несовпавшие коробки текущей раскладки подсвечиваются
 розовым, в нижней панели есть переключатель «Отличия» (карточка финиша содержит только счёт, статус,
@@ -263,7 +267,7 @@ EMS-генератор (интерфейс `IEmptySpaceCandidateGenerator`) ра
 Генератор
 выбирается через `--generator ems|ep` (по умолчанию `ems`) или передаётся в оптимизатор явно.
 Состояние палеты вынесено в клонируемый `PalletSearchState`, состояние ветки поиска — в `SearchBranch`.
-`BeamSearchOptimizer(beamWidth: 4)` — стратегия по умолчанию (ADR-016) поверх того же генератора и
+`BeamSearchOptimizer(beamWidth: 4)` — явная стратегия (ADR-016) поверх того же генератора и
 проверок: ширина 1 точно воспроизводит Greedy, жадное продолжение всегда остаётся в луче, поэтому число
 размещённых товаров не меньше, чем у Greedy. Для ширины больше 1 выполняется детерминированный портфель
 эвристик (`ContactFirst`, `SupportFirst`, `SupportAboveHeight`, а также вариант без box-top якорей) и
@@ -275,8 +279,23 @@ EMS-генератор (интерфейс `IEmptySpaceCandidateGenerator`) ра
 смешанных наборах уступает Greedy по числу товаров.
 `--compare 4` сохраняет сравнение трёх стратегий с каждым из генераторов (`/ep` и `/ems`) в
 `compare.md`/`compare.json`; `--baseline` и `EngineBenchmarks` измеряют стратегию по умолчанию
-(Beam-4 с EMS). Greedy остаётся доступным явно:
+(`SurfaceAwareOptimizer` с EMS, ADR-067; исторические числа итераций 47–51 получены на Beam-4 + EMS).
+Greedy остаётся доступным явно:
 `new PalletizationEngine(new GreedyExtremePointsOptimizer())`.
+
+Стратегия по умолчанию с итерации 68 — `SurfaceAwareOptimizer` (`Id = "surface-aware"`, ADR-067):
+авто-ориентации только `WDH`/`DWH` без явного `allowedOrientations`; `SurfaceQuality` по
+`HeightField` (перепад, доля площади ниже верхней отметки при ε=50 мм, доля впадин >150 мм,
+латеральные промежутки, заполненность, баланс); портфель из 8 конструктивных стартов +
+`SurfaceColumnPlanner` («кирпичи» равной высоты, точная укладка столбцов на 50-мм сетке,
+балансировка высот и досыпка остатков) + `SurfaceLocalSearch`. Внутренняя перестановка товаров не
+меняет порядок `PickingPlan`. `npm run verify:auto-layout` (в `samples/WebDemo`) проверяет 9
+уровней через хост: PASS на `dairy`, `grocery`, `confectionery`, `household`, `evening`,
+`central-warehouse` (`MaxDropMm ≤ 150`, `worstTopDeviation ≤ 0.10`, `lateralGapRatio ≤ 3%`,
+`fill ≥ 80%`); для `bakery`, `drinks`, `beer-snacks` зафиксированы документированные исключения по
+несовместимой геометрии оснований и потолки регрессии. В Chromium/WASM (production preview, без AOT)
+все 9 уровней решаются за 0,5–4,2 с, на хосте CLI — за 0,2–1,2 с; `dotnet test` — 202/202;
+подробные метрики и обоснования — в ADR-067 и `docs/specs/auto-layout-quality.md`.
 
 Проверка Phase 4:
 
@@ -357,9 +376,9 @@ Compacty/
   `System.Text.Json` (`HostJsonContext` + типизированные ответы `HostResponseDtos`), WASM собирается
   с `PublishTrimmed=true`, `TrimMode=full`, `JsonSerializerIsReflectionEnabledByDefault=false`,
   `InvariantGlobalization=true` и отключёнными EventSource/Metrics/MetadataUpdater/Debugger:
-  `_framework` уменьшен с ~24,3 МБ (187 файлов) до **~3,85 МБ (15 файлов)**; в WASM не входят
+  `_framework` уменьшен с ~24,3 МБ (187 файлов) до **~3,9 МБ (15 файлов)**; в WASM не входят
   `HostOptimizer.cs` и выбор нестандартных стратегий/генераторов — авторасчёт идёт через
-  `SolveDefault` (Beam-4 + EMS). Оставлена одна база
+  `SolveDefault` (`SurfaceAwareOptimizer` + EMS, ADR-067). Оставлена одна база
   продуктов `sample_request.json` (70 уникальных товаров: 25 прежних + 45 новых, из них 20 малых;
   по одному экземпляру на тип; в каталожном запросе 3 палеты 1200×800×1800; без дополнительных
   наборов). Реализованы меню из 9 уровней-отделов («Хлебный отдел» 10, «Молочный отдел» 16, «Отдел
@@ -380,7 +399,7 @@ Compacty/
   поворот `R` по кругу, `Shift+R` в обратную сторону), подтверждение сброса «Заново» с
   паузой таймера, активация «Завершить» после размещения всех товаров уровня и ручной финиш (без
   автозавершения), счёт и рекорды по уровням в `localStorage`, авторасчёт `SolveDefault`
-  (`Beam-4 + EMS` с портфелем эвристик и выбором по качеству),
+  (`SurfaceAwareOptimizer` + EMS с портфелем и выбором по `SurfaceQuality`, ADR-067),
   переключение раскладок через компактную нижнюю панель и подсветка отличий (`src/diff.ts`: допуск 20 мм по каждой оси, сопоставление по
   палете/типу/габаритам/месту без привязки к `itemId` и максимальное паросочетание; розовые
   `#f472d0` несовпавшие коробки текущей стороны, переключатель «Отличия» в нижней панели сравнения;
@@ -401,8 +420,8 @@ Compacty/
   допустимость показывает сам призрак, недопустимый клик игнорируется. Добавлены PWA:
   `manifest.webmanifest`, иконки 192/512, `src/pwa.ts` (включая авто-перезагрузку при обновлении
   service worker), генерируемый `scripts/pwa-postbuild.mjs` service worker с precache всех 23 файлов
-  `dist/`, очисткой старых кэшей и `.br`/`.gz`-предсжатием (21 файл: 4,43 МБ → 1,26 МБ Brotli /
-  1,57 МБ gzip); `scripts/serve-dist.mjs` (`npm run preview`) отдаёт предсжатие по
+  `dist/`, очисткой старых кэшей и `.br`/`.gz`-предсжатием (21 файл: 4,48 МБ → 1,28 МБ Brotli /
+  1,59 МБ gzip); `scripts/serve-dist.mjs` (`npm run preview`) отдаёт предсжатие по
   `Accept-Encoding`. Десктоп-упаковка: Electron 45 (`desktop/main.cjs`, привилегированный
   `app://bundle/` протокол, `contextIsolation`/`sandbox`, без `nodeIntegration`), `electron-builder`
   26.18.0 (`electron-builder.config.cjs`, `scripts/package-desktop.mjs`: `win.target = nsis x64`,
@@ -446,18 +465,19 @@ Compacty/
   `publisherName` в `app-update.yml`; статус `UnknownError` из-за недоверенного корня),
   `npm run desktop:update-smoke` (текущий фид → `updateAvailable: false`, подменённый `version: 0.1.1`
   → `updateAvailable: true`) и `COMPACTY_REQUIRE_SIGNING=1` без сертификата (ранняя ошибка, код 1).
-  `PickingPlanner` изменён для группировки последовательных дубликатов; все 173 теста проходят
+  `PickingPlanner` изменён для группировки последовательных дубликатов; все 202 теста проходят
   (Debug и Release). Ограничения: Electron-сборка только Windows x64; доверенный сертификат подписи
   кода и хостинг update-фида не входят в репозиторий (текущий установщик подписан временным
   самоподписанным сертификатом); песочница, текстуры коробок и складской фон — следующие итерации.
 - **Бенчмарки (MVP-11):** `benchmarks/Compacty.Palletization.Benchmarks` — BenchmarkDotNet и
-  `--baseline`-отчёт (M-01…M-09) по 7 детерминированным наборам для стратегии по умолчанию; время —
-  от 0,07 до ~0,52 с на набор (запас до 10 с), нарушений жёстких ограничений 0.
-- **Тесты:** 173/173 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
+  `--baseline`-отчёт (M-01…M-09) по 7 детерминированным наборам для стратегии по умолчанию
+  (`SurfaceAwareOptimizer`); исторические замеры M-01…M-09 на Beam-4 + EMS — от 0,07 до ~0,52 с на
+  набор (запас до 10 с), нарушений жёстких ограничений 0.
+- **Тесты:** 202/202 проходят в Debug и Release (`xUnit 2.9.3`, анализаторы xUnit включены как ошибки).
 - **Phase 4:** генерация кандидатов и состояние ветки выделены; `BeamSearchOptimizer`,
-  `LayerBasedOptimizer` и `--compare` с отчётом готовы. Стратегия по умолчанию — Beam Search ширины 4
-  (ADR-016): не уступает Greedy по числу товаров и укладывается в бюджет; Greedy и Layer-Based доступны
-  явно. Итерация 48 (ADR-047): контактная эвристика, box-top якоря и портфель эвристик Beam-4;
+  `LayerBasedOptimizer` и `--compare` с отчётом готовы. Явная стратегия Beam Search ширины 4
+  (ADR-016) не уступает Greedy по числу товаров и укладывается в бюджет; с итерации 68 стратегия по
+  умолчанию — `SurfaceAwareOptimizer` (ADR-067), Greedy и Layer-Based доступны явно. Итерация 48 (ADR-047): контактная эвристика, box-top якоря и портфель эвристик Beam-4;
   в `--baseline` размещено mixed-100 100/100 (было 97), mixed-300 171/300 (161),
   heights-150 119/150 (113), restricted-100 97/100 (84), multipallet-120 118/120 (107),
   padded-100 100/100 (100), homogeneous-200 200/200 (200). Итерация 49 (ADR-048): EMS-генератор
@@ -500,7 +520,10 @@ Compacty/
   уровне подряд (ADR-062), в итерации 64 — счёт без времени и дашборд «Следующие» из 5 позиций
   (ADR-063), в итерации 65 — бонус за качество укладки в очках (ADR-064), в итерации 66 —
   мультипликативный учёт промежутков между товарами (ADR-065), в итерации 67 — портфель эвристик
-  Beam Search и выбор автораскладки по качеству без глубоких впадин и промежутков (ADR-066).
+  Beam Search и выбор автораскладки по качеству без глубоких впадин и промежутков (ADR-066), в
+  итерации 68 — `SurfaceAwareOptimizer` по умолчанию, авто-ориентации `WDH`/`DWH`, метрики
+  `SurfaceQuality`, `SurfaceColumnPlanner`/`SurfaceLocalSearch`, `verify-auto-layout` и
+  документированные исключения для 3 уровней (ADR-067).
 - Локальная эвристика оптимизатора: профиль по умолчанию `ContactFirst` — `z` меньше → площадь
   контакта с палетой/коробками больше → доля опоры больше → дисбаланс после установки (по всем палетам)
   меньше → индекс палеты → `y` → `x` → ориентация; в портфеле Beam-4 с EP также используются
