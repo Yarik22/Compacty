@@ -165,16 +165,6 @@ function boxesOverlap(a: BoxMm, b: BoxMm): boolean {
   );
 }
 
-function hasDirectTopOverlap(base: BoxMm, support: BoxMm): boolean {
-  if (support.maxZ !== base.minZ) {
-    return false;
-  }
-  return (
-    Math.min(base.maxX, support.maxX) - Math.max(base.minX, support.minX) > 0 &&
-    Math.min(base.maxY, support.maxY) - Math.max(base.minY, support.minY) > 0
-  );
-}
-
 function addSupportRect(rects: Rect[], base: BoxMm, minX: number, maxX: number, minY: number, maxY: number): void {
   const x1 = Math.max(base.minX, minX);
   const x2 = Math.min(base.maxX, maxX);
@@ -231,19 +221,6 @@ function unionArea(rects: Rect[]): number {
   return area;
 }
 
-function supportArea(candidate: BoxMm, pallet: Pallet, placed: PlacedBoxInfo[]): number {
-  const rects: Rect[] = [];
-  if (candidate.minZ === 0) {
-    addSupportRect(rects, candidate, 0, pallet.width, 0, pallet.depth);
-  }
-  for (const other of placed) {
-    if (other.box.maxZ === candidate.minZ) {
-      addSupportRect(rects, candidate, other.box.minX, other.box.maxX, other.box.minY, other.box.maxY);
-    }
-  }
-  return unionArea(rects);
-}
-
 export function isCandidateValid(
   request: RequestData,
   itemTags: Set<string>,
@@ -275,32 +252,40 @@ export function isCandidateValid(
     return false;
   }
 
-  for (const other of placedBoxes) {
-    if (boxesOverlap(box, other.box)) {
-      return false;
-    }
+  const baseArea = (box.maxX - box.minX) * (box.maxY - box.minY);
+  if (baseArea <= 0) {
+    return false;
   }
 
-  if (itemTags.has('water')) {
-    for (const other of placedBoxes) {
-      if (other.tags.has('water') && hasDirectTopOverlap(box, other.box)) {
-        return false;
+  const rects: Rect[] = [];
+  if (box.minZ === 0) {
+    addSupportRect(rects, box, 0, pallet.width, 0, pallet.depth);
+  }
+  const itemWater = itemTags.has('water');
+  for (const other of placedBoxes) {
+    const otherBox = other.box;
+    if (boxesOverlap(box, otherBox)) {
+      return false;
+    }
+    if (otherBox.maxZ === box.minZ) {
+      const overlapsTop =
+        Math.min(box.maxX, otherBox.maxX) - Math.max(box.minX, otherBox.minX) > 0 &&
+        Math.min(box.maxY, otherBox.maxY) - Math.max(box.minY, otherBox.minY) > 0;
+      if (overlapsTop) {
+        if (other.tags.has('food') || (itemWater && other.tags.has('water'))) {
+          return false;
+        }
+        addSupportRect(rects, box, otherBox.minX, otherBox.maxX, otherBox.minY, otherBox.maxY);
       }
     }
   }
-  for (const other of placedBoxes) {
-    if (other.tags.has('food') && hasDirectTopOverlap(box, other.box)) {
-      return false;
-    }
-  }
 
-  const baseArea = (box.maxX - box.minX) * (box.maxY - box.minY);
   const threshold = Math.max(
     0,
     parseRatio(request.settings.support.minSupportRatio) -
       parseRatio(request.settings.support.supportTolerance),
   );
-  if (baseArea > 0 && supportArea(box, pallet, placedBoxes) < threshold * baseArea - 0.0001) {
+  if (unionArea(rects) < threshold * baseArea - 0.0001) {
     return false;
   }
 
@@ -389,7 +374,14 @@ function edgeOriginOptions(
     }
   }
   pairs.sort((a, b) => a.delta - b.delta || a.value - b.value);
-  return pairs.map((pair) => pair.value);
+  // With hundreds of placed boxes the full guide list is huge; the nearest edge
+  // anchors are enough here because the ring search below covers nearby grid cells.
+  const limit = Math.min(pairs.length, 16);
+  const result: number[] = [];
+  for (let index = 0; index < limit; index += 1) {
+    result.push(pairs[index].value);
+  }
+  return result;
 }
 
 function findNearestValid(ctx: SearchContext, baseX: number, baseY: number, z: number): Found2D {
@@ -481,7 +473,10 @@ function findAnyLevelValid(
       levelSet.add(placed.box.maxZ);
     }
   }
-  const levels = [...levelSet].sort((a, b) => a - b);
+  const levels = [...levelSet]
+    .filter((z) => z !== currentZ)
+    .sort((a, b) => Math.abs(a - currentZ) - Math.abs(b - currentZ) || a - b)
+    .slice(0, 16);
   let best: { found: boolean; x: number; y: number; z: number } = {
     found: false,
     x: baseX,
@@ -490,9 +485,6 @@ function findAnyLevelValid(
   };
   let bestDist = Infinity;
   for (const z of levels) {
-    if (z === currentZ) {
-      continue;
-    }
     const found = findNearestValid(ctx, baseX, baseY, z);
     if (!found.found) {
       continue;

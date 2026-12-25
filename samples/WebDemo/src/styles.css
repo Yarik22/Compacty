@@ -964,6 +964,354 @@ kbd {
   flex-wrap: wrap;
 }
 
+.sandbox-overlay {
+  z-index: 32;
+  align-items: center;
+  overflow-y: auto;
+  background: rgba(6, 9, 15, 0.66);
+  backdrop-filter: blur(6px);
+}
+
+.sandbox-card {
+  width: min(760px, 100%);
+  max-height: calc(100vh - 36px);
+  overflow-y: auto;
+  padding: 22px 24px 18px;
+}
+
+.sandbox-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.sandbox-title {
+  margin: 6px 0 0;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+}
+
+.sandbox-subtitle {
+  margin: 6px 0 0;
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sandbox-close {
+  flex: 0 0 auto;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+}
+
+.sandbox-section {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(125, 155, 200, 0.12);
+}
+
+.sandbox-section-title {
+  margin-bottom: 9px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+
+.sandbox-pallets {
+  display: flex;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.sandbox-field {
+  flex: 1 1 230px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sandbox-pallet-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.sandbox-select,
+.sandbox-search input {
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(135, 165, 210, 0.25);
+  background: rgba(9, 14, 23, 0.78);
+  color: var(--text);
+  font: inherit;
+  font-size: 13px;
+}
+
+.sandbox-select:focus-visible,
+.sandbox-search input:focus-visible,
+.sandbox-tab:focus-visible,
+.sandbox-step-btn:focus-visible,
+.sandbox-product-check:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.sandbox-icon-btn {
+  flex: 0 0 auto;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+}
+
+.sandbox-add-pallet {
+  height: 40px;
+}
+
+.sandbox-hint {
+  margin-top: 8px;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.sandbox-warning {
+  color: #fca5a5;
+}
+
+.sandbox-tabs {
+  display: flex;
+  gap: 4px;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid rgba(135, 165, 210, 0.18);
+  background: rgba(8, 12, 20, 0.55);
+}
+
+.sandbox-tab {
+  flex: 1 1 0;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.sandbox-tab.active {
+  background: rgba(90, 167, 255, 0.16);
+  color: #dceaff;
+  box-shadow: inset 0 0 0 1px rgba(90, 167, 255, 0.35);
+}
+
+.sandbox-panel {
+  padding-top: 14px;
+}
+
+.sandbox-range-row {
+  margin-bottom: 12px;
+}
+
+.sandbox-range-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.sandbox-range-label output {
+  color: #a9c8ff;
+  font-variant-numeric: tabular-nums;
+}
+
+.sandbox-range-row input[type='range'] {
+  width: 100%;
+  margin: 7px 0 0;
+  accent-color: var(--accent);
+}
+
+.sandbox-search {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sandbox-product-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+  gap: 7px;
+  max-height: 280px;
+  margin-top: 10px;
+  padding-right: 4px;
+  overflow-y: auto;
+}
+
+.sandbox-product {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: 10px;
+  border: 1px solid rgba(135, 165, 210, 0.18);
+  background: rgba(9, 14, 23, 0.55);
+  min-width: 0;
+}
+
+.sandbox-product.incompatible {
+  border-color: rgba(248, 113, 113, 0.38);
+}
+
+.sandbox-product-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1 1 auto;
+  cursor: pointer;
+}
+
+.sandbox-product-check {
+  flex: 0 0 auto;
+  accent-color: var(--accent);
+}
+
+.sandbox-product-swatch {
+  flex: 0 0 auto;
+  width: 12px;
+  height: 12px;
+  border-radius: 4px;
+}
+
+.sandbox-product-text {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sandbox-product-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  font-weight: 650;
+}
+
+.sandbox-product-meta {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 10.5px;
+}
+
+.sandbox-stepper {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.sandbox-step-btn {
+  width: 27px;
+  height: 27px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  border-radius: 8px;
+  border: 1px solid rgba(135, 165, 210, 0.24);
+  background: rgba(13, 20, 31, 0.8);
+  color: var(--text);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.sandbox-step-btn:hover:not(:disabled) {
+  background: rgba(33, 48, 70, 0.95);
+}
+
+.sandbox-step-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.sandbox-step-count {
+  min-width: 18px;
+  text-align: center;
+  color: #c7d5ea;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sandbox-step-input {
+  width: 40px;
+  height: 27px;
+  padding: 0 2px;
+  border-radius: 7px;
+  border: 1px solid rgba(135, 165, 210, 0.22);
+  background: rgba(8, 12, 20, 0.45);
+  color: #dce8f8;
+  font: inherit;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  -moz-appearance: textfield;
+}
+
+.sandbox-step-input::-webkit-outer-spin-button,
+.sandbox-step-input::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.sandbox-step-input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.sandbox-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-top: 14px;
+}
+
+.sandbox-mode .stats {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .sandbox-card {
+    padding: 18px 16px 14px;
+  }
+
+  .sandbox-title {
+    font-size: 23px;
+  }
+
+  .sandbox-product-list {
+    grid-template-columns: 1fr;
+    max-height: 240px;
+  }
+}
+
 @media (max-width: 900px) {
   .upcoming {
     top: 218px;

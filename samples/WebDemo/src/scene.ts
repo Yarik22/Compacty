@@ -43,6 +43,14 @@ export interface RenderHighlightStyle {
   edgeOpacity: number;
 }
 
+interface BoxVisual {
+  mesh: THREE.Mesh;
+  edges: THREE.LineSegments;
+  material: THREE.MeshStandardMaterial;
+  edgeMaterial: THREE.LineBasicMaterial;
+  key: string;
+}
+
 export class PackingScene {
   private readonly container: HTMLElement;
   private readonly renderer: THREE.WebGLRenderer;
@@ -62,6 +70,10 @@ export class PackingScene {
   private readonly pointerNdc = new THREE.Vector2();
   private readonly palletVisuals = new Map<string, PalletVisual>();
   private readonly typeColors = new Map<string, THREE.Color>();
+  private readonly boxVisuals = new Map<string, BoxVisual>();
+  private readonly geometryCache = new Map<string, THREE.BoxGeometry>();
+  private readonly edgeGeometryCache = new Map<string, THREE.EdgesGeometry>();
+  private readonly fallbackColor = new THREE.Color(0x8fa3bf);
   private basePickables: THREE.Mesh[] = [];
   private pickables: THREE.Mesh[] = [];
   private request: RequestData | null = null;
@@ -199,50 +211,106 @@ export class PackingScene {
   }
 
   renderPlacements(placements: RenderPlacement[], highlight?: RenderHighlightStyle): void {
-    this.clearBoxes();
-    this.pickables = [...this.basePickables];
-
+    const desired = new Set<string>();
     for (const placement of placements) {
-      const visual = this.palletVisuals.get(placement.palletId);
-      if (!visual) {
+      if (!this.palletVisuals.has(placement.palletId)) {
         continue;
       }
-      const color = this.typeColors.get(placement.typeId) ?? new THREE.Color(0x8fa3bf);
-      const highlighted = highlight?.ids.has(placement.itemId) ?? false;
+
+      desired.add(placement.itemId);
       const size = placement.size;
-      const geometry = new THREE.BoxGeometry(
+      const key =
+        `${placement.palletId}|${placement.typeId}|${size.width}x${size.depth}x${size.height}|` +
+        `${placement.origin.x},${placement.origin.y},${placement.origin.z}`;
+      let visual = this.boxVisuals.get(placement.itemId);
+      if (visual && visual.key !== key) {
+        this.removeBoxVisual(placement.itemId);
+        visual = undefined;
+      }
+
+      if (!visual) {
+        visual = this.createBoxVisual(placement, key);
+        this.boxVisuals.set(placement.itemId, visual);
+        this.boxesRoot.add(visual.mesh);
+        this.boxesRoot.add(visual.edges);
+      }
+
+      const highlighted = highlight?.ids.has(placement.itemId) ?? false;
+      if (highlighted && highlight) {
+        visual.material.color.set(highlight.color);
+        visual.material.emissive.set(highlight.emissive);
+        visual.material.emissiveIntensity = highlight.emissiveIntensity;
+        visual.edgeMaterial.color.set(highlight.edgeColor);
+        visual.edgeMaterial.opacity = highlight.edgeOpacity;
+      } else {
+        visual.material.color.copy(this.typeColors.get(placement.typeId) ?? this.fallbackColor);
+        visual.material.emissive.set(0x000000);
+        visual.material.emissiveIntensity = 0;
+        visual.edgeMaterial.color.set(0x0b0d11);
+        visual.edgeMaterial.opacity = 0.35;
+      }
+    }
+
+    for (const itemId of [...this.boxVisuals.keys()]) {
+      if (!desired.has(itemId)) {
+        this.removeBoxVisual(itemId);
+      }
+    }
+
+    this.pickables = [...this.basePickables];
+    for (const visual of this.boxVisuals.values()) {
+      this.pickables.push(visual.mesh);
+    }
+  }
+
+  private createBoxVisual(placement: RenderPlacement, key: string): BoxVisual {
+    const size = placement.size;
+    const geometryKey = `${size.width}x${size.depth}x${size.height}`;
+    let geometry = this.geometryCache.get(geometryKey);
+    if (!geometry) {
+      geometry = new THREE.BoxGeometry(
         Math.max(0.001, size.width * SCALE - 0.002),
         Math.max(0.001, size.height * SCALE - 0.002),
         Math.max(0.001, size.depth * SCALE - 0.002),
       );
-      const material = new THREE.MeshStandardMaterial({
-        color: highlighted && highlight ? highlight.color : color,
-        emissive: highlighted && highlight ? highlight.emissive : 0x000000,
-        emissiveIntensity: highlighted && highlight ? highlight.emissiveIntensity : 0,
-        roughness: 0.5,
-        metalness: 0.04,
-      });
-      const mesh = new THREE.Mesh(geometry, material);
-      mesh.position.copy(this.toWorld(placement.palletId, size, placement.origin));
-      mesh.userData = {
-        palletId: placement.palletId,
-        itemId: placement.itemId,
-        topZ: placement.origin.z + size.height,
-      };
-      this.boxesRoot.add(mesh);
-      this.pickables.push(mesh);
-
-      const edges = new THREE.LineSegments(
-        new THREE.EdgesGeometry(geometry),
-        new THREE.LineBasicMaterial({
-          color: highlighted && highlight ? highlight.edgeColor : 0x0b0d11,
-          transparent: true,
-          opacity: highlighted && highlight ? highlight.edgeOpacity : 0.35,
-        }),
-      );
-      edges.position.copy(mesh.position);
-      this.boxesRoot.add(edges);
+      this.geometryCache.set(geometryKey, geometry);
     }
+    let edgeGeometry = this.edgeGeometryCache.get(geometryKey);
+    if (!edgeGeometry) {
+      edgeGeometry = new THREE.EdgesGeometry(geometry);
+      this.edgeGeometryCache.set(geometryKey, edgeGeometry);
+    }
+
+    const material = new THREE.MeshStandardMaterial({
+      roughness: 0.5,
+      metalness: 0.04,
+    });
+    const mesh = new THREE.Mesh(geometry, material);
+    mesh.position.copy(this.toWorld(placement.palletId, size, placement.origin));
+    mesh.userData = {
+      palletId: placement.palletId,
+      itemId: placement.itemId,
+      topZ: placement.origin.z + size.height,
+    };
+
+    const edgeMaterial = new THREE.LineBasicMaterial({
+      transparent: true,
+    });
+    const edges = new THREE.LineSegments(edgeGeometry, edgeMaterial);
+    edges.position.copy(mesh.position);
+    return { mesh, edges, material, edgeMaterial, key };
+  }
+
+  private removeBoxVisual(itemId: string): void {
+    const visual = this.boxVisuals.get(itemId);
+    if (!visual) {
+      return;
+    }
+    this.boxVisuals.delete(itemId);
+    this.boxesRoot.remove(visual.mesh);
+    this.boxesRoot.remove(visual.edges);
+    visual.material.dispose();
+    visual.edgeMaterial.dispose();
   }
 
   updateGhost(candidate: GhostPlacement | null): void {
@@ -411,6 +479,14 @@ export class PackingScene {
       this.layoutRoot.remove(child);
     }
     this.clearBoxes();
+    for (const geometry of this.geometryCache.values()) {
+      geometry.dispose();
+    }
+    for (const edgeGeometry of this.edgeGeometryCache.values()) {
+      edgeGeometry.dispose();
+    }
+    this.geometryCache.clear();
+    this.edgeGeometryCache.clear();
     this.palletVisuals.clear();
     this.activePalletId = null;
     this.basePickables = [];
@@ -419,9 +495,8 @@ export class PackingScene {
   }
 
   private clearBoxes(): void {
-    for (const child of [...this.boxesRoot.children]) {
-      this.disposeObject(child);
-      this.boxesRoot.remove(child);
+    for (const itemId of [...this.boxVisuals.keys()]) {
+      this.removeBoxVisual(itemId);
     }
   }
 

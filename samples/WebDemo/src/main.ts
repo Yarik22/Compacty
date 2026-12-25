@@ -8,9 +8,13 @@ import { loadCompactyWasm, type CompactyWasmApi } from './wasm';
 import { registerServiceWorker } from './pwa';
 import {
   findMagnetPlacement,
+  isCandidateValid,
   placedBoxesForPallet,
+  tagsForItem,
+  type PlacedBoxInfo,
   type PickedSurfacePoint,
 } from './placement';
+import { createSandboxSetup } from './sandboxSetup';
 import {
   autoDiffPlacements,
   computeLayoutDiff,
@@ -119,6 +123,7 @@ const elements = {
   loadingText: byId<HTMLDivElement>('loading-text'),
   algoLoading: byId<HTMLDivElement>('algo-loading'),
   finishOverlay: byId<HTMLDivElement>('finish-overlay'),
+  finishKicker: byId<HTMLDivElement>('finish-kicker'),
   finishScore: byId<HTMLDivElement>('finish-score'),
   finishStatus: byId<HTMLDivElement>('finish-status'),
   finishDetails: byId<HTMLDivElement>('finish-details'),
@@ -188,8 +193,33 @@ let planSpeed = 1;
 let planTimer: number | null = null;
 let autoSolveToken = 0;
 let autoSolveTimer: number | null = null;
+let sandboxMode = false;
+let sandboxSetup: ReturnType<typeof createSandboxSetup> | null = null;
+let placementVersion = 0;
+let placedBoxesCacheVersion = -1;
+const placedBoxesCache = new Map<string, PlacedBoxInfo[]>();
 let pointerDown: { x: number; y: number; pointerId: number; button: number } | null = null;
 let pointerMoved = false;
+
+function markPlacementsChanged(): void {
+  placementVersion += 1;
+}
+
+function placedBoxesOnPalletCached(palletId: string): PlacedBoxInfo[] {
+  if (!lookups) {
+    return [];
+  }
+  if (placedBoxesCacheVersion !== placementVersion) {
+    placedBoxesCacheVersion = placementVersion;
+    placedBoxesCache.clear();
+  }
+  let boxes = placedBoxesCache.get(palletId);
+  if (!boxes) {
+    boxes = placedBoxesForPallet(lookups, placements, palletId);
+    placedBoxesCache.set(palletId, boxes);
+  }
+  return boxes;
+}
 
 async function init(): Promise<void> {
   try {
@@ -202,6 +232,9 @@ async function init(): Promise<void> {
       throw new Error('WebAssembly ядро не ответило на Ping.');
     }
     await loadBase();
+    if (baseRequest) {
+      sandboxSetup = createSandboxSetup(baseRequest, startSandbox);
+    }
     elements.loading.classList.remove('visible');
   } catch (error) {
     console.error(error);
@@ -388,6 +421,7 @@ function showMenu(): void {
   orientationIndex = 0;
   currentChoices = ['WDH'];
   finished = false;
+  sandboxMode = false;
   startAt = null;
   elapsedMs = 0;
   hover = null;
@@ -399,8 +433,12 @@ function showMenu(): void {
   diffHighlightEnabled = true;
   pointerDown = null;
   pointerMoved = false;
-  document.body.classList.remove('viewing-auto', 'viewing-plan', 'finished');
+  markPlacementsChanged();
+  sandboxSetup?.close();
+  document.body.classList.remove('viewing-auto', 'viewing-plan', 'finished', 'sandbox-mode');
   document.body.classList.add('in-menu');
+  elements.finishKicker.textContent = 'Сборка завершена';
+  elements.finishScore.classList.remove('hidden');
   elements.restartOverlay.classList.remove('visible');
   elements.finishOverlay.classList.remove('visible');
   elements.finishBar.classList.remove('visible');
@@ -510,6 +548,7 @@ function startLevel(level: LevelDefinition): void {
   orientationIndex = 0;
   currentChoices = ['WDH'];
   finished = false;
+  sandboxMode = false;
   startAt = null;
   elapsedMs = 0;
   hover = null;
@@ -522,7 +561,10 @@ function startLevel(level: LevelDefinition): void {
   pointerDown = null;
   pointerMoved = false;
   inMenu = false;
-  document.body.classList.remove('in-menu', 'viewing-auto', 'viewing-plan', 'finished');
+  markPlacementsChanged();
+  document.body.classList.remove('in-menu', 'viewing-auto', 'viewing-plan', 'finished', 'sandbox-mode');
+  elements.finishKicker.textContent = 'Сборка завершена';
+  elements.finishScore.classList.remove('hidden');
   elements.menuOverlay.classList.remove('visible');
   elements.restartOverlay.classList.remove('visible');
   elements.finishOverlay.classList.remove('visible');
@@ -549,6 +591,52 @@ function startNextLevel(): void {
   }
 }
 
+function startSandbox(sandboxRequest: RequestData): void {
+  cancelAutoLayoutSolve();
+  cleanupPlanMode();
+  stopTimer();
+  confirmOpen = false;
+  pendingConfirmAction = 'restart';
+  sandboxMode = true;
+  currentLevel = null;
+  request = sandboxRequest;
+  requestText = JSON.stringify(sandboxRequest);
+  lookups = buildLookups(sandboxRequest);
+  placements = [];
+  orientationIndex = 0;
+  currentChoices = ['WDH'];
+  finished = false;
+  startAt = null;
+  elapsedMs = 0;
+  hover = null;
+  lastValidationKey = '';
+  lastPointer = null;
+  autoResult = null;
+  showAuto = false;
+  layoutDiff = null;
+  diffHighlightEnabled = true;
+  pointerDown = null;
+  pointerMoved = false;
+  inMenu = false;
+  markPlacementsChanged();
+  document.body.classList.remove('in-menu', 'viewing-auto', 'viewing-plan', 'finished');
+  document.body.classList.add('sandbox-mode');
+  elements.menuOverlay.classList.remove('visible');
+  elements.restartOverlay.classList.remove('visible');
+  elements.finishOverlay.classList.remove('visible');
+  elements.finishBar.classList.remove('visible');
+  elements.finishKicker.textContent = 'Песочница';
+  elements.finishScore.classList.add('hidden');
+  elements.levelBadge.textContent = 'Песочница';
+  scene.setRequest(sandboxRequest);
+  scene.updateGhost(null);
+  scene.renderPlacements([]);
+  elements.timer.textContent = formatSeconds(0);
+  clearMessage();
+  updateFinishUi();
+  updateHud();
+}
+
 function resetGame(): void {
   if (!request || !lookups) {
     return;
@@ -572,6 +660,7 @@ function resetGame(): void {
   diffHighlightEnabled = true;
   pointerDown = null;
   pointerMoved = false;
+  markPlacementsChanged();
   scene.updateGhost(null);
   scene.renderPlacements([]);
   document.body.classList.remove('viewing-auto', 'finished');
@@ -658,7 +747,9 @@ function updateHud(): void {
     elements.itemSwatch.textContent = '';
   } else {
     elements.currentName.textContent = 'Все товары размещены';
-    elements.currentMeta.textContent = 'Нажмите «Завершить», чтобы узнать счёт и сравнить с авторасчётом.';
+    elements.currentMeta.textContent = sandboxMode
+      ? 'Нажмите «Завершить», чтобы посмотреть автораскладку и план комплектации.'
+      : 'Нажмите «Завершить», чтобы узнать счёт и сравнить с авторасчётом.';
     elements.itemSwatch.style.backgroundColor = '';
     elements.itemSwatch.classList.add('done');
     elements.itemSwatch.textContent = '✓';
@@ -676,7 +767,9 @@ function updateHud(): void {
   const complete = allItemsPlaced();
   elements.finish.disabled = finished || !complete;
   elements.finish.title = complete
-    ? 'Завершить сборку и узнать счёт'
+    ? sandboxMode
+      ? 'Завершить сборку и посмотреть автораскладку'
+      : 'Завершить сборку и узнать счёт'
     : 'Доступно после размещения всех товаров';
   elements.restart.disabled = false;
 }
@@ -812,7 +905,7 @@ function updateHover(clientX: number, clientY: number): void {
   }
   const pickedSurface: PickedSurfacePoint = picked;
   const orientation = currentOrientation();
-  const placedOnPallet = placedBoxesForPallet(lookups, placements, pallet.id);
+  const placedOnPallet = placedBoxesOnPalletCached(pallet.id);
   const magnet = findMagnetPlacement({
     request,
     item: info.item,
@@ -825,27 +918,18 @@ function updateHover(clientX: number, clientY: number): void {
   });
   const placement = magnet.placement;
   const oriented = applyOrientation(orientation, info.type.size);
-  const key = `${placement.itemId}|${placement.palletId}|${orientation}|${placement.origin.x}|${placement.origin.y}|${placement.origin.z}|${unplacedIds().join(',')}`;
+  const key = `${placement.itemId}|${placement.palletId}|${orientation}|${placement.origin.x}|${placement.origin.y}|${placement.origin.z}`;
 
-  if (key !== lastValidationKey) {
+  if (key !== lastValidationKey || !hover) {
     lastValidationKey = key;
-    const layout = {
-      placements: [...placements, placement],
-      unplaced: unplacedIds(placement),
-    };
-    let valid = false;
-    try {
-      const response = JSON.parse(
-        api.EvaluateLayout(requestText, JSON.stringify(layout)),
-      ) as HostResult;
-      if (response.ok && response.evaluation) {
-        valid =
-          response.evaluation.hardConstraintsValid &&
-          response.evaluation.violations.length === 0;
-      }
-    } catch {
-      valid = false;
-    }
+    const valid = isCandidateValid(
+      request,
+      tagsForItem(info.item, info.type),
+      pallet,
+      oriented,
+      placement,
+      placedOnPallet,
+    );
     hover = {
       key,
       placement,
@@ -875,11 +959,12 @@ function tryPlace(): void {
     return;
   }
   const placement = hover.placement;
-  if (placements.length === 0 && startAt === null && elapsedMs === 0) {
+  if (!sandboxMode && placements.length === 0 && startAt === null && elapsedMs === 0) {
     startAt = performance.now();
     startTimer();
   }
   placements.push(placement);
+  markPlacementsChanged();
   orientationIndex = 0;
   hover = null;
   lastValidationKey = '';
@@ -1250,7 +1335,7 @@ function exitPlanMode(): void {
 }
 
 function resumeTimerIfNeeded(): void {
-  if (!finished && startAt === null && placements.length > 0) {
+  if (!sandboxMode && !finished && startAt === null && placements.length > 0) {
     startAt = performance.now() - elapsedMs;
     startTimer();
   }
@@ -1262,10 +1347,12 @@ function refreshAfterRemoval(): void {
   lastValidationKey = '';
   clearMessage();
   if (placements.length === 0) {
-    stopTimer();
-    startAt = null;
-    elapsedMs = 0;
-    updateTimerDisplay();
+    if (!sandboxMode) {
+      stopTimer();
+      startAt = null;
+      elapsedMs = 0;
+      updateTimerDisplay();
+    }
   } else {
     resumeTimerIfNeeded();
   }
@@ -1283,6 +1370,7 @@ function undo(): void {
     return;
   }
   placements.pop();
+  markPlacementsChanged();
   refreshAfterRemoval();
 }
 
@@ -1328,12 +1416,16 @@ function finishGame(): void {
   cancelAutoLayoutSolve();
   finished = true;
   document.body.classList.add('finished');
-  if (startAt !== null) {
-    elapsedMs = performance.now() - startAt;
-    startAt = null;
+  if (!sandboxMode) {
+    if (startAt !== null) {
+      elapsedMs = performance.now() - startAt;
+      startAt = null;
+    }
+    stopTimer();
+    updateTimerDisplay();
+  } else {
+    stopTimer();
   }
-  stopTimer();
-  updateTimerDisplay();
   hover = null;
   lastValidationKey = '';
   scene.updateGhost(null);
@@ -1356,42 +1448,56 @@ function finishGame(): void {
   const status = manualResult?.status ?? null;
   const placed = evaluation?.placedCount ?? placements.length;
   const total = evaluation?.totalItemCount ?? request.items.length;
-  const score = computeScore(evaluation, status);
-  const quality = computeLayoutQuality(evaluation);
-  const qualityPercent = Math.round(quality.quality * 100);
-  const gapsPercent = Math.round(quality.lateralGapRatio * 100);
-  const solved = status === 'Solved' || status === 'SolvedBelowTolerance';
-  if (currentLevel) {
-    progress = recordLevelResult(
-      progress,
-      currentLevel.id,
-      {
-        score,
-        status: status ?? '',
-        placedCount: placed,
-        totalItemCount: total,
-        elapsedMs,
-        date: new Date().toISOString(),
-      },
-      solved,
-    );
-    elements.record.textContent = formatLevelRecord(progress, currentLevel.id);
-  }
 
-  elements.finishScore.textContent = `Очки: ${score}`;
-  elements.finishStatus.textContent = statusLabel(status);
-  elements.finishDetails.textContent = [
-    `Размещено: ${placed} / ${total}`,
-    `Качество укладки: ${qualityPercent}%`,
-    `Промежутки между товарами: ${gapsPercent}%`,
-    `Время: ${formatSeconds(elapsedMs)}`,
-  ].join('\n');
-  if (currentLevel && solved) {
-    const levelIndex = LEVELS.findIndex((candidate) => candidate.id === currentLevel?.id);
-    const next = LEVELS[levelIndex + 1];
-    if (next) {
-      elements.finishStatus.textContent = `${statusLabel(status)} · открыт уровень «${next.title}»`;
+  if (!sandboxMode) {
+    const score = computeScore(evaluation, status);
+    const quality = computeLayoutQuality(evaluation);
+    const qualityPercent = Math.round(quality.quality * 100);
+    const gapsPercent = Math.round(quality.lateralGapRatio * 100);
+    const solved = status === 'Solved' || status === 'SolvedBelowTolerance';
+    if (currentLevel) {
+      progress = recordLevelResult(
+        progress,
+        currentLevel.id,
+        {
+          score,
+          status: status ?? '',
+          placedCount: placed,
+          totalItemCount: total,
+          elapsedMs,
+          date: new Date().toISOString(),
+        },
+        solved,
+      );
+      elements.record.textContent = formatLevelRecord(progress, currentLevel.id);
     }
+
+    elements.finishKicker.textContent = 'Сборка завершена';
+    elements.finishScore.classList.remove('hidden');
+    elements.finishScore.textContent = `Очки: ${score}`;
+    elements.finishStatus.textContent = statusLabel(status);
+    elements.finishDetails.textContent = [
+      `Размещено: ${placed} / ${total}`,
+      `Качество укладки: ${qualityPercent}%`,
+      `Промежутки между товарами: ${gapsPercent}%`,
+      `Время: ${formatSeconds(elapsedMs)}`,
+    ].join('\n');
+    if (currentLevel && solved) {
+      const levelIndex = LEVELS.findIndex((candidate) => candidate.id === currentLevel?.id);
+      const next = LEVELS[levelIndex + 1];
+      if (next) {
+        elements.finishStatus.textContent = `${statusLabel(status)} · открыт уровень «${next.title}»`;
+      }
+    }
+  } else {
+    const usedPalletCount = evaluation?.aggregate?.usedPalletCount ?? 0;
+    elements.finishKicker.textContent = 'Песочница';
+    elements.finishScore.classList.add('hidden');
+    elements.finishStatus.textContent = statusLabel(status);
+    elements.finishDetails.textContent = [
+      `Размещено: ${placed} / ${total}`,
+      `Использовано палет: ${usedPalletCount} из ${request.pallets.length}`,
+    ].join('\n');
   }
   elements.finishBar.classList.remove('visible');
   autoResult = null;

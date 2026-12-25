@@ -143,6 +143,82 @@
         </div>
       </div>
 
+      <div id="sandbox-overlay" class="overlay sandbox-overlay" role="dialog" aria-modal="true" aria-labelledby="sandbox-title">
+        <div class="sandbox-card panel">
+          <div class="sandbox-head">
+            <div>
+              <div class="menu-kicker">Compacty Web</div>
+              <h2 id="sandbox-title" class="sandbox-title">Песочница</h2>
+              <p class="sandbox-subtitle">Свободная укладка без таймера, очков и рекордов. Выберите паллеты и товары.</p>
+            </div>
+            <button id="sandbox-close-btn" class="tool-btn text-btn sandbox-close" type="button" aria-label="Закрыть песочницу">✕</button>
+          </div>
+
+          <section class="sandbox-section" aria-labelledby="sandbox-pallets-title">
+            <div id="sandbox-pallets-title" class="sandbox-section-title">Паллеты</div>
+            <div class="sandbox-pallets">
+              <label class="sandbox-field">
+                <span class="label">Паллета 1</span>
+                <select id="sandbox-pallet-1" class="sandbox-select"></select>
+              </label>
+              <label id="sandbox-pallet-2-wrap" class="sandbox-field hidden">
+                <span class="label">Паллета 2</span>
+                <span class="sandbox-pallet-row">
+                  <select id="sandbox-pallet-2" class="sandbox-select"></select>
+                  <button id="sandbox-remove-pallet-btn" class="tool-btn text-btn sandbox-icon-btn" type="button" title="Убрать вторую паллету" aria-label="Убрать вторую паллету">✕</button>
+                </span>
+              </label>
+              <button id="sandbox-add-pallet-btn" class="tool-btn text-btn sandbox-add-pallet" type="button">+ Добавить вторую паллету</button>
+            </div>
+            <div id="sandbox-pallet-summary" class="sandbox-hint"></div>
+          </section>
+
+          <section class="sandbox-section" aria-label="Товары">
+            <div class="sandbox-tabs" role="tablist" aria-label="Способ выбора товаров">
+              <button id="sandbox-tab-random" class="sandbox-tab active" type="button" role="tab" aria-selected="true" aria-controls="sandbox-panel-random">Случайные товары</button>
+              <button id="sandbox-tab-manual" class="sandbox-tab" type="button" role="tab" aria-selected="false" aria-controls="sandbox-panel-manual">Выбрать из списка</button>
+            </div>
+
+            <div id="sandbox-panel-random" class="sandbox-panel" role="tabpanel" aria-labelledby="sandbox-tab-random">
+              <div class="sandbox-range-row">
+                <label for="sandbox-type-count" class="sandbox-range-label">
+                  <span>Типов товаров</span>
+                  <output id="sandbox-type-count-value" for="sandbox-type-count">8 типов</output>
+                </label>
+                <input id="sandbox-type-count" type="range" min="1" max="30" step="1" value="8" />
+                <div class="sandbox-hint">Сколько разных видов товаров будет в наборе.</div>
+              </div>
+              <div class="sandbox-range-row">
+                <label for="sandbox-size-dispersion" class="sandbox-range-label">
+                  <span>Разброс размеров</span>
+                  <output id="sandbox-size-dispersion-value" for="sandbox-size-dispersion">50%</output>
+                </label>
+                <input id="sandbox-size-dispersion" type="range" min="0" max="100" step="10" value="50" />
+                <div class="sandbox-hint">0% — все товары одного размера, 100% — сильно разные габариты.</div>
+              </div>
+              <div id="sandbox-random-hint" class="sandbox-hint"></div>
+              <div class="sandbox-actions">
+                <button id="sandbox-generate-btn" class="tool-btn primary text-btn" type="button">Сгенерировать и начать</button>
+              </div>
+            </div>
+
+            <div id="sandbox-panel-manual" class="sandbox-panel hidden" role="tabpanel" aria-labelledby="sandbox-tab-manual">
+              <label class="sandbox-search">
+                <span class="label">Поиск по списку</span>
+                <input id="sandbox-product-search" type="search" placeholder="Название товара…" autocomplete="off" />
+              </label>
+              <div id="sandbox-selection-summary" class="sandbox-hint"></div>
+              <div id="sandbox-product-list" class="sandbox-product-list" role="group" aria-label="Товары"></div>
+              <div id="sandbox-manual-status" class="sandbox-hint sandbox-warning hidden" role="status"></div>
+              <div class="sandbox-actions">
+                <button id="sandbox-clear-btn" class="tool-btn text-btn" type="button">Очистить выбор</button>
+                <button id="sandbox-start-manual-btn" class="tool-btn primary text-btn" type="button" disabled>Начать укладку</button>
+              </div>
+            </div>
+          </section>
+        </div>
+      </div>
+
       <div id="loading" class="overlay visible">
         <div class="overlay-card">
           <div class="spinner"></div>
@@ -164,7 +240,7 @@
 
       <div id="finish-overlay" class="overlay">
         <div class="finish-card panel">
-          <div class="finish-kicker">Сборка завершена</div>
+          <div id="finish-kicker" class="finish-kicker">Сборка завершена</div>
           <div id="finish-score" class="finish-score">Очки: 0</div>
           <div id="finish-status" class="finish-status"></div>
           <div id="finish-details" class="finish-details"></div>
