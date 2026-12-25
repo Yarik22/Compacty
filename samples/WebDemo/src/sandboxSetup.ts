@@ -118,16 +118,10 @@ export function createSandboxSetup(
   function updateRandomHint(): void {
     const pallets = resolveSandboxPallets(activePalletIds());
     const capacity = palletCapacityMm3(pallets);
-    const typicalVolume = 350 * 300 * 250;
-    const low = Math.max(1, Math.min(MAX_SANDBOX_ITEMS, Math.round((capacity * 0.36) / typicalVolume)));
-    const high = Math.max(
-      low,
-      Math.min(MAX_SANDBOX_ITEMS, Math.round((capacity * 0.64) / typicalVolume)),
-    );
     randomHint.textContent =
-      `Количество товаров подберём под выбранные паллеты: примерно ${low}–${high} ` +
-      `${pluralRu(high, ['товар', 'товара', 'товаров'])} (до ${MAX_SANDBOX_ITEMS}), ` +
-      'чтобы набор поместился. Точное количество зависит от разброса размеров.';
+      `Количество товаров подберём автоматически под выбранные паллеты (${formatVolumeM3(capacity)}): ` +
+      `не меньше числа типов и не больше ${MAX_SANDBOX_ITEMS}, чтобы набор поместился. ` +
+      'Точное количество зависит от разброса размеров.';
   }
 
   function updatePalletUi(): void {

@@ -37,11 +37,11 @@ export const PALLET_PRESETS: readonly PalletPreset[] = [
   },
   {
     id: 'compact',
-    title: 'Компактная',
-    description: 'Полупаллета · 800 × 600 × 1800 мм',
-    width: 800,
-    depth: 600,
-    maxHeight: 1800,
+    title: 'Половина Европаллеты',
+    description: 'Компактная · 600 × 800 × 1500 мм',
+    width: 600,
+    depth: 800,
+    maxHeight: 1500,
   },
 ];
 
