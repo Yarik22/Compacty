@@ -45,13 +45,13 @@ Intent: [`docs/intent/auto-layout-quality.md`](../docs/intent/auto-layout-qualit
 
 ### Phase 1: Foundation
 
-- [ ] **Task 1:** Авто-политика ориентаций и признак явного `allowedOrientations`
-- [ ] **Task 2:** `SurfaceQuality` — метрики ровности/плотности и их unit-тесты
+- [x] **Task 1:** Авто-политика ориентаций и признак явного `allowedOrientations`
+- [x] **Task 2:** `SurfaceQuality` — метрики ровности/плотности и их unit-тесты
 
 ### Checkpoint: Foundation
 
-- [ ] Тесты foundation проходят; ручная валидация ориентаций не изменилась
-- [ ] Метрики качества воспроизводимы на эталонных раскладках
+- [x] Тесты foundation проходят; ручная валидация ориентаций не изменилась
+- [x] Метрики качества воспроизводимы на эталонных раскладках
 
 ### Phase 2: Core optimizer
 

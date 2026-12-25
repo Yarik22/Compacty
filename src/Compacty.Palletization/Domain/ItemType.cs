@@ -7,6 +7,14 @@ public sealed class ItemType
     public ItemTypeId Id { get; }
     public Size3 Size { get; }
     public OrientationSet AllowedOrientations { get; }
+
+    /// <summary>
+    /// True when the caller supplied an explicit orientation list rather than relying on the
+    /// default "all orientations" for manual placement. Auto-palletization restricts the implicit
+    /// default to upright WDH/DWH without changing manual validation.
+    /// </summary>
+    public bool AllowedOrientationsExplicit { get; }
+
     public IReadOnlySet<string> Tags { get; }
     public IReadOnlyDictionary<string, string> Properties { get; }
 
@@ -15,7 +23,8 @@ public sealed class ItemType
         Size3 size,
         OrientationSet allowedOrientations,
         IEnumerable<string>? tags = null,
-        IReadOnlyDictionary<string, string>? properties = null)
+        IReadOnlyDictionary<string, string>? properties = null,
+        bool allowedOrientationsExplicit = true)
     {
         if (string.IsNullOrWhiteSpace(id.Value))
         {
@@ -30,6 +39,7 @@ public sealed class ItemType
         Id = id;
         Size = size;
         AllowedOrientations = allowedOrientations;
+        AllowedOrientationsExplicit = allowedOrientationsExplicit;
         Tags = new HashSet<string>(tags ?? Array.Empty<string>(), StringComparer.Ordinal);
         Properties = new ReadOnlyDictionary<string, string>(
             new Dictionary<string, string>(properties ?? new Dictionary<string, string>(), StringComparer.Ordinal));

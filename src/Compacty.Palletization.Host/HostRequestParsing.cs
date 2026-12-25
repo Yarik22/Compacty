@@ -57,7 +57,14 @@ public static partial class HostContract
 
             var size = ParseSize(dto.Size, $"itemTypes[{i}].size");
             var orientations = ParseOrientations(dto.AllowedOrientations, $"itemTypes[{i}].allowedOrientations");
-            list.Add(Guard($"itemTypes[{i}]", () => new ItemType(new ItemTypeId(id), size, orientations, dto.Tags)));
+            list.Add(Guard(
+                $"itemTypes[{i}]",
+                () => new ItemType(
+                    new ItemTypeId(id),
+                    size,
+                    orientations,
+                    dto.Tags,
+                    allowedOrientationsExplicit: dto.AllowedOrientations is not null)));
         }
 
         return list;

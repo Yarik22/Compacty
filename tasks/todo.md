@@ -3,7 +3,7 @@
 Spec: [`docs/specs/auto-layout-quality.md`](../docs/specs/auto-layout-quality.md)
 Plan: [`tasks/plan.md`](plan.md)
 
-## Task 1: Авто-политика ориентаций и признак явного `allowedOrientations`
+## Task 1: Авто-политика ориентаций и признак явного `allowedOrientations` — DONE
 
 **Description:** Добавить в домен/хост признак явного списка `allowedOrientations` (не меняя JSON)
 так, чтобы автораскладка использовала явный список, а при его отсутствии — только `WDH`/`DWH`.
@@ -35,7 +35,7 @@ Plan: [`tasks/plan.md`](plan.md)
 
 ---
 
-## Task 2: `SurfaceQuality` — метрики ровности/плотности и unit-тесты
+## Task 2: `SurfaceQuality` — метрики ровности/плотности и unit-тесты — DONE
 
 **Description:** Добавить внутреннюю детерминированную оценку качества поверхности/штабеля по
 `HeightField` и метрикам палет: `MaxDropMm`, `worstTopDeviation` (ε=50 мм), доля впадин глубже
@@ -70,10 +70,10 @@ Plan: [`tasks/plan.md`](plan.md)
 
 ## Checkpoint: Foundation (после Tasks 1–2)
 
-- [ ] Все тесты foundation проходят
-- [ ] Ориентационная политика проверена: авто `WDH`/`DWH` по умолчанию, явный список уважается,
+- [x] Все тесты foundation проходят (24 профильных теста; полный прогон 185/185 Debug/Release)
+- [x] Ориентационная политика проверена: авто `WDH`/`DWH` по умолчанию, явный список уважается,
       ручная укладка не изменилась
-- [ ] Метрики `SurfaceQuality` воспроизводимы на ручных примерах
+- [x] Метрики `SurfaceQuality` воспроизводимы на ручных примерах
 - [ ] Ревью с человеком перед реализацией нового оптимизатора
 
 ---
