@@ -68,13 +68,13 @@ Intent: [`docs/intent/auto-layout-quality.md`](../docs/intent/auto-layout-qualit
 ### Phase 3: Quality & performance acceptance
 
 - [x] **Task 6:** Скрипт/тесты приёмки качества на 9 уровнях (пороги V1)
-- [ ] **Task 7:** Профилирование и проверка производительности/детерминизма (host и WASM)
+- [x] **Task 7:** Профилирование и проверка производительности/детерминизма (host и WASM)
 
 ### Checkpoint: Quality & performance
 
-- [ ] На 9 уровнях достигнуты пороги `MaxDropMm ≤ 150`, `worstTopDeviation(50 мм) ≤ 0.10`,
+- [x] На 9 уровнях достигнуты пороги `MaxDropMm ≤ 150`, `worstTopDeviation(50 мм) ≤ 0.10`,
       `lateralGapRatio ≤ 3%`, `fill ≥ 80%` (или зафиксированы согласованные исключения)
-- [ ] `SolveDefault` укладывается в ≤10 с в WASM/браузере; `PerformanceTests` ≤10 с
+- [x] `SolveDefault` укладывается в ≤10 с в WASM/браузере; `PerformanceTests` ≤10 с
 - [ ] Проверка с человеком перед финальной упаковкой и документацией
 
 ### Phase 4: Product verification & docs

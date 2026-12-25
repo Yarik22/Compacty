@@ -25,18 +25,53 @@ public sealed class HeightField
     public static HeightField Build(IEnumerable<Box3> boxes)
     {
         ArgumentNullException.ThrowIfNull(boxes);
+        if (boxes is Box3[] array)
+        {
+            return BuildList(array, array.Length);
+        }
+
+        if (boxes is IReadOnlyList<Box3> readOnlyList)
+        {
+            return BuildList(readOnlyList, readOnlyList.Count);
+        }
+
         var list = boxes.ToList();
-        if (list.Count == 0)
+        return BuildList(list, list.Count);
+    }
+
+    internal static HeightField Build(Box3[] boxes, int count)
+    {
+        ArgumentNullException.ThrowIfNull(boxes);
+        return BuildList(boxes, count);
+    }
+
+    private static HeightField BuildList(IReadOnlyList<Box3> list, int count)
+    {
+        if (count <= 0)
         {
             return new HeightField(Array.Empty<int>(), Array.Empty<int>(), new int[0, 0]);
         }
 
-        var xEdges = list.SelectMany(b => new[] { b.MinX, b.MaxX }).Distinct().OrderBy(x => x).ToArray();
-        var yEdges = list.SelectMany(b => new[] { b.MinY, b.MaxY }).Distinct().OrderBy(y => y).ToArray();
+        var xScratch = new int[count * 2];
+        var yScratch = new int[count * 2];
+        for (var i = 0; i < count; i++)
+        {
+            var box = list[i];
+            xScratch[i * 2] = box.MinX;
+            xScratch[i * 2 + 1] = box.MaxX;
+            yScratch[i * 2] = box.MinY;
+            yScratch[i * 2 + 1] = box.MaxY;
+        }
+
+        Array.Sort(xScratch);
+        Array.Sort(yScratch);
+        var xEdges = Deduplicate(xScratch);
+        var yEdges = Deduplicate(yScratch);
         var heights = new int[xEdges.Length - 1, yEdges.Length - 1];
 
-        foreach (var box in list)
+        for (var boxIndex = 0; boxIndex < count; boxIndex++)
         {
+            var box = list[boxIndex];
             var startX = Array.BinarySearch(xEdges, box.MinX);
             var endX = Array.BinarySearch(xEdges, box.MaxX);
             var startY = Array.BinarySearch(yEdges, box.MinY);
@@ -59,6 +94,27 @@ public sealed class HeightField
         }
 
         return new HeightField(xEdges, yEdges, heights);
+    }
+
+    private static int[] Deduplicate(int[] sorted)
+    {
+        var count = 0;
+        for (var i = 0; i < sorted.Length; i++)
+        {
+            if (i == 0 || sorted[i] != sorted[i - 1])
+            {
+                sorted[count++] = sorted[i];
+            }
+        }
+
+        if (count == sorted.Length)
+        {
+            return sorted;
+        }
+
+        var result = new int[count];
+        Array.Copy(sorted, result, count);
+        return result;
     }
 
     public int GetHeight(int ix, int iy) => _heights[ix, iy];

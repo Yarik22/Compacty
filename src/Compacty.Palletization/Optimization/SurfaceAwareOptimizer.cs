@@ -104,23 +104,8 @@ public sealed class SurfaceAwareOptimizer : IPlacementOptimizer
         new SurfaceRunOptions(SurfaceItemOrder.VolumeDesc, SurfaceObjective.DropFirst),
         new SurfaceRunOptions(SurfaceItemOrder.InputOrder, SurfaceObjective.DropFirst),
         new SurfaceRunOptions(SurfaceItemOrder.FootprintHeightDesc, SurfaceObjective.TopDeviationFirst),
-        new SurfaceRunOptions(SurfaceItemOrder.HeightFootprintDesc, SurfaceObjective.TopDeviationFirst),
         new SurfaceRunOptions(SurfaceItemOrder.FootprintHeightDesc, SurfaceObjective.DensityFirst),
-        new SurfaceRunOptions(SurfaceItemOrder.FootprintHeightDesc, SurfaceObjective.DropFirst, ReverseX: true),
-        new SurfaceRunOptions(SurfaceItemOrder.FootprintHeightDesc, SurfaceObjective.DropFirst, ReverseY: true),
-        new SurfaceRunOptions(SurfaceItemOrder.FootprintHeightDesc, SurfaceObjective.LowestLayerDrop),
         new SurfaceRunOptions(SurfaceItemOrder.HeightFootprintDesc, SurfaceObjective.LowestLayerDrop),
-        new SurfaceRunOptions(SurfaceItemOrder.HeightFootprintDesc, SurfaceObjective.LowestLayerTop),
-        new SurfaceRunOptions(SurfaceItemOrder.FootprintHeightDesc, SurfaceObjective.LowestLayerTop),
-        new SurfaceRunOptions(SurfaceItemOrder.FootprintHeightDesc, SurfaceObjective.LowestLayerDensity),
-        new SurfaceRunOptions(SurfaceItemOrder.HeightFootprintDesc, SurfaceObjective.LowestLayerDensity),
-        new SurfaceRunOptions(SurfaceItemOrder.FootprintHeightDesc, SurfaceObjective.HeightFirst),
-        new SurfaceRunOptions(SurfaceItemOrder.HeightFootprintDesc, SurfaceObjective.HeightFirst),
-        new SurfaceRunOptions(SurfaceItemOrder.VolumeDesc, SurfaceObjective.HeightFirst),
-        new SurfaceRunOptions(SurfaceItemOrder.FootprintHeightAsc, SurfaceObjective.HeightFirst),
-        new SurfaceRunOptions(SurfaceItemOrder.InputOrder, SurfaceObjective.HeightFirst),
-        new SurfaceRunOptions(SurfaceItemOrder.HeightFootprintDesc, SurfaceObjective.HeightTopFirst),
-        new SurfaceRunOptions(SurfaceItemOrder.FootprintHeightDesc, SurfaceObjective.HeightTopFirst),
     };
 
     internal static PlacementSolution Run(

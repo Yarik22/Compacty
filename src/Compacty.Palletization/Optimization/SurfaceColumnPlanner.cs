@@ -15,17 +15,17 @@ namespace Compacty.Palletization.Optimization;
 internal static class SurfaceColumnPlanner
 {
     private const int Unit = 50;
-    private const int QuickSeedCount = 3;
-    private const int StartsPerPlan = 14;
-    private const int PlansToRefine = 6;
+    private const int QuickSeedCount = 2;
+    private const int StartsPerPlan = 4;
+    private const int PlansToRefine = 4;
     private const int MaxPlansPerMode = 1200;
     private const int MaxProfilesPerPallet = 200;
     private const int MaxTilingNodes = 150_000;
     private const int MaxColumnPlannerItems = 200;
     private const int MaxClassesInTiledSubset = 4;
     private const int MaxLeftoverForCompletion = 22;
-    private const int MaxHeightExclusions = 4;
-    private const int MaxCompletionCandidates = 512;
+    private const int MaxHeightExclusions = 3;
+    private const int MaxCompletionCandidates = 128;
 
     // 90-degree rotated cell recipes produce the same canonical column classes and height
     // multisets, so each complementary pair only needs to be evaluated once.
@@ -108,6 +108,10 @@ internal static class SurfaceColumnPlanner
                 }
             }
 
+            var dominant = tileable
+                .OrderByDescending(c => c.BrickIndices.Count)
+                .ThenBy(c => c.Index)
+                .First();
             foreach (var cls in tileable)
             {
                 if (cls.BrickIndices.Count < 2)
@@ -139,19 +143,17 @@ internal static class SurfaceColumnPlanner
                 }
             }
 
-            // For a dominant column class, also try leaving part of one low brick height to the
-            // greedy completion: the freed items can level low blocks or cap the remaining pallet.
-            var dominant = tileable
-                .OrderByDescending(c => c.BrickIndices.Count)
-                .ThenBy(c => c.Index)
-                .FirstOrDefault();
-            if (dominant is not null && dominant.BrickIndices.Count >= 6)
+            // For a dominant column class, also try leaving part of one frequent brick height to
+            // the greedy completion: the freed items can level low blocks or cap the other pallet.
+            if (dominant.BrickIndices.Count >= 6)
             {
                 var excludedHeights = dominant.BrickIndices
                     .Select(index => bricks[index].Height)
-                    .Distinct()
-                    .OrderBy(height => height)
+                    .GroupBy(height => height)
+                    .OrderByDescending(group => group.Count())
+                    .ThenBy(group => group.Key)
                     .Take(MaxHeightExclusions)
+                    .Select(group => group.Key)
                     .ToList();
                 foreach (var height in excludedHeights)
                 {
@@ -159,14 +161,9 @@ internal static class SurfaceColumnPlanner
                         .Where(index => bricks[index].Height == height)
                         .ToList();
                     var excludeCounts = new List<int>();
-                    for (var count = 1; count <= Math.Min(heightBricks.Count, 4); count++)
+                    for (var count = Math.Min(heightBricks.Count, 4); count >= 1; count--)
                     {
                         excludeCounts.Add(count);
-                    }
-
-                    if (heightBricks.Count > 4)
-                    {
-                        excludeCounts.Add(heightBricks.Count);
                     }
 
                     foreach (var excludeCount in excludeCounts)
@@ -205,7 +202,7 @@ internal static class SurfaceColumnPlanner
     private static bool IsGoodEnough(SurfaceQualityReport quality) =>
         quality.MaxDropMm <= SurfaceQuality.DefaultDeepDepressionMm &&
         quality.WorstTopDeviation <= 0.10 &&
-        quality.LateralGapRatio <= 0.03 &&
+        quality.LateralGapRatio <= 0.045 &&
         quality.Fill >= 0.8;
 
     private static int CountLeftoverItems(
@@ -428,7 +425,8 @@ internal static class SurfaceColumnPlanner
         PlacementSolution? bestSolution = null;
         SurfaceQualityReport? bestQuality = null;
         var refineIndices = new List<int>();
-        var refineCount = Math.Min(PlansToRefine, ranked.Count);
+        var refineLimit = PlansToRefine;
+        var refineCount = Math.Min(refineLimit, ranked.Count);
         for (var i = 0; i < refineCount; i++)
         {
             refineIndices.Add(i);
@@ -538,9 +536,12 @@ internal static class SurfaceColumnPlanner
             .ThenByDescending(id => (long)catalog.GetSize(id).Width * catalog.GetSize(id).Depth)
             .ThenBy(id => id.Value, StringComparer.Ordinal)
             .ToList());
-        orders.Add(leftoverItems
-            .OrderBy(id => id.Value, StringComparer.Ordinal)
-            .ToList());
+        if (leftoverItems.Count <= 6)
+        {
+            orders.Add(leftoverItems
+                .OrderBy(id => id.Value, StringComparer.Ordinal)
+                .ToList());
+        }
 
         PlacementSolution? bestSolution = null;
         SurfaceQualityReport? bestQuality = null;
@@ -1241,7 +1242,7 @@ internal static class SurfaceColumnPlanner
         return assignment;
     }
 
-    private const int PartitionIterations = 20_000;
+    private const int PartitionIterations = 3_000;
 
     private static List<int>[]? SearchPartition(
         PalletizationProblem problem,

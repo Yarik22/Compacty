@@ -85,16 +85,194 @@ internal static class SurfaceQuality
             return SurfaceQualityReport.Empty;
         }
 
+        var perPallet = new PalletSurfaceMetrics?[pallets.Count];
+        for (var i = 0; i < pallets.Count; i++)
+        {
+            var boxes = boxesByPallet[i];
+            if (boxes.Count == 0)
+            {
+                continue;
+            }
+
+            perPallet[i] = EvaluatePallet(pallets[i], boxes, topEpsilonMm, deepDepressionMm);
+        }
+
+        return Combine(pallets, perPallet);
+    }
+
+    internal static PalletSurfaceMetrics? EvaluatePallet(
+        PalletSpec pallet,
+        IReadOnlyList<Box3> boxes,
+        int topEpsilonMm = DefaultTopEpsilonMm,
+        int deepDepressionMm = DefaultDeepDepressionMm)
+    {
+        if (boxes.Count == 0)
+        {
+            return null;
+        }
+
+        var field = HeightField.Build(boxes);
+        return EvaluatePalletCore(pallet, boxes, boxes.Count, field, topEpsilonMm, deepDepressionMm);
+    }
+
+    internal static PalletSurfaceMetrics? EvaluatePallet(
+        PalletSpec pallet,
+        Box3[] boxes,
+        int count,
+        int topEpsilonMm = DefaultTopEpsilonMm,
+        int deepDepressionMm = DefaultDeepDepressionMm)
+    {
+        if (count <= 0)
+        {
+            return null;
+        }
+
+        var field = HeightField.Build(boxes, count);
+        return EvaluatePalletCore(pallet, boxes, count, field, topEpsilonMm, deepDepressionMm);
+    }
+
+    private static PalletSurfaceMetrics? EvaluatePalletCore(
+        PalletSpec pallet,
+        IReadOnlyList<Box3> boxes,
+        int count,
+        HeightField field,
+        int topEpsilonMm,
+        int deepDepressionMm)
+    {
+        if (field.IsEmpty)
+        {
+            return null;
+        }
+
+        var topHeight = 0;
+        var minCovered = int.MaxValue;
+        for (var ix = 0; ix < field.CellCountX; ix++)
+        {
+            for (var iy = 0; iy < field.CellCountY; iy++)
+            {
+                var h = field.GetHeight(ix, iy);
+                if (h > topHeight)
+                {
+                    topHeight = h;
+                }
+
+                if (h > 0 && h < minCovered)
+                {
+                    minCovered = h;
+                }
+            }
+        }
+
+        if (topHeight <= 0)
+        {
+            return null;
+        }
+
+        long footprintArea = 0;
+        long lowArea = 0;
+        long deepArea = 0;
+        for (var ix = 0; ix < field.CellCountX; ix++)
+        {
+            var dx = field.XEdges[ix + 1] - field.XEdges[ix];
+            for (var iy = 0; iy < field.CellCountY; iy++)
+            {
+                var h = field.GetHeight(ix, iy);
+                if (h <= 0)
+                {
+                    continue;
+                }
+
+                var dy = field.YEdges[iy + 1] - field.YEdges[iy];
+                var area = (long)dx * dy;
+                footprintArea += area;
+                var drop = topHeight - h;
+                if (drop > topEpsilonMm)
+                {
+                    lowArea += area;
+                }
+
+                if (drop > deepDepressionMm)
+                {
+                    deepArea += area;
+                }
+            }
+        }
+
+        if (footprintArea <= 0)
+        {
+            return null;
+        }
+
+        if (minCovered == int.MaxValue)
+        {
+            minCovered = 0;
+        }
+
+        var palletMaxDrop = minCovered > 0 ? topHeight - minCovered : 0;
+        var topDeviation = (double)lowArea / footprintArea;
+        var deepRatio = (double)deepArea / footprintArea;
+
+        var minX = int.MaxValue;
+        var minY = int.MaxValue;
+        var minZ = int.MaxValue;
+        var maxX = int.MinValue;
+        var maxY = int.MinValue;
+        var maxZ = int.MinValue;
+        long occupiedVolume = 0;
+        for (var i = 0; i < count; i++)
+        {
+            var box = boxes[i];
+            if (box.Min.X < minX) minX = box.Min.X;
+            if (box.Min.Y < minY) minY = box.Min.Y;
+            if (box.Min.Z < minZ) minZ = box.Min.Z;
+            if (box.Max.X > maxX) maxX = box.Max.X;
+            if (box.Max.Y > maxY) maxY = box.Max.Y;
+            if (box.Max.Z > maxZ) maxZ = box.Max.Z;
+            occupiedVolume += (long)box.Width * box.Depth * box.Height;
+        }
+
+        var boundingVolume = Math.Max(0L, (long)(maxX - minX) * (maxY - minY) * (maxZ - minZ));
+        var roofVolume = footprintArea * topHeight;
+        var gapVolume = Math.Max(0L, boundingVolume - roofVolume);
+        var lateralGap = boundingVolume > 0 ? Math.Clamp((double)gapVolume / boundingVolume, 0.0, 1.0) : 0.0;
+        var fill = Math.Clamp((double)occupiedVolume / roofVolume, 0.0, 1.0);
+
+        return new PalletSurfaceMetrics(
+            pallet,
+            count,
+            topHeight,
+            minCovered,
+            palletMaxDrop,
+            footprintArea,
+            boundingVolume,
+            occupiedVolume,
+            Math.Clamp(topDeviation, 0.0, 1.0),
+            Math.Clamp(deepRatio, 0.0, 1.0),
+            fill,
+            lateralGap);
+    }
+
+    internal static SurfaceQualityReport Combine(
+        IReadOnlyList<PalletSpec> pallets,
+        IReadOnlyList<PalletSurfaceMetrics?> perPallet)
+    {
+        ArgumentNullException.ThrowIfNull(pallets);
+        ArgumentNullException.ThrowIfNull(perPallet);
+        if (pallets.Count != perPallet.Count)
+        {
+            throw new ArgumentException("Pallet and metric list counts must match.", nameof(perPallet));
+        }
+
+        if (pallets.Count == 0)
+        {
+            return SurfaceQualityReport.Empty;
+        }
+
         var minShare = double.MaxValue;
         var maxShare = double.MinValue;
         for (var i = 0; i < pallets.Count; i++)
         {
-            long occupied = 0;
-            foreach (var box in boxesByPallet[i])
-            {
-                occupied += (long)box.Width * box.Depth * box.Height;
-            }
-
+            var occupied = perPallet[i]?.OccupiedVolumeMm3 ?? 0;
             var share = (double)occupied / pallets[i].PalletVolume;
             if (share < minShare) minShare = share;
             if (share > maxShare) maxShare = share;
@@ -109,114 +287,25 @@ internal static class SurfaceQuality
         var worstTopDeviation = 0.0;
         var worstDeepDepression = 0.0;
         var maxTopHeight = 0;
-
-        for (var i = 0; i < pallets.Count; i++)
+        for (var i = 0; i < perPallet.Count; i++)
         {
-            var pallet = pallets[i];
-            var boxes = boxesByPallet[i];
-            if (boxes.Count == 0)
+            var metric = perPallet[i];
+            if (metric is null)
             {
                 continue;
             }
 
-            var field = HeightField.Build(boxes);
-            if (field.IsEmpty)
-            {
-                continue;
-            }
-
-            var topHeight = field.MaxHeight();
-            if (topHeight <= 0)
-            {
-                continue;
-            }
-
-            long footprintArea = 0;
-            long lowArea = 0;
-            long deepArea = 0;
-            for (var ix = 0; ix < field.CellCountX; ix++)
-            {
-                var dx = field.XEdges[ix + 1] - field.XEdges[ix];
-                for (var iy = 0; iy < field.CellCountY; iy++)
-                {
-                    var h = field.GetHeight(ix, iy);
-                    if (h <= 0)
-                    {
-                        continue;
-                    }
-
-                    var dy = field.YEdges[iy + 1] - field.YEdges[iy];
-                    var area = (long)dx * dy;
-                    footprintArea += area;
-                    var drop = topHeight - h;
-                    if (drop > topEpsilonMm)
-                    {
-                        lowArea += area;
-                    }
-
-                    if (drop > deepDepressionMm)
-                    {
-                        deepArea += area;
-                    }
-                }
-            }
-
-            if (footprintArea <= 0)
-            {
-                continue;
-            }
-
-            var minCovered = field.MinCoveredHeight();
-            var palletMaxDrop = minCovered > 0 ? topHeight - minCovered : 0;
-            var topDeviation = (double)lowArea / footprintArea;
-            var deepRatio = (double)deepArea / footprintArea;
-
-            var minX = int.MaxValue;
-            var minY = int.MaxValue;
-            var minZ = int.MaxValue;
-            var maxX = int.MinValue;
-            var maxY = int.MinValue;
-            var maxZ = int.MinValue;
-            long occupiedVolume = 0;
-            foreach (var box in boxes)
-            {
-                if (box.Min.X < minX) minX = box.Min.X;
-                if (box.Min.Y < minY) minY = box.Min.Y;
-                if (box.Min.Z < minZ) minZ = box.Min.Z;
-                if (box.Max.X > maxX) maxX = box.Max.X;
-                if (box.Max.Y > maxY) maxY = box.Max.Y;
-                if (box.Max.Z > maxZ) maxZ = box.Max.Z;
-                occupiedVolume += (long)box.Width * box.Depth * box.Height;
-            }
-
-            var boundingVolume = Math.Max(0L, (long)(maxX - minX) * (maxY - minY) * (maxZ - minZ));
-            var roofVolume = footprintArea * topHeight;
-            var gapVolume = Math.Max(0L, boundingVolume - roofVolume);
-            var lateralGap = boundingVolume > 0 ? Math.Clamp((double)gapVolume / boundingVolume, 0.0, 1.0) : 0.0;
-            var fill = Math.Clamp((double)occupiedVolume / roofVolume, 0.0, 1.0);
-
-            metrics.Add(new PalletSurfaceMetrics(
-                pallet,
-                boxes.Count,
-                topHeight,
-                minCovered,
-                palletMaxDrop,
-                footprintArea,
-                boundingVolume,
-                occupiedVolume,
-                Math.Clamp(topDeviation, 0.0, 1.0),
-                Math.Clamp(deepRatio, 0.0, 1.0),
-                fill,
-                lateralGap));
-
-            totalBoundingVolume += boundingVolume;
+            metrics.Add(metric);
+            var roofVolume = metric.FootprintAreaMm2 * metric.TopHeightMm;
+            var gapVolume = Math.Max(0L, metric.BoundingVolumeMm3 - roofVolume);
+            totalBoundingVolume += metric.BoundingVolumeMm3;
             totalGapVolume += gapVolume;
             totalRoofVolume += roofVolume;
-            totalOccupiedVolume += occupiedVolume;
-            if (palletMaxDrop > maxDrop) maxDrop = palletMaxDrop;
-            if (topDeviation > worstTopDeviation) worstTopDeviation = topDeviation;
-            if (deepRatio > worstDeepDepression) worstDeepDepression = deepRatio;
-            if (topHeight > maxTopHeight) maxTopHeight = topHeight;
+            totalOccupiedVolume += metric.OccupiedVolumeMm3;
+            if (metric.MaxDropMm > maxDrop) maxDrop = metric.MaxDropMm;
+            if (metric.TopDeviation > worstTopDeviation) worstTopDeviation = metric.TopDeviation;
+            if (metric.DeepDepressionRatio > worstDeepDepression) worstDeepDepression = metric.DeepDepressionRatio;
+            if (metric.TopHeightMm > maxTopHeight) maxTopHeight = metric.TopHeightMm;
         }
 
         if (metrics.Count == 0)

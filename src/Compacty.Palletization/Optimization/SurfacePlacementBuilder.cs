@@ -180,12 +180,13 @@ internal sealed class SurfacePlacementBuilder
 
         candidates.Sort((a, b) => CompareCheapCandidates(a, b, _options));
         var take = Math.Min(_options.MaxExactCandidates, candidates.Count);
+        var evaluation = new CandidateEvaluationCache(_states);
         var selected = candidates[0];
-        var selectedQuality = EvaluateCandidate(candidates[0]);
+        var selectedQuality = EvaluateCandidate(candidates[0], evaluation);
         for (var i = 1; i < take; i++)
         {
             var candidate = candidates[i];
-            var quality = EvaluateCandidate(candidate);
+            var quality = EvaluateCandidate(candidate, evaluation);
             if (CompareExactQuality(candidate, quality, selected, selectedQuality, _options) < 0)
             {
                 selected = candidate;
@@ -204,33 +205,61 @@ internal sealed class SurfacePlacementBuilder
         return true;
     }
 
-    private SurfaceQualityReport EvaluateCandidate(in SurfaceCandidate candidate)
+    private SurfaceQualityReport EvaluateCandidate(
+        in SurfaceCandidate candidate,
+        CandidateEvaluationCache cache)
     {
-        var boxesByPallet = new Box3[_states.Length][];
-        for (var palletIndex = 0; palletIndex < _states.Length; palletIndex++)
-        {
-            var state = _states[palletIndex];
-            var extra = palletIndex == candidate.PalletIndex ? 1 : 0;
-            var boxes = new Box3[state.Boxes.Count + extra];
-            var offset = 0;
-            for (var i = 0; i < state.Boxes.Count; i++)
-            {
-                boxes[offset++] = state.Boxes[i].Box;
-            }
-
-            if (extra == 1)
-            {
-                boxes[offset] = candidate.Box;
-            }
-
-            boxesByPallet[palletIndex] = boxes;
-        }
-
-        return SurfaceQuality.Evaluate(
-            _problem.Pallets,
-            boxesByPallet,
+        var palletIndex = candidate.PalletIndex;
+        var state = _states[palletIndex];
+        var buffer = cache.Buffers[palletIndex];
+        var count = state.Boxes.Count;
+        buffer[count] = candidate.Box;
+        var changedMetrics = SurfaceQuality.EvaluatePallet(
+            state.Pallet,
+            buffer,
+            count + 1,
             SurfaceQuality.DefaultTopEpsilonMm,
             SurfaceQuality.DefaultDeepDepressionMm);
+        var metrics = cache.Metrics;
+        for (var p = 0; p < metrics.Length; p++)
+        {
+            metrics[p] = p == palletIndex ? changedMetrics : cache.BaseMetrics[p];
+        }
+
+        return SurfaceQuality.Combine(_problem.Pallets, metrics);
+    }
+
+    private sealed class CandidateEvaluationCache
+    {
+        public Box3[][] Buffers { get; }
+        public PalletSurfaceMetrics?[] BaseMetrics { get; }
+        public PalletSurfaceMetrics?[] Metrics { get; }
+
+        public CandidateEvaluationCache(PalletSearchState[] states)
+        {
+            Buffers = new Box3[states.Length][];
+            BaseMetrics = new PalletSurfaceMetrics?[states.Length];
+            Metrics = new PalletSurfaceMetrics?[states.Length];
+            for (var p = 0; p < states.Length; p++)
+            {
+                var state = states[p];
+                var buffer = new Box3[state.Boxes.Count + 1];
+                for (var i = 0; i < state.Boxes.Count; i++)
+                {
+                    buffer[i] = state.Boxes[i].Box;
+                }
+
+                Buffers[p] = buffer;
+                BaseMetrics[p] = state.Boxes.Count == 0
+                    ? null
+                    : SurfaceQuality.EvaluatePallet(
+                        state.Pallet,
+                        buffer,
+                        state.Boxes.Count,
+                        SurfaceQuality.DefaultTopEpsilonMm,
+                        SurfaceQuality.DefaultDeepDepressionMm);
+            }
+        }
     }
 
     private static int CompareCheapCandidates(
