@@ -2,7 +2,7 @@
 
 Независимое от игровых движков и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-25, итерация 69). Библиотека `Compacty.Palletization`
+> **Статус:** MVP реализован (обновлено 2026-12-25, итерация 70). Библиотека `Compacty.Palletization`
 > (`net11.0`, без внешних зависимостей) и 205 тестов готовы и проходят в Debug и Release. Sidecar-хост
 > `Compacty.Palletization.Host` (JSON-контракт, `--optimizer`, `--generator ep|ems`, `--layout`)
 > и web-first приложение `samples/WebDemo` — TypeScript + Vite + Three.js + C# WASM, PWA с
@@ -34,7 +34,8 @@
 > (ADR-066), а в итерации 68 стратегией по умолчанию стал `SurfaceAwareOptimizer` с
 > авто-ориентациями `WDH`/`DWH`, метриками `SurfaceQuality`, столбцовым планировщиком и локальной
 > доводкой (ADR-067); в итерации 69 — чанковая сборка снизу вверх (перестановка только внутри чанка),
-> метрики покрытия площади/периметра палеты, `SurfaceChunkRepair` и оптимизация WASM-бюджета (ADR-068).
+> метрики покрытия площади/периметра палеты, `SurfaceChunkRepair` и оптимизация WASM-бюджета (ADR-068);
+> в итерации 70 в WebDemo добавлен лоадер расчёта автораскладки (ADR-069).
 > Бенчмарк-инфраструктура
 > (`benchmarks/`, baseline M-01…M-09, ≤ 10 с), явные стратегии Beam Search ширины 4
 > (ADR-016/ADR-047), Layer-Based и EMS-генератор по умолчанию (ADR-048…ADR-050) готовы;
@@ -157,7 +158,7 @@ JSON-контракт, что у sidecar-хоста (`EvaluateLayout`, `SolveDef
 `JsonSerializerIsReflectionEnabledByDefault=false`: `_framework` занимает ~4,1 МБ (15 файлов) вместо
 ~24,3 МБ без trimming (ADR-052). Это PWA: `manifest.webmanifest`, иконки 192/512 и генерируемый
 после сборки service worker кешируют все 23 файла `dist/` для офлайн-запуска; сжимаемые файлы
-предсжаты в `.br` и `.gz` (4,50 МБ → 1,29 МБ Brotli / 1,59 МБ gzip), а `npm run preview` отдаёт их
+предсжаты в `.br` и `.gz` (4,50 МБ → 1,29 МБ Brotli / 1,60 МБ gzip), а `npm run preview` отдаёт их
 по `Accept-Encoding` (ADR-053). Десктоп-сборка работает через привилегированный протокол
 `app://bundle/` (файлы из `dist/`/ASAR, без ограничений `file://`), с `contextIsolation`,
 `sandbox` и `nodeIntegration: false`; smoke-тест проверяет загрузку приложения в скрытом окне и
@@ -429,7 +430,7 @@ Compacty/
   `manifest.webmanifest`, иконки 192/512, `src/pwa.ts` (включая авто-перезагрузку при обновлении
   service worker), генерируемый `scripts/pwa-postbuild.mjs` service worker с precache всех 23 файлов
   `dist/`, очисткой старых кэшей и `.br`/`.gz`-предсжатием (21 файл: 4,50 МБ → 1,29 МБ Brotli /
-  1,59 МБ gzip); `scripts/serve-dist.mjs` (`npm run preview`) отдаёт предсжатие по
+  1,60 МБ gzip); `scripts/serve-dist.mjs` (`npm run preview`) отдаёт предсжатие по
   `Accept-Encoding`. Десктоп-упаковка: Electron 45 (`desktop/main.cjs`, привилегированный
   `app://bundle/` протокол, `contextIsolation`/`sandbox`, без `nodeIntegration`), `electron-builder`
   26.18.0 (`electron-builder.config.cjs`, `scripts/package-desktop.mjs`: `win.target = nsis x64`,
@@ -534,7 +535,8 @@ Compacty/
   документированные исключения для 3 уровней (ADR-067), в итерации 69 — чанковая сборка снизу
   вверх через `ChunkSplitter`, чанковая опора в builder/column planner/local search,
   `SurfaceChunkRepair`, метрики покрытия площади/периметра и выбор покрытия среди V1-проходящих
-  раскладок (ADR-068).
+  раскладок (ADR-068), в итерации 70 — лоадер «Считаем автораскладку…» на время синхронного
+  `SolveDefault` с отменой устаревших расчётов (ADR-069).
 - Локальная эвристика оптимизатора: профиль по умолчанию `ContactFirst` — `z` меньше → площадь
   контакта с палетой/коробками больше → доля опоры больше → дисбаланс после установки (по всем палетам)
   меньше → индекс палеты → `y` → `x` → ориентация; в портфеле Beam-4 с EP также используются

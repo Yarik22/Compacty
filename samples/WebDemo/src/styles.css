@@ -408,12 +408,39 @@ kbd {
   border: 2px solid rgba(140, 175, 225, 0.25);
   border-top-color: var(--accent);
   animation: spin 0.9s linear infinite;
+  will-change: transform;
 }
 
 @keyframes spin {
   to {
     transform: rotate(360deg);
   }
+}
+
+.algo-loading {
+  z-index: 40;
+  background: rgba(6, 9, 15, 0.72);
+}
+
+.algo-loading-card {
+  padding: 20px 24px;
+}
+
+.algo-loading .spinner {
+  width: 24px;
+  height: 24px;
+  border-width: 3px;
+}
+
+.algo-loading-title {
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.algo-loading-subtitle {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 12px;
 }
 
 .upcoming {

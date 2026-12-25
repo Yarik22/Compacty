@@ -720,7 +720,7 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   ADR-067), `EvaluateLayout(requestJson, layoutJson)`; выбора стратегий/генераторов в web-сборке нет.
 - **Размер бандла.** `_framework` содержит 15 файлов общим размером ~4,1 МБ (4 102 996 байт;
   shipped WASM остаётся interpreted-сборкой, `RunAOTCompilation=false`, по бюджету 0,4–5,3 с на
-  уровень); PWA precompressed 4,50 МБ → 1,29 МБ br / 1,59 МБ gz, `sw.js` precache 23 URL.
+  уровень); PWA precompressed 4,50 МБ → 1,29 МБ br / 1,60 МБ gz, `sw.js` precache 23 URL.
 - **Загрузка в браузере.** `src/wasm.ts` динамически импортирует
   `${BASE_URL}wasm/_framework/dotnet.js`, вызывает `dotnet.create()`, получает
   `getAssemblyExports('Compacty.Wasm')` и возвращает `CompactyWasm`. `scripts/build-wasm.mjs`
@@ -734,7 +734,7 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   (install: `cache.addAll` + `skipWaiting`, activate: очистка старых `compacty-web-*` +
   `clients.claim`, fetch: навигация из `index.html`, ассеты cache-first с runtime-дозаписью), затем
   сжимает 21 сжимаемый файл в `.br` (Brotli quality 11) и `.gz` (gzip level 9): 4,50 МБ → 1,29 МБ
-  Brotli / 1,59 МБ gzip (оригиналы остаются для серверов без предсжатия). `scripts/serve-dist.mjs`
+  Brotli / 1,60 МБ gzip (оригиналы остаются для серверов без предсжатия). `scripts/serve-dist.mjs`
   (`npm run preview`) отдаёт `.br` → `.gz` → оригинал по `Accept-Encoding`, с `Vary: Accept-Encoding`,
   корректными MIME (включая `application/wasm`, `application/manifest+json`) и `Cache-Control`
   (`immutable` для `assets/*` и `wasm/_framework/*`, `no-cache` для `sw.js`, `index.html`,
@@ -858,6 +858,10 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   переключатель «Отличия» (по умолчанию включён); он перерисовывает текущий вид, режим сравнения
   удерживает нижнюю панель и для ручной раскладки, «Результат» возвращает карточку и ручной вид;
   сводка отличий не выводится.
+- **Лоадер автораскладки.** Во время синхронного расчёта `SolveDefault` в WASM поверх карточки
+  финиша показывается оверлей `#algo-loading` («Считаем автораскладку…», CSS-спиннер на
+  compositor-слое); после расчёта или сброса/выхода лоадер скрывается, устаревшие отложенные
+  расчёты отменяются по токену.
 - **План комплектации и авто-анимация (`PickingPlan`, ADR-057/ADR-058).** `SolveDefault` возвращает
   `pickingPlan` (`chunks[].number`/`steps[]` с `placement`, `notes`); в `src/types.ts` оставлены
   используемые поля (`HostPickingPlan`/`HostPickingChunk`/`HostPickingStep`/`HostNote`). После

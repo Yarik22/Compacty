@@ -117,6 +117,7 @@ const elements = {
   sandboxBtn: byId<HTMLButtonElement>('sandbox-btn'),
   loading: byId<HTMLDivElement>('loading'),
   loadingText: byId<HTMLDivElement>('loading-text'),
+  algoLoading: byId<HTMLDivElement>('algo-loading'),
   finishOverlay: byId<HTMLDivElement>('finish-overlay'),
   finishScore: byId<HTMLDivElement>('finish-score'),
   finishStatus: byId<HTMLDivElement>('finish-status'),
@@ -185,6 +186,8 @@ let planStepIndex = 0;
 let planPlaying = false;
 let planSpeed = 1;
 let planTimer: number | null = null;
+let autoSolveToken = 0;
+let autoSolveTimer: number | null = null;
 let pointerDown: { x: number; y: number; pointerId: number; button: number } | null = null;
 let pointerMoved = false;
 
@@ -371,6 +374,7 @@ async function loadBase(): Promise<void> {
 }
 
 function showMenu(): void {
+  cancelAutoLayoutSolve();
   cleanupPlanMode();
   stopTimer();
   confirmOpen = false;
@@ -493,6 +497,7 @@ function startLevel(level: LevelDefinition): void {
     return;
   }
   const levelRequest = buildLevelRequest(baseRequest, level);
+  cancelAutoLayoutSolve();
   cleanupPlanMode();
   stopTimer();
   confirmOpen = false;
@@ -548,6 +553,7 @@ function resetGame(): void {
   if (!request || !lookups) {
     return;
   }
+  cancelAutoLayoutSolve();
   cleanupPlanMode();
   stopTimer();
   confirmOpen = false;
@@ -1303,6 +1309,15 @@ function updateTimerDisplay(): void {
   elements.timer.textContent = formatSeconds(elapsedMs);
 }
 
+function cancelAutoLayoutSolve(): void {
+  autoSolveToken += 1;
+  if (autoSolveTimer !== null) {
+    window.clearTimeout(autoSolveTimer);
+    autoSolveTimer = null;
+  }
+  elements.algoLoading.classList.remove('visible');
+}
+
 function finishGame(): void {
   if (finished || confirmOpen || !request || !lookups) {
     return;
@@ -1310,6 +1325,7 @@ function finishGame(): void {
   if (placements.length < request.items.length) {
     return;
   }
+  cancelAutoLayoutSolve();
   finished = true;
   document.body.classList.add('finished');
   if (startAt !== null) {
@@ -1383,13 +1399,20 @@ function finishGame(): void {
   updateFinishUi();
   elements.finishOverlay.classList.add('visible');
 
-  window.setTimeout(() => {
-    if (!finished) {
+  const solveToken = ++autoSolveToken;
+  elements.algoLoading.classList.add('visible');
+  autoSolveTimer = window.setTimeout(() => {
+    autoSolveTimer = null;
+    if (!finished || solveToken !== autoSolveToken) {
+      if (solveToken === autoSolveToken) {
+        elements.algoLoading.classList.remove('visible');
+      }
       return;
     }
+
     try {
       const result = JSON.parse(api.SolveDefault(requestText)) as HostResult;
-      if (!finished) {
+      if (!finished || solveToken !== autoSolveToken) {
         return;
       }
       autoResult = result;
@@ -1403,9 +1426,13 @@ function finishGame(): void {
       }
       updateFinishUi();
     } catch {
-      if (finished) {
+      if (finished && solveToken === autoSolveToken) {
         layoutDiff = null;
         updateFinishUi();
+      }
+    } finally {
+      if (solveToken === autoSolveToken) {
+        elements.algoLoading.classList.remove('visible');
       }
     }
   }, 60);

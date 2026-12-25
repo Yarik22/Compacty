@@ -140,7 +140,10 @@ Vite использует `base: './'`, поэтому `dist/` можно раз
   `localStorage` (`compacty-web-progress-v1`: `{completed, records}`). После нажатия «Завершить» C#
   WASM запускает авторасчёт по умолчанию (`SolveDefault`, `SurfaceAwareOptimizer` + EMS: авто-ориентации
   `WDH`/`DWH`, чанковая сборка снизу вверх, `SurfaceQuality` с покрытием палеты, портфель + столбцовый
-  планировщик + `SurfaceChunkRepair`/локальная доводка, ADR-067/ADR-068); карточка результата
+  планировщик + `SurfaceChunkRepair`/локальная доводка, ADR-067/ADR-068); на время расчёта
+  `SolveDefault` поверх карточки показывается оверлей-лоадер `#algo-loading` («Считаем
+  автораскладку…», анимированный спиннер) и скрывается после получения результата или сброса/выхода;
+  карточка результата
   показывает счёт, статус (при победе — с открытым следующим уровнем), «Размещено», «Качество
   укладки», «Промежутки между товарами» и «Время» (без строк про ворота/нарушения, авторасчёт и без
   переключателя отличий). Кнопки: «Следующий
@@ -198,7 +201,7 @@ Vite использует `base: './'`, поэтому `dist/` можно раз
     старые кэши `compacty-web-*` и вызывает `clients.claim()`, в `fetch` отдаёт навигацию из
     `index.html`-кэша и ассеты cache-first с дозаписью в runtime-кэш;
   - сжимает 21 сжимаемый файл (`.html`, `.js`, `.css`, `.json`, `.webmanifest`, `.svg`, `.wasm`) в
-    Brotli (quality 11) и gzip (level 9): исходно **4,50 МБ** → **1,29 МБ** `.br` / **1,59 МБ** `.gz`
+    Brotli (quality 11) и gzip (level 9): исходно **4,50 МБ** → **1,29 МБ** `.br` / **1,60 МБ** `.gz`
     (оригиналы остаются рядом для серверов без предсжатия).
 - `scripts/serve-dist.mjs` (`npm run preview`) поддерживает `Accept-Encoding`: сначала `.br`, затем
   `.gz`, иначе оригинал; выставляет `Content-Encoding`, `Vary: Accept-Encoding`, `Content-Type`
@@ -376,7 +379,7 @@ npm run preview
 
 Ожидаемо: `dotnet publish` собирает `Compacty.Wasm` (15 файлов `_framework`, ~4,1 МБ), `tsc --noEmit`
 проходит, `vite build` пишет `dist/`, postbuild печатает `sw.js precaches 23 files` и
-`Precompressed 21 files: raw 4.50 MB -> br 1.29 MB, gz 1.59 MB`. Проверено в Node-смоуке (`Ping →
+`Precompressed 21 files: raw 4.50 MB -> br 1.29 MB, gz 1.60 MB`. Проверено в Node-смоуке (`Ping →
 pong`, `SolveDefault(sample_request) → Solved 70/70` (3 палеты, 6 чанков), все 9 уровней решаются
 `SolveDefault` (10/10…150/150), `EvaluateLayout` и ошибки протокола) и в
 браузере (preview): service worker активен, кэш `compacty-web-*` содержит 23 URL, повторное открытие
