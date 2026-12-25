@@ -163,12 +163,25 @@ export interface HostViolation {
   message: string;
 }
 
+export interface HostAggregate {
+  usedPalletCount: number;
+  worstPerimeter: string | null;
+  worstTopDeviation: string | null;
+  worstFreeSpace: string | null;
+  weightedFreeSpace: string | null;
+  totalFreeSpace: string | null;
+  imbalance: string | null;
+  minOccupancy: string | null;
+  maxOccupancy: string | null;
+}
+
 export interface HostEvaluation {
   hardConstraintsValid: boolean;
   withinToleranceGates: boolean;
   placedCount: number;
   totalItemCount: number;
   violations: HostViolation[];
+  aggregate?: HostAggregate | null;
 }
 
 export interface HostResult {

@@ -1303,14 +1303,52 @@ function updateTimerDisplay(): void {
   elements.timer.textContent = formatSeconds(elapsedMs);
 }
 
+function ratioToNumber(value: string | null | undefined): number {
+  if (!value) {
+    return 0;
+  }
+  const slash = value.indexOf('/');
+  if (slash >= 0) {
+    const numerator = Number(value.slice(0, slash));
+    const denominator = Number(value.slice(slash + 1));
+    if (Number.isFinite(numerator) && Number.isFinite(denominator) && denominator !== 0) {
+      return numerator / denominator;
+    }
+  }
+  const parsed = Number(value);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function clamp01(value: number): number {
+  return Math.max(0, Math.min(1, value));
+}
+
+const PLACEMENT_POINTS_PER_ITEM = 20;
+const QUALITY_POINTS_PER_ITEM = 200;
+const SOLVED_BONUS = 500;
+
+function layoutQuality(evaluation: HostEvaluation | null | undefined): number {
+  const aggregate = evaluation?.aggregate;
+  if (!evaluation || !aggregate || aggregate.usedPalletCount <= 0) {
+    return 0;
+  }
+  const compactness = 1 - clamp01(ratioToNumber(aggregate.weightedFreeSpace ?? aggregate.totalFreeSpace));
+  const edgeAlignment = 1 - clamp01(ratioToNumber(aggregate.worstPerimeter));
+  const flatness = 1 - clamp01(ratioToNumber(aggregate.worstTopDeviation));
+  const balance = 1 - clamp01(ratioToNumber(aggregate.imbalance));
+  return clamp01(
+    compactness * 0.4 + edgeAlignment * 0.25 + flatness * 0.2 + balance * 0.15,
+  );
+}
+
 function computeScore(evaluation: HostEvaluation | null | undefined, status: string | null): number {
   if (!evaluation) {
     return 0;
   }
+  const quality = layoutQuality(evaluation);
   const placed = evaluation.placedCount;
-  const gateBonus = evaluation.withinToleranceGates ? 25 * placed : 0;
-  const solvedBonus = status === 'Solved' ? 500 : 0;
-  return Math.max(0, 100 * placed + gateBonus + solvedBonus);
+  const solvedBonus = status === 'Solved' ? SOLVED_BONUS : 0;
+  return Math.round(placed * (PLACEMENT_POINTS_PER_ITEM + QUALITY_POINTS_PER_ITEM * quality)) + solvedBonus;
 }
 
 function finishGame(): void {
@@ -1351,6 +1389,7 @@ function finishGame(): void {
   const placed = evaluation?.placedCount ?? placements.length;
   const total = evaluation?.totalItemCount ?? request.items.length;
   const score = computeScore(evaluation, status);
+  const qualityPercent = Math.round(layoutQuality(evaluation) * 100);
   const solved = status === 'Solved' || status === 'SolvedBelowTolerance';
   if (currentLevel) {
     progress = recordLevelResult(
@@ -1373,6 +1412,7 @@ function finishGame(): void {
   elements.finishStatus.textContent = statusLabel(status);
   elements.finishDetails.textContent = [
     `Размещено: ${placed} / ${total}`,
+    `Качество укладки: ${qualityPercent}%`,
     `Время: ${formatSeconds(elapsedMs)}`,
   ].join('\n');
   if (currentLevel && solved) {
