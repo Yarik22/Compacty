@@ -153,6 +153,161 @@ public sealed class SurfaceAwareOptimizerTests
     }
 
     [Fact]
+    public void LocalSearch_RelocatesTopmostBoxToLevelColumns()
+    {
+        var pallet = TestHelpers.Pallet("p1", 1200, 800, 1000);
+        var types = new[]
+        {
+            TestHelpers.Type("tall", 300, 200, 300, OrientationSet.From(Orientation.WDH)),
+            TestHelpers.Type("mid", 300, 200, 200, OrientationSet.From(Orientation.WDH)),
+            TestHelpers.Type("cap", 300, 200, 100, OrientationSet.From(Orientation.WDH)),
+        };
+        var items = new[]
+        {
+            TestHelpers.Item("a", "tall"),
+            TestHelpers.Item("b", "mid"),
+            TestHelpers.Item("c", "cap"),
+        };
+        var problem = TestHelpers.Problem(new[] { pallet }, types, items);
+        var initial = new PlacementSolution(
+            new[]
+            {
+                TestHelpers.Place("a", "p1", 0, 0, 0),
+                TestHelpers.Place("b", "p1", 300, 0, 0),
+                TestHelpers.Place("c", "p1", 0, 0, 300),
+            },
+            Array.Empty<UnplacedItem>(),
+            new OptimizationDiagnostics(0, 3, 3));
+
+        var improved = new SurfaceLocalSearch(
+                problem,
+                RuleSet.Default,
+                new EmptyMaximalSpaceCandidateGenerator())
+            .Improve(initial, CancellationToken.None);
+
+        Assert.Equal(3, improved.Placements.Count);
+        var cap = improved.Placements.Single(p => p.ItemId == new ItemId("c"));
+        Assert.Equal(300, cap.Origin.X);
+        Assert.Equal(0, cap.Origin.Y);
+        Assert.Equal(200, cap.Origin.Z);
+        var initialQuality = Evaluate(problem, initial);
+        var improvedQuality = Evaluate(problem, improved);
+        Assert.True(SurfaceAwareOptimizer.CompareQuality(improvedQuality, initialQuality) < 0);
+    }
+
+    [Fact]
+    public void Portfolio_DoesNotWorsenSingleRun_AndIsDeterministic()
+    {
+        var pallet = TestHelpers.Pallet("p1", 1200, 800, 1800);
+        var types = new[]
+        {
+            TestHelpers.Type("a", 400, 300, 200),
+            TestHelpers.Type("b", 300, 200, 150),
+        };
+        var items = Enumerable.Range(0, 8)
+            .Select(i => TestHelpers.Item($"i{i + 1}", i % 2 == 0 ? "a" : "b"))
+            .ToArray();
+        var problem = TestHelpers.Problem(new[] { pallet }, types, items);
+        var runs = SurfaceAwareOptimizer.PortfolioRuns();
+        Assert.True(runs.Length > 1);
+
+        var first = SurfaceAwareOptimizer.Run(
+            problem,
+            RuleSet.Default,
+            runs[0],
+            new EmptyMaximalSpaceCandidateGenerator(),
+            CancellationToken.None);
+        var optimized = new SurfaceAwareOptimizer().Optimize(problem, RuleSet.Default);
+        var again = new SurfaceAwareOptimizer().Optimize(problem, RuleSet.Default);
+
+        var firstQuality = SurfaceAwareOptimizer.EvaluateSolution(problem, first);
+        var optimizedQuality = SurfaceAwareOptimizer.EvaluateSolution(problem, optimized);
+        Assert.True(SurfaceAwareOptimizer.CompareQuality(optimizedQuality, firstQuality) <= 0);
+        Assert.Equal(
+            optimized.Placements.Select(p => (p.ItemId, p.PalletId, p.Orientation, p.Origin)),
+            again.Placements.Select(p => (p.ItemId, p.PalletId, p.Orientation, p.Origin)));
+    }
+
+    [Fact]
+    public void Portfolio_ImprovesFlatnessOverSingleStart_OnMixedHeights()
+    {
+        var pallet = TestHelpers.Pallet("p1", 1200, 800, 1800);
+        var types = new[]
+        {
+            TestHelpers.Type("tall", 400, 300, 200),
+            TestHelpers.Type("small", 300, 200, 100),
+        };
+        var items = new List<Item>();
+        for (var i = 0; i < 4; i++)
+        {
+            items.Add(TestHelpers.Item($"t{i + 1}", "tall"));
+        }
+
+        for (var i = 0; i < 8; i++)
+        {
+            items.Add(TestHelpers.Item($"s{i + 1}", "small"));
+        }
+
+        var problem = TestHelpers.Problem(new[] { pallet }, types, items);
+        var runs = SurfaceAwareOptimizer.PortfolioRuns();
+        var single = SurfaceAwareOptimizer.Run(
+            problem,
+            RuleSet.Default,
+            runs[0],
+            new EmptyMaximalSpaceCandidateGenerator(),
+            CancellationToken.None);
+        var optimized = new SurfaceAwareOptimizer().Optimize(problem, RuleSet.Default);
+        var again = new SurfaceAwareOptimizer().Optimize(problem, RuleSet.Default);
+        var singleQuality = Evaluate(problem, single);
+        var optimizedQuality = Evaluate(problem, optimized);
+
+        Assert.True(SurfaceAwareOptimizer.CompareQuality(optimizedQuality, singleQuality) < 0);
+        Assert.Equal(0, optimizedQuality.MaxDropMm);
+        Assert.Equal(0.0, optimizedQuality.WorstTopDeviation);
+        Assert.Equal(0.0, optimizedQuality.LateralGapRatio);
+        Assert.True(optimizedQuality.Fill >= 0.99);
+        Assert.Equal(1, optimizedQuality.UsedPalletCount);
+        Assert.Equal(
+            optimized.Placements.Select(p => (p.ItemId, p.PalletId, p.Orientation, p.Origin)),
+            again.Placements.Select(p => (p.ItemId, p.PalletId, p.Orientation, p.Origin)));
+
+        var request = TestHelpers.Request(types, items, pallets: new[] { pallet });
+        var result = new PalletizationEngine(new SurfaceAwareOptimizer()).Solve(request);
+        Assert.Equal(PalletizationStatus.Solved, result.Status);
+        TestHelpers.AssertValid(result, request);
+    }
+
+    [Fact]
+    public void ColumnPortfolio_KeepsRulesAndAllItems_OnLargerMixedSet()
+    {
+        var pallets = new[]
+        {
+            TestHelpers.Pallet("p1", 1200, 800, 1800),
+            TestHelpers.Pallet("p2", 1200, 800, 1800),
+        };
+        var types = new[]
+        {
+            TestHelpers.Type("food", 400, 300, 150, tags: new[] { "food" }),
+            TestHelpers.Type("fragile", 300, 200, 100, tags: new[] { "fragile" }),
+            TestHelpers.Type("plain", 300, 200, 100),
+        };
+        var items = new List<Item>();
+        for (var i = 0; i < 6; i++)
+        {
+            items.Add(TestHelpers.Item($"f{i + 1}", "food"));
+            items.Add(TestHelpers.Item($"g{i + 1}", "fragile"));
+            items.Add(TestHelpers.Item($"p{i + 1}", "plain"));
+        }
+
+        var request = TestHelpers.Request(types, items, pallets: pallets);
+        var result = new PalletizationEngine(new SurfaceAwareOptimizer()).Solve(request);
+
+        Assert.Equal(PalletizationStatus.Solved, result.Status);
+        Assert.Equal(18, result.Evaluation!.PlacedCount);
+        TestHelpers.AssertValid(result, request);
+    }
+
+    [Fact]
     public void Optimize_IsDeterministic_AndHonorsCancellation()
     {
         var pallets = new[] { TestHelpers.Pallet("p1", 1200, 800, 1800) };
@@ -182,5 +337,30 @@ public sealed class SurfaceAwareOptimizerTests
         var problem = TestHelpers.Problem(pallets, types, items);
         Assert.Throws<OperationCanceledException>(
             () => optimizer.Optimize(problem, RuleSet.Default, cts.Token));
+    }
+
+    private static SurfaceQualityReport Evaluate(
+        PalletizationProblem problem,
+        PlacementSolution solution)
+    {
+        var boxesByPallet = new List<Geometry.Box3>[problem.Pallets.Count];
+        for (var i = 0; i < boxesByPallet.Length; i++)
+        {
+            boxesByPallet[i] = new List<Geometry.Box3>();
+        }
+
+        var palletIndex = problem.Pallets
+            .Select((pallet, index) => (pallet.Id, index))
+            .ToDictionary(pair => pair.Id, pair => pair.index);
+        foreach (var placement in solution.Placements)
+        {
+            var size = problem.Catalog.GetSize(placement.ItemId);
+            var box = Geometry.OrientationGeometry.Place(size, placement.Orientation, placement.Origin);
+            boxesByPallet[palletIndex[placement.PalletId]].Add(box);
+        }
+
+        return SurfaceQuality.Evaluate(
+            problem.Pallets,
+            boxesByPallet.Select(list => (IReadOnlyList<Geometry.Box3>)list).ToArray());
     }
 }

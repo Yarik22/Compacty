@@ -56,7 +56,7 @@ Intent: [`docs/intent/auto-layout-quality.md`](../docs/intent/auto-layout-qualit
 ### Phase 2: Core optimizer
 
 - [x] **Task 3:** `SurfaceAwareOptimizer` — конструктор слоёв/плато с внутренней перестановкой
-- [ ] **Task 4:** Многостартовый портфель, локальная доводка и детерминированный бюджет
+- [x] **Task 4:** Многостартовый портфель, локальная доводка и детерминированный бюджет
 - [ ] **Task 5:** Интеграция стратегии по умолчанию в engine/host/CLI и обновление тестов
 
 ### Checkpoint: Core optimizer

@@ -24,11 +24,14 @@ internal sealed class SurfacePlacementBuilder
     private readonly List<Placement> _placements = new();
     private readonly SearchLayoutView _view;
     private readonly List<Vec3> _origins = new();
+    private readonly SurfaceRunOptions _options;
 
     public SurfacePlacementBuilder(
         PalletizationProblem problem,
         RuleSet rules,
-        ICandidateGenerator candidateGenerator)
+        ICandidateGenerator candidateGenerator,
+        SurfaceRunOptions options,
+        IReadOnlyList<Placement>? seedPlacements = null)
     {
         ArgumentNullException.ThrowIfNull(problem);
         ArgumentNullException.ThrowIfNull(rules);
@@ -36,6 +39,7 @@ internal sealed class SurfacePlacementBuilder
 
         _problem = problem;
         _candidateGenerator = candidateGenerator;
+        _options = options;
         _customRules = rules.PlacementRules
             .Where(rule => rule is not OrientationRule and not SupportRule)
             .ToArray();
@@ -56,9 +60,49 @@ internal sealed class SurfacePlacementBuilder
         }
 
         _view = new SearchLayoutView(_placements, _states);
+        if (seedPlacements is not null)
+        {
+            foreach (var placement in seedPlacements)
+            {
+                var state = _states.FirstOrDefault(s => s.Pallet.Id == placement.PalletId);
+                if (state is null)
+                {
+                    throw new ArgumentException(
+                        $"Seed placement references unknown pallet '{placement.PalletId}'.",
+                        nameof(seedPlacements));
+                }
+
+                var size = _problem.Catalog.GetSize(placement.ItemId);
+                var box = OrientationGeometry.Place(size, placement.Orientation, placement.Origin);
+                state.Add(new PlacedBox(placement.ItemId, box));
+                _placements.Add(placement);
+            }
+        }
     }
 
     public IReadOnlyList<Placement> Placements => _placements;
+
+    public SurfaceQualityReport EvaluateCurrentQuality()
+    {
+        var boxesByPallet = new Box3[_states.Length][];
+        for (var palletIndex = 0; palletIndex < _states.Length; palletIndex++)
+        {
+            var state = _states[palletIndex];
+            var boxes = new Box3[state.Boxes.Count];
+            for (var i = 0; i < state.Boxes.Count; i++)
+            {
+                boxes[i] = state.Boxes[i].Box;
+            }
+
+            boxesByPallet[palletIndex] = boxes;
+        }
+
+        return SurfaceQuality.Evaluate(
+            _problem.Pallets,
+            boxesByPallet,
+            SurfaceQuality.DefaultTopEpsilonMm,
+            SurfaceQuality.DefaultDeepDepressionMm);
+    }
 
     public bool TryPlace(
         Item item,
@@ -80,7 +124,7 @@ internal sealed class SurfacePlacementBuilder
 
         var candidates = new List<SurfaceCandidate>();
         long sequence = 0;
-        for (var palletIndex = 0; palletIndex < _states.Length; palletIndex++)
+        for (var palletIndex = _options.MinPalletIndex; palletIndex < _states.Length; palletIndex++)
         {
             var state = _states[palletIndex];
             foreach (var (orientation, orientedSize) in orientedSizes)
@@ -134,15 +178,15 @@ internal sealed class SurfacePlacementBuilder
             return false;
         }
 
-        candidates.Sort(CompareCheapCandidates);
-        var take = Math.Min(MaxExactCandidates, candidates.Count);
+        candidates.Sort((a, b) => CompareCheapCandidates(a, b, _options));
+        var take = Math.Min(_options.MaxExactCandidates, candidates.Count);
         var selected = candidates[0];
         var selectedQuality = EvaluateCandidate(candidates[0]);
         for (var i = 1; i < take; i++)
         {
             var candidate = candidates[i];
             var quality = EvaluateCandidate(candidate);
-            if (CompareExactQuality(candidate, quality, selected, selectedQuality) < 0)
+            if (CompareExactQuality(candidate, quality, selected, selectedQuality, _options) < 0)
             {
                 selected = candidate;
                 selectedQuality = quality;
@@ -189,7 +233,10 @@ internal sealed class SurfacePlacementBuilder
             SurfaceQuality.DefaultDeepDepressionMm);
     }
 
-    private static int CompareCheapCandidates(SurfaceCandidate a, SurfaceCandidate b)
+    private static int CompareCheapCandidates(
+        in SurfaceCandidate a,
+        in SurfaceCandidate b,
+        in SurfaceRunOptions options)
     {
         var result = a.Box.Max.Z.CompareTo(b.Box.Max.Z);
         if (result != 0) return result;
@@ -200,13 +247,15 @@ internal sealed class SurfacePlacementBuilder
         result = a.PalletIndex.CompareTo(b.PalletIndex);
         if (result != 0) return result;
 
-        result = a.Origin.Y.CompareTo(b.Origin.Y);
+        result = options.ReverseY ? b.Origin.Y.CompareTo(a.Origin.Y) : a.Origin.Y.CompareTo(b.Origin.Y);
         if (result != 0) return result;
 
-        result = a.Origin.X.CompareTo(b.Origin.X);
+        result = options.ReverseX ? b.Origin.X.CompareTo(a.Origin.X) : a.Origin.X.CompareTo(b.Origin.X);
         if (result != 0) return result;
 
-        result = ((int)a.Orientation).CompareTo((int)b.Orientation);
+        result = options.ReverseOrientation
+            ? ((int)b.Orientation).CompareTo((int)a.Orientation)
+            : ((int)a.Orientation).CompareTo((int)b.Orientation);
         if (result != 0) return result;
 
         return a.Sequence.CompareTo(b.Sequence);
@@ -216,33 +265,192 @@ internal sealed class SurfacePlacementBuilder
         in SurfaceCandidate candidate,
         in SurfaceQualityReport quality,
         in SurfaceCandidate otherCandidate,
-        in SurfaceQualityReport otherQuality)
+        in SurfaceQualityReport otherQuality,
+        in SurfaceRunOptions options)
     {
-        var result = quality.MaxDropMm.CompareTo(otherQuality.MaxDropMm);
-        if (result != 0) return result;
+        int result;
+        if (options.Objective is SurfaceObjective.LowestLayerDrop
+            or SurfaceObjective.LowestLayerTop
+            or SurfaceObjective.LowestLayerDensity)
+        {
+            result = candidate.Box.Min.Z.CompareTo(otherCandidate.Box.Min.Z);
+            if (result != 0) return result;
+        }
 
-        result = quality.WorstTopDeviation.CompareTo(otherQuality.WorstTopDeviation);
-        if (result != 0) return result;
+        switch (options.Objective)
+        {
+            case SurfaceObjective.FinalQuality:
+                result = SurfaceAwareOptimizer.CompareQuality(quality, otherQuality);
+                if (result != 0) return result;
+                break;
 
-        result = quality.WorstDeepDepressionRatio.CompareTo(otherQuality.WorstDeepDepressionRatio);
-        if (result != 0) return result;
+            case SurfaceObjective.HeightTopFirst:
+                result = quality.MaxTopHeightMm.CompareTo(otherQuality.MaxTopHeightMm);
+                if (result != 0) return result;
 
-        // Prefer keeping a single pallet when flatness is equal: a partially filled rectangle
-        // can look like a temporary lateral gap while the pallet is still being built, and
-        // opening a fresh pallet just to avoid that would fragment the final layout.
-        result = quality.UsedPalletCount.CompareTo(otherQuality.UsedPalletCount);
-        if (result != 0) return result;
+                result = quality.WorstTopDeviation.CompareTo(otherQuality.WorstTopDeviation);
+                if (result != 0) return result;
 
-        result = quality.LateralGapRatio.CompareTo(otherQuality.LateralGapRatio);
-        if (result != 0) return result;
+                result = quality.MaxDropMm.CompareTo(otherQuality.MaxDropMm);
+                if (result != 0) return result;
 
-        result = otherQuality.Fill.CompareTo(quality.Fill);
-        if (result != 0) return result;
+                result = quality.WorstDeepDepressionRatio.CompareTo(otherQuality.WorstDeepDepressionRatio);
+                if (result != 0) return result;
 
-        result = quality.MaxTopHeightMm.CompareTo(otherQuality.MaxTopHeightMm);
-        if (result != 0) return result;
+                result = quality.LateralGapRatio.CompareTo(otherQuality.LateralGapRatio);
+                if (result != 0) return result;
 
-        return CompareCheapCandidates(candidate, otherCandidate);
+                result = otherQuality.Fill.CompareTo(quality.Fill);
+                if (result != 0) return result;
+
+                result = quality.UsedPalletCount.CompareTo(otherQuality.UsedPalletCount);
+                if (result != 0) return result;
+                break;
+
+            case SurfaceObjective.HeightFirst:
+                result = quality.MaxTopHeightMm.CompareTo(otherQuality.MaxTopHeightMm);
+                if (result != 0) return result;
+
+                result = quality.MaxDropMm.CompareTo(otherQuality.MaxDropMm);
+                if (result != 0) return result;
+
+                result = quality.WorstTopDeviation.CompareTo(otherQuality.WorstTopDeviation);
+                if (result != 0) return result;
+
+                result = quality.WorstDeepDepressionRatio.CompareTo(otherQuality.WorstDeepDepressionRatio);
+                if (result != 0) return result;
+
+                result = quality.UsedPalletCount.CompareTo(otherQuality.UsedPalletCount);
+                if (result != 0) return result;
+
+                result = quality.LateralGapRatio.CompareTo(otherQuality.LateralGapRatio);
+                if (result != 0) return result;
+
+                result = otherQuality.Fill.CompareTo(quality.Fill);
+                if (result != 0) return result;
+                break;
+
+            case SurfaceObjective.LowestLayerTop:
+                result = quality.WorstTopDeviation.CompareTo(otherQuality.WorstTopDeviation);
+                if (result != 0) return result;
+
+                result = quality.MaxDropMm.CompareTo(otherQuality.MaxDropMm);
+                if (result != 0) return result;
+
+                result = quality.WorstDeepDepressionRatio.CompareTo(otherQuality.WorstDeepDepressionRatio);
+                if (result != 0) return result;
+
+                result = quality.UsedPalletCount.CompareTo(otherQuality.UsedPalletCount);
+                if (result != 0) return result;
+
+                result = quality.LateralGapRatio.CompareTo(otherQuality.LateralGapRatio);
+                if (result != 0) return result;
+
+                result = otherQuality.Fill.CompareTo(quality.Fill);
+                if (result != 0) return result;
+
+                result = quality.MaxTopHeightMm.CompareTo(otherQuality.MaxTopHeightMm);
+                if (result != 0) return result;
+                break;
+
+            case SurfaceObjective.LowestLayerDensity:
+                result = quality.MaxDropMm.CompareTo(otherQuality.MaxDropMm);
+                if (result != 0) return result;
+
+                result = quality.WorstTopDeviation.CompareTo(otherQuality.WorstTopDeviation);
+                if (result != 0) return result;
+
+                result = quality.WorstDeepDepressionRatio.CompareTo(otherQuality.WorstDeepDepressionRatio);
+                if (result != 0) return result;
+
+                result = quality.LateralGapRatio.CompareTo(otherQuality.LateralGapRatio);
+                if (result != 0) return result;
+
+                result = otherQuality.Fill.CompareTo(quality.Fill);
+                if (result != 0) return result;
+
+                result = quality.UsedPalletCount.CompareTo(otherQuality.UsedPalletCount);
+                if (result != 0) return result;
+
+                result = quality.MaxTopHeightMm.CompareTo(otherQuality.MaxTopHeightMm);
+                if (result != 0) return result;
+                break;
+
+            case SurfaceObjective.TopDeviationFirst:
+                result = quality.WorstTopDeviation.CompareTo(otherQuality.WorstTopDeviation);
+                if (result != 0) return result;
+
+                result = quality.MaxDropMm.CompareTo(otherQuality.MaxDropMm);
+                if (result != 0) return result;
+
+                result = quality.WorstDeepDepressionRatio.CompareTo(otherQuality.WorstDeepDepressionRatio);
+                if (result != 0) return result;
+
+                result = quality.UsedPalletCount.CompareTo(otherQuality.UsedPalletCount);
+                if (result != 0) return result;
+
+                result = quality.LateralGapRatio.CompareTo(otherQuality.LateralGapRatio);
+                if (result != 0) return result;
+
+                result = otherQuality.Fill.CompareTo(quality.Fill);
+                if (result != 0) return result;
+
+                result = quality.MaxTopHeightMm.CompareTo(otherQuality.MaxTopHeightMm);
+                if (result != 0) return result;
+                break;
+
+            case SurfaceObjective.DensityFirst:
+                result = quality.MaxDropMm.CompareTo(otherQuality.MaxDropMm);
+                if (result != 0) return result;
+
+                result = quality.WorstTopDeviation.CompareTo(otherQuality.WorstTopDeviation);
+                if (result != 0) return result;
+
+                result = quality.WorstDeepDepressionRatio.CompareTo(otherQuality.WorstDeepDepressionRatio);
+                if (result != 0) return result;
+
+                result = quality.LateralGapRatio.CompareTo(otherQuality.LateralGapRatio);
+                if (result != 0) return result;
+
+                result = otherQuality.Fill.CompareTo(quality.Fill);
+                if (result != 0) return result;
+
+                result = quality.UsedPalletCount.CompareTo(otherQuality.UsedPalletCount);
+                if (result != 0) return result;
+
+                result = quality.MaxTopHeightMm.CompareTo(otherQuality.MaxTopHeightMm);
+                if (result != 0) return result;
+                break;
+
+            case SurfaceObjective.LowestLayerDrop:
+            default:
+                result = quality.MaxDropMm.CompareTo(otherQuality.MaxDropMm);
+                if (result != 0) return result;
+
+                result = quality.WorstTopDeviation.CompareTo(otherQuality.WorstTopDeviation);
+                if (result != 0) return result;
+
+                result = quality.WorstDeepDepressionRatio.CompareTo(otherQuality.WorstDeepDepressionRatio);
+                if (result != 0) return result;
+
+                // Prefer keeping a single pallet when flatness is equal: a partially filled
+                // rectangle can look like a temporary lateral gap while the pallet is still
+                // being built, and opening a fresh pallet would fragment the final layout.
+                result = quality.UsedPalletCount.CompareTo(otherQuality.UsedPalletCount);
+                if (result != 0) return result;
+
+                result = quality.LateralGapRatio.CompareTo(otherQuality.LateralGapRatio);
+                if (result != 0) return result;
+
+                result = otherQuality.Fill.CompareTo(quality.Fill);
+                if (result != 0) return result;
+
+                result = quality.MaxTopHeightMm.CompareTo(otherQuality.MaxTopHeightMm);
+                if (result != 0) return result;
+                break;
+        }
+
+        return CompareCheapCandidates(candidate, otherCandidate, options);
     }
 
     private readonly record struct SurfaceCandidate(
