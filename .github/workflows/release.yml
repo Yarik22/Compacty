@@ -1,0 +1,95 @@
+name: Release Electron app
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to publish (e.g. v0.1.0)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  NODE_VERSION: '24'
+  DOTNET_VERSION: '11.0.x'
+
+jobs:
+  release:
+    name: Build and publish Windows installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+            Compacty.slnx
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: samples/WebDemo/package-lock.json
+      - name: Install wasm-tools workload
+        run: dotnet workload install wasm-tools
+      - name: Restore .NET
+        run: dotnet restore Compacty.slnx
+      - name: Install npm dependencies
+        working-directory: samples/WebDemo
+        run: npm ci
+      - name: Build Web/PWA and WASM
+        working-directory: samples/WebDemo
+        run: npm run build
+      - name: Package Electron installer
+        working-directory: samples/WebDemo
+        env:
+          COMPACTY_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/
+          COMPACTY_PUBLISHER_NAME: ${{ vars.COMPACTY_PUBLISHER_NAME }}
+          COMPACTY_REQUIRE_SIGNING: ${{ vars.COMPACTY_REQUIRE_SIGNING }}
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: npm run desktop:pack
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: compacty-windows
+          path: |
+            samples/WebDemo/release/Compacty-Setup-*.exe
+            samples/WebDemo/release/Compacty-Setup-*.exe.blockmap
+            samples/WebDemo/release/latest.yml
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          shopt -s nullglob
+          files=(
+            samples/WebDemo/release/Compacty-Setup-*.exe
+            samples/WebDemo/release/Compacty-Setup-*.exe.blockmap
+            samples/WebDemo/release/latest.yml
+          )
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No release artifacts found" >&2
+            exit 1
+          fi
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${files[@]}" --clobber
+          else
+            gh release create "$TAG" "${files[@]}" --title "Compacty $TAG" --generate-notes
+          fi

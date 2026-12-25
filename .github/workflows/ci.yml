@@ -1,0 +1,104 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: 'true'
+  DOTNET_CLI_TELEMETRY_OPTOUT: 'true'
+  NODE_VERSION: '24'
+  DOTNET_VERSION: '11.0.x'
+
+jobs:
+  core:
+    name: Core tests (.NET)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+            Compacty.slnx
+      - name: Restore .NET
+        run: dotnet restore Compacty.slnx
+      - name: Test Debug
+        run: dotnet test Compacty.slnx -c Debug --no-restore
+      - name: Test Release
+        run: dotnet test Compacty.slnx -c Release --no-restore
+
+  web:
+    name: Web/PWA build and auto-layout verification
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+            Compacty.slnx
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: samples/WebDemo/package-lock.json
+      - name: Install wasm-tools workload
+        run: dotnet workload install wasm-tools
+      - name: Restore .NET
+        run: dotnet restore Compacty.slnx
+      - name: Install npm dependencies
+        working-directory: samples/WebDemo
+        run: npm ci
+      - name: Verify auto-layout quality
+        working-directory: samples/WebDemo
+        run: npm run verify:auto-layout
+      - name: Build Web/PWA and WASM
+        working-directory: samples/WebDemo
+        env:
+          VITE_DESKTOP_DOWNLOAD_URL: ${{ vars.VITE_DESKTOP_DOWNLOAD_URL }}
+        run: npm run build
+      - name: Upload web build
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-demo-dist
+          path: samples/WebDemo/dist
+          retention-days: 7
+
+  desktop:
+    name: Electron desktop smoke
+    runs-on: windows-latest
+    needs: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: samples/WebDemo/package-lock.json
+      - name: Download web build
+        uses: actions/download-artifact@v4
+        with:
+          name: web-demo-dist
+          path: samples/WebDemo/dist
+      - name: Install npm dependencies
+        working-directory: samples/WebDemo
+        run: npm ci
+      - name: Desktop smoke
+        working-directory: samples/WebDemo
+        run: npm run desktop:smoke

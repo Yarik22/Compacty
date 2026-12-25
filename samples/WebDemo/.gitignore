@@ -6,3 +6,16 @@ wasm/bin/
 wasm/obj/
 .desktop-stage/
 release/
+.vite/
+coverage/
+*.tsbuildinfo
+.env
+.env.*
+!.env.example
+*.log
+*.pfx
+*.p12
+*.pem
+*.key
+*.cer
+*.crt

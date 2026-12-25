@@ -15,6 +15,8 @@ import {
   type PickedSurfacePoint,
 } from './placement';
 import { createSandboxSetup } from './sandboxSetup';
+import { createGameAudio, type GameAudio } from './audio';
+import { createOnboarding } from './onboarding';
 import {
   autoDiffPlacements,
   computeLayoutDiff,
@@ -106,19 +108,34 @@ const elements = {
   timer: byId<HTMLSpanElement>('timer'),
   progress: byId<HTMLSpanElement>('progress'),
   progressBar: byId<HTMLDivElement>('progress-bar'),
+  progressTrack: byId<HTMLDivElement>('progress-track'),
   record: byId<HTMLSpanElement>('record'),
   message: byId<HTMLDivElement>('message'),
+  upcomingPanel: byId<HTMLElement>('upcoming-panel'),
+  upcomingTitle: byId<HTMLSpanElement>('upcoming-title'),
   upcomingSummary: byId<HTMLSpanElement>('upcoming-summary'),
   upcomingList: byId<HTMLOListElement>('upcoming-list'),
   upcomingEmpty: byId<HTMLDivElement>('upcoming-empty'),
+  toolbar: byId<HTMLElement>('toolbar'),
   menuBtn: byId<HTMLButtonElement>('menu-btn'),
+  menuBtnLabel: byId<HTMLSpanElement>('menu-btn-label'),
   undo: byId<HTMLButtonElement>('undo-btn'),
+  rotate: byId<HTMLButtonElement>('rotate-btn'),
+  deleteBox: byId<HTMLButtonElement>('delete-box-btn'),
   finish: byId<HTMLButtonElement>('finish-btn'),
   restart: byId<HTMLButtonElement>('restart-btn'),
+  regenerateSandbox: byId<HTMLButtonElement>('regenerate-sandbox-btn'),
+  newSandbox: byId<HTMLButtonElement>('new-sandbox-btn'),
   menuOverlay: byId<HTMLDivElement>('menu-overlay'),
   levelsList: byId<HTMLDivElement>('levels-list'),
   menuSummary: byId<HTMLSpanElement>('menu-summary'),
   sandboxBtn: byId<HTMLButtonElement>('sandbox-btn'),
+  downloadApp: byId<HTMLAnchorElement>('download-app-link'),
+  motionToggle: byId<HTMLButtonElement>('motion-toggle'),
+  soundToggle: byId<HTMLButtonElement>('sound-toggle'),
+  soundToggleIcon: byId<HTMLSpanElement>('sound-toggle-icon'),
+  sandboxOverlay: byId<HTMLDivElement>('sandbox-overlay'),
+  onboardingOverlay: byId<HTMLDivElement>('onboarding-overlay'),
   loading: byId<HTMLDivElement>('loading'),
   loadingText: byId<HTMLDivElement>('loading-text'),
   algoLoading: byId<HTMLDivElement>('algo-loading'),
@@ -195,6 +212,16 @@ let autoSolveToken = 0;
 let autoSolveTimer: number | null = null;
 let sandboxMode = false;
 let sandboxSetup: ReturnType<typeof createSandboxSetup> | null = null;
+let sandboxSelectedTypeId: string | null = null;
+let sandboxRegenerate: (() => RequestData) | null = null;
+let sandboxCanRegenerate = false;
+let deleteMode = false;
+const MOTION_STORAGE_KEY = 'compacty-web-motion-v1';
+const SOUND_STORAGE_KEY = 'compacty-web-sound-v1';
+let audio: GameAudio;
+let onboarding: ReturnType<typeof createOnboarding> | null = null;
+let onboardingOpen = false;
+let confirmReturnFocus: HTMLElement | null = null;
 let placementVersion = 0;
 let placedBoxesCacheVersion = -1;
 const placedBoxesCache = new Map<string, PlacedBoxInfo[]>();
@@ -225,15 +252,28 @@ async function init(): Promise<void> {
   try {
     scene = new PackingScene(elements.viewport);
     progress = loadProgress();
+    audio = createGameAudio(readSoundMutedPreference());
+    onboarding = createOnboarding((open) => {
+      onboardingOpen = open;
+    });
     bindSceneInput();
     bindUi();
+    setupDownloadLink();
+    applyReducedMotion(readReducedMotionPreference(), false);
+    applySoundMuted(readSoundMutedPreference(), false);
+    setupToolbarHeightSync();
     api = await loadCompactyWasm();
     if (api.Ping() !== 'pong') {
       throw new Error('WebAssembly ядро не ответило на Ping.');
     }
     await loadBase();
     if (baseRequest) {
-      sandboxSetup = createSandboxSetup(baseRequest, startSandbox);
+      sandboxSetup = createSandboxSetup(baseRequest, (sandboxRequest, info) => {
+        startSandbox(sandboxRequest, {
+          regenerate: info.regenerate,
+          canRegenerate: info.mode === 'random',
+        });
+      });
     }
     elements.loading.classList.remove('visible');
   } catch (error) {
@@ -249,11 +289,232 @@ function showFatalError(error: unknown): void {
   }`;
 }
 
+function readReducedMotionPreference(): boolean {
+  try {
+    const stored = window.localStorage.getItem(MOTION_STORAGE_KEY);
+    if (stored === '1') {
+      return true;
+    }
+    if (stored === '0') {
+      return false;
+    }
+  } catch {
+    // localStorage can be unavailable in restricted contexts.
+  }
+  return window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+}
+
+function applyReducedMotion(reduced: boolean, persist: boolean): void {
+  scene.setReducedMotion(reduced);
+  document.body.classList.toggle('reduce-motion', reduced);
+  elements.motionToggle.setAttribute('aria-pressed', String(reduced));
+  elements.motionToggle.classList.toggle('toggled', reduced);
+  elements.motionToggle.title = reduced
+    ? 'Вернуть движение на складе'
+    : 'Уменьшить движение на складе';
+  if (persist) {
+    try {
+      window.localStorage.setItem(MOTION_STORAGE_KEY, reduced ? '1' : '0');
+    } catch {
+      // Ignore storage failures: the setting still applies for this session.
+    }
+  }
+}
+
+function toggleReducedMotion(): void {
+  const reduced = elements.motionToggle.getAttribute('aria-pressed') === 'true';
+  applyReducedMotion(!reduced, true);
+}
+
+function readSoundMutedPreference(): boolean {
+  try {
+    const stored = window.localStorage.getItem(SOUND_STORAGE_KEY);
+    if (stored === '0') {
+      return true;
+    }
+    if (stored === '1') {
+      return false;
+    }
+  } catch {
+    // localStorage can be unavailable in restricted contexts.
+  }
+  return false;
+}
+
+function applySoundMuted(muted: boolean, persist: boolean): void {
+  audio.setMuted(muted);
+  elements.soundToggle.setAttribute('aria-pressed', String(!muted));
+  elements.soundToggleIcon.textContent = muted ? '🔇' : '🔊';
+  elements.soundToggle.title = muted ? 'Включить звук' : 'Выключить звук';
+  if (persist) {
+    try {
+      window.localStorage.setItem(SOUND_STORAGE_KEY, muted ? '0' : '1');
+    } catch {
+      // Ignore storage failures: the setting still applies for this session.
+    }
+  }
+}
+
+function toggleSound(): void {
+  const enabled = elements.soundToggle.getAttribute('aria-pressed') === 'true';
+  if (enabled) {
+    audio.play('toggle');
+    applySoundMuted(true, true);
+  } else {
+    applySoundMuted(false, true);
+    audio.unlock();
+    audio.play('toggle');
+  }
+}
+
+function setupDownloadLink(): void {
+  const rawUrl = (import.meta.env.VITE_DESKTOP_DOWNLOAD_URL ?? '').trim();
+  const isDesktopShell =
+    window.location.protocol === 'app:' || window.location.protocol === 'file:';
+  if (!rawUrl || isDesktopShell) {
+    elements.downloadApp.classList.add('hidden');
+    elements.downloadApp.removeAttribute('href');
+    return;
+  }
+  try {
+    const url = new URL(rawUrl, window.location.href);
+    if (url.protocol !== 'https:' && url.protocol !== 'http:') {
+      throw new Error('Неподдерживаемый протокол ссылки на приложение.');
+    }
+    elements.downloadApp.href = url.toString();
+    elements.downloadApp.classList.remove('hidden');
+  } catch {
+    elements.downloadApp.classList.add('hidden');
+    elements.downloadApp.removeAttribute('href');
+  }
+}
+
+function focusGameArea(): void {
+  scene.canvas.focus({ preventScroll: true });
+}
+
+function focusFirstEnabled(container: HTMLElement): void {
+  const button = [...container.querySelectorAll<HTMLButtonElement>('button')].find(
+    (candidate) =>
+      !candidate.disabled &&
+      !candidate.classList.contains('hidden') &&
+      candidate.getClientRects().length > 0,
+  );
+  button?.focus({ preventScroll: true });
+}
+
+function focusFinishCard(): void {
+  focusFirstEnabled(elements.finishOverlay);
+}
+
+function focusableIn(container: HTMLElement): HTMLElement[] {
+  const selector =
+    'button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), a[href], [tabindex]:not([tabindex="-1"])';
+  return [...container.querySelectorAll<HTMLElement>(selector)].filter(
+    (element) =>
+      !element.classList.contains('hidden') &&
+      element.getAttribute('aria-hidden') !== 'true' &&
+      element.getClientRects().length > 0,
+  );
+}
+
+function currentModalContainer(): HTMLElement | null {
+  if (onboardingOpen) {
+    return elements.onboardingOverlay;
+  }
+  if (confirmOpen) {
+    return elements.restartOverlay;
+  }
+  if (inMenu) {
+    return elements.menuOverlay;
+  }
+  if (sandboxSetup?.isOpen()) {
+    return elements.sandboxOverlay;
+  }
+  if (elements.finishOverlay.classList.contains('visible')) {
+    return elements.finishOverlay;
+  }
+  return null;
+}
+
+function trapTabKey(event: KeyboardEvent): void {
+  if (event.key !== 'Tab') {
+    return;
+  }
+  const container = currentModalContainer();
+  if (!container) {
+    return;
+  }
+  const focusables = focusableIn(container);
+  if (focusables.length === 0) {
+    event.preventDefault();
+    return;
+  }
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  if (event.shiftKey) {
+    if (!active || !container.contains(active) || active === first) {
+      event.preventDefault();
+      last.focus();
+    }
+  } else if (!active || !container.contains(active) || active === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
+function syncToolbarHeight(): void {
+  const height = Math.ceil(elements.toolbar.getBoundingClientRect().height);
+  document.documentElement.style.setProperty('--toolbar-height', `${height}px`);
+}
+
+function setupToolbarHeightSync(): void {
+  syncToolbarHeight();
+  if (typeof ResizeObserver !== 'undefined') {
+    const observer = new ResizeObserver(() => syncToolbarHeight());
+    observer.observe(elements.toolbar);
+  }
+  window.addEventListener('resize', syncToolbarHeight);
+}
+
 function bindUi(): void {
+  window.addEventListener('pointerdown', () => audio.unlock(), { capture: true, once: true });
+  window.addEventListener('keydown', () => audio.unlock(), { capture: true, once: true });
+  document.addEventListener(
+    'click',
+    (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) {
+        return;
+      }
+      const button = target.closest('button');
+      if (!button || button.disabled) {
+        return;
+      }
+      if (button.id === 'sound-toggle' || button.id === 'rotate-btn') {
+        return;
+      }
+      if (button.id === 'motion-toggle') {
+        audio.play('toggle');
+      } else if (button.classList.contains('upcoming-select')) {
+        return;
+      } else {
+        audio.play('click');
+      }
+    },
+    true,
+  );
+  elements.motionToggle.addEventListener('click', () => toggleReducedMotion());
+  elements.soundToggle.addEventListener('click', () => toggleSound());
   elements.menuBtn.addEventListener('click', () => requestMenu());
   elements.undo.addEventListener('click', () => undo());
+  elements.rotate.addEventListener('click', () => rotate(1));
+  elements.deleteBox.addEventListener('click', () => toggleDeleteMode());
   elements.finish.addEventListener('click', () => finishGame());
   elements.restart.addEventListener('click', () => requestRestart());
+  elements.regenerateSandbox.addEventListener('click', () => regenerateSandbox());
+  elements.newSandbox.addEventListener('click', () => regenerateSandbox());
   elements.finishMenu.addEventListener('click', () => showMenu());
   elements.finishRestart.addEventListener('click', () => requestRestart());
   elements.barRestart.addEventListener('click', () => requestRestart());
@@ -280,6 +541,15 @@ function bindUi(): void {
   });
 
   window.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') {
+      trapTabKey(event);
+      if (event.defaultPrevented) {
+        return;
+      }
+    }
+    if (onboardingOpen) {
+      return;
+    }
     const target = event.target as HTMLElement | null;
     if (target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(target.tagName)) {
       return;
@@ -310,6 +580,11 @@ function bindUi(): void {
       }
       return;
     }
+    if (sandboxMode && deleteMode && event.key === 'Escape') {
+      event.preventDefault();
+      setDeleteMode(false);
+      return;
+    }
     const key = event.key.toLowerCase();
     const undoShortcut =
       (event.ctrlKey || event.metaKey) &&
@@ -337,7 +612,7 @@ function bindSceneInput(): void {
   const canvas = scene.canvas;
 
   canvas.addEventListener('pointerdown', (event) => {
-    if (inMenu || !request || finished || confirmOpen) {
+    if (inMenu || !request || finished || confirmOpen || onboardingOpen) {
       return;
     }
     pointerDown = { x: event.clientX, y: event.clientY, pointerId: event.pointerId, button: event.button };
@@ -369,8 +644,12 @@ function bindSceneInput(): void {
     const moved = pointerMoved;
     pointerMoved = false;
 
-    if (!moved && down.button === 0 && !finished && !confirmOpen) {
+    if (!moved && down.button === 0 && !finished && !confirmOpen && !onboardingOpen) {
       lastPointer = { x: event.clientX, y: event.clientY };
+      if (sandboxMode && deleteMode) {
+        handleDeleteClick(event.clientX, event.clientY);
+        return;
+      }
       updateHover(event.clientX, event.clientY);
       tryPlace();
       if (!finished) {
@@ -394,6 +673,7 @@ function bindSceneInput(): void {
     hover = null;
     lastValidationKey = '';
     scene.updateGhost(null);
+    scene.setDeleteHover(null);
   });
 }
 
@@ -422,6 +702,9 @@ function showMenu(): void {
   currentChoices = ['WDH'];
   finished = false;
   sandboxMode = false;
+  sandboxSelectedTypeId = null;
+  sandboxRegenerate = null;
+  sandboxCanRegenerate = false;
   startAt = null;
   elapsedMs = 0;
   hover = null;
@@ -434,6 +717,13 @@ function showMenu(): void {
   pointerDown = null;
   pointerMoved = false;
   markPlacementsChanged();
+  setDeleteMode(false);
+  elements.deleteBox.classList.add('hidden');
+  elements.regenerateSandbox.classList.add('hidden');
+  elements.newSandbox.classList.add('hidden');
+  elements.menuBtnLabel.textContent = 'Уровни';
+  elements.menuBtn.title = 'Вернуться к выбору уровня';
+  elements.finishMenu.textContent = 'К уровням';
   sandboxSetup?.close();
   document.body.classList.remove('viewing-auto', 'viewing-plan', 'finished', 'sandbox-mode');
   document.body.classList.add('in-menu');
@@ -453,6 +743,15 @@ function showMenu(): void {
   elements.menuOverlay.classList.add('visible');
   updateUpcoming();
   updateFinishUi();
+  window.setTimeout(() => {
+    if (!inMenu) {
+      return;
+    }
+    const target =
+      elements.levelsList.querySelector<HTMLButtonElement>('.level-card:not(:disabled)') ??
+      elements.sandboxBtn;
+    target.focus({ preventScroll: true });
+  }, 0);
 }
 
 function renderLevelMenu(): void {
@@ -535,6 +834,7 @@ function startLevel(level: LevelDefinition): void {
     return;
   }
   const levelRequest = buildLevelRequest(baseRequest, level);
+  setDeleteMode(false);
   cancelAutoLayoutSolve();
   cleanupPlanMode();
   stopTimer();
@@ -549,6 +849,9 @@ function startLevel(level: LevelDefinition): void {
   currentChoices = ['WDH'];
   finished = false;
   sandboxMode = false;
+  sandboxSelectedTypeId = null;
+  sandboxRegenerate = null;
+  sandboxCanRegenerate = false;
   startAt = null;
   elapsedMs = 0;
   hover = null;
@@ -562,6 +865,12 @@ function startLevel(level: LevelDefinition): void {
   pointerMoved = false;
   inMenu = false;
   markPlacementsChanged();
+  elements.deleteBox.classList.add('hidden');
+  elements.regenerateSandbox.classList.add('hidden');
+  elements.newSandbox.classList.add('hidden');
+  elements.menuBtnLabel.textContent = 'Уровни';
+  elements.menuBtn.title = 'Вернуться к выбору уровня';
+  elements.finishMenu.textContent = 'К уровням';
   document.body.classList.remove('in-menu', 'viewing-auto', 'viewing-plan', 'finished', 'sandbox-mode');
   elements.finishKicker.textContent = 'Сборка завершена';
   elements.finishScore.classList.remove('hidden');
@@ -578,6 +887,11 @@ function startLevel(level: LevelDefinition): void {
   updateTimerDisplay();
   updateFinishUi();
   updateHud();
+  onboarding?.showIfNeeded();
+  if (!onboarding?.isOpen()) {
+    focusGameArea();
+  }
+  window.requestAnimationFrame(() => syncToolbarHeight());
 }
 
 function startNextLevel(): void {
@@ -591,13 +905,19 @@ function startNextLevel(): void {
   }
 }
 
-function startSandbox(sandboxRequest: RequestData): void {
+function startSandbox(
+  sandboxRequest: RequestData,
+  options?: { regenerate?: (() => RequestData) | null; canRegenerate?: boolean },
+): void {
   cancelAutoLayoutSolve();
   cleanupPlanMode();
   stopTimer();
   confirmOpen = false;
   pendingConfirmAction = 'restart';
   sandboxMode = true;
+  sandboxSelectedTypeId = null;
+  sandboxRegenerate = options?.regenerate ?? null;
+  sandboxCanRegenerate = options?.canRegenerate ?? false;
   currentLevel = null;
   request = sandboxRequest;
   requestText = JSON.stringify(sandboxRequest);
@@ -628,19 +948,45 @@ function startSandbox(sandboxRequest: RequestData): void {
   elements.finishKicker.textContent = 'Песочница';
   elements.finishScore.classList.add('hidden');
   elements.levelBadge.textContent = 'Песочница';
+  elements.deleteBox.classList.remove('hidden');
+  elements.regenerateSandbox.classList.toggle('hidden', !sandboxCanRegenerate);
+  elements.newSandbox.classList.toggle('hidden', !sandboxCanRegenerate);
+  elements.menuBtnLabel.textContent = 'Меню';
+  elements.menuBtn.title = 'Вернуться в меню';
+  elements.finishMenu.textContent = 'В меню';
+  setDeleteMode(false);
   scene.setRequest(sandboxRequest);
   scene.updateGhost(null);
+  scene.setDeleteHover(null);
   scene.renderPlacements([]);
   elements.timer.textContent = formatSeconds(0);
   clearMessage();
   updateFinishUi();
   updateHud();
+  onboarding?.showIfNeeded();
+  if (!onboarding?.isOpen()) {
+    focusGameArea();
+  }
+  window.requestAnimationFrame(() => syncToolbarHeight());
+}
+
+function regenerateSandbox(): void {
+  if (!sandboxMode || !sandboxRegenerate || !sandboxCanRegenerate) {
+    return;
+  }
+  const nextRequest = sandboxRegenerate();
+  startSandbox(nextRequest, {
+    regenerate: sandboxRegenerate,
+    canRegenerate: true,
+  });
 }
 
 function resetGame(): void {
   if (!request || !lookups) {
     return;
   }
+  setDeleteMode(false);
+  sandboxSelectedTypeId = null;
   cancelAutoLayoutSolve();
   cleanupPlanMode();
   stopTimer();
@@ -662,6 +1008,7 @@ function resetGame(): void {
   pointerMoved = false;
   markPlacementsChanged();
   scene.updateGhost(null);
+  scene.setDeleteHover(null);
   scene.renderPlacements([]);
   document.body.classList.remove('viewing-auto', 'finished');
   elements.restartOverlay.classList.remove('visible');
@@ -671,6 +1018,10 @@ function resetGame(): void {
   clearMessage();
   updateTimerDisplay();
   updateHud();
+  if (!onboarding?.isOpen()) {
+    focusGameArea();
+  }
+  window.requestAnimationFrame(() => syncToolbarHeight());
 }
 
 function placedIds(): Set<string> {
@@ -697,7 +1048,18 @@ function currentItemInfo(): { item: Item; type: ItemType } | null {
     return null;
   }
   const placed = placedIds();
-  const item = request.items.find((candidate) => !placed.has(candidate.id));
+  let item: Item | undefined;
+  if (sandboxMode && sandboxSelectedTypeId) {
+    item = request.items.find(
+      (candidate) => !placed.has(candidate.id) && candidate.typeId === sandboxSelectedTypeId,
+    );
+    if (!item) {
+      sandboxSelectedTypeId = null;
+    }
+  }
+  if (!item) {
+    item = request.items.find((candidate) => !placed.has(candidate.id));
+  }
   if (!item) {
     return null;
   }
@@ -706,6 +1068,168 @@ function currentItemInfo(): { item: Item; type: ItemType } | null {
     return null;
   }
   return { item, type };
+}
+
+function selectSandboxType(typeId: string): void {
+  if (!sandboxMode || finished || confirmOpen) {
+    return;
+  }
+  if (deleteMode) {
+    setDeleteMode(false);
+  }
+  sandboxSelectedTypeId = typeId;
+  orientationIndex = 0;
+  hover = null;
+  lastValidationKey = '';
+  clearMessage();
+  audio.play('select');
+  updateHud();
+  if (lastPointer) {
+    scheduleHover(lastPointer.x, lastPointer.y);
+  } else {
+    scene.updateGhost(null);
+  }
+}
+
+function updateDeleteControls(): void {
+  const available = sandboxMode && !finished && !confirmOpen && placements.length > 0;
+  elements.deleteBox.disabled = !available;
+  elements.deleteBox.classList.toggle('hidden', !sandboxMode);
+  elements.deleteBox.setAttribute('aria-pressed', String(deleteMode));
+  elements.deleteBox.classList.toggle('active', deleteMode);
+  elements.deleteBox.title = deleteMode
+    ? 'Выйти из режима удаления (Esc)'
+    : 'Удалить коробку с палеты (режим удаления)';
+  scene.canvas.classList.toggle('delete-mode', deleteMode);
+  updateRotateButtonState();
+}
+
+function updateRotateButtonState(): void {
+  let canRotate = false;
+  if (!finished && !deleteMode && request && lookups) {
+    const info = currentItemInfo();
+    if (info) {
+      canRotate = allowedOrientationsFor(info.item, lookups.typesById).length > 1;
+    }
+  }
+  elements.rotate.disabled = !canRotate;
+}
+
+function setDeleteMode(enabled: boolean): void {
+  const next = enabled && sandboxMode && !finished && !confirmOpen && placements.length > 0;
+  if (deleteMode === next) {
+    updateDeleteControls();
+    return;
+  }
+  deleteMode = next;
+  if (deleteMode) {
+    hover = null;
+    lastValidationKey = '';
+    elements.rotate.disabled = true;
+    scene.updateGhost(null);
+    if (lastPointer) {
+      updateHover(lastPointer.x, lastPointer.y);
+    } else {
+      scene.setDeleteHover(null);
+    }
+    setMessage('Режим удаления: кликните по коробке на палете, Esc — выйти.');
+  } else {
+    scene.setDeleteHover(null);
+    if (elements.message.textContent?.startsWith('Режим удаления:')) {
+      clearMessage();
+    }
+    if (!inMenu && request && !finished && !confirmOpen) {
+      if (lastPointer) {
+        scheduleHover(lastPointer.x, lastPointer.y);
+      } else {
+        scene.updateGhost(null);
+      }
+    }
+  }
+  updateDeleteControls();
+}
+
+function toggleDeleteMode(): void {
+  if (!sandboxMode || finished || confirmOpen) {
+    return;
+  }
+  if (!deleteMode && placements.length === 0) {
+    return;
+  }
+  setDeleteMode(!deleteMode);
+}
+
+function collapsedAfterRemoval(clickedItemId: string): Placement[] {
+  if (!request || !lookups) {
+    return [];
+  }
+  const sorted = placements
+    .filter((placement) => placement.itemId !== clickedItemId)
+    .sort((a, b) => a.origin.z - b.origin.z);
+  const activeByPallet = new Map<string, Placement[]>();
+  const collapsed: Placement[] = [];
+  for (const placement of sorted) {
+    const item = lookups.itemsById.get(placement.itemId);
+    const type = item ? lookups.typesById.get(item.typeId) : undefined;
+    const pallet = lookups.palletsById.get(placement.palletId);
+    if (!item || !type || !pallet) {
+      collapsed.push(placement);
+      continue;
+    }
+    const active = activeByPallet.get(placement.palletId) ?? [];
+    const supportBoxes = placedBoxesForPallet(lookups, active, placement.palletId);
+    const oriented = applyOrientation(placement.orientation, type.size);
+    const supported = isCandidateValid(
+      request,
+      tagsForItem(item, type),
+      pallet,
+      oriented,
+      placement,
+      supportBoxes,
+    );
+    if (!supported) {
+      collapsed.push(placement);
+      continue;
+    }
+    active.push(placement);
+    activeByPallet.set(placement.palletId, active);
+  }
+  return collapsed;
+}
+
+function handleDeleteClick(clientX: number, clientY: number): void {
+  if (!sandboxMode || !deleteMode || finished || confirmOpen || !request) {
+    return;
+  }
+  const picked = scene.pickOrPlane(clientX, clientY);
+  if (!picked || picked.kind !== 'box' || !picked.itemId) {
+    audio.play('error');
+    return;
+  }
+  const removed = placements.find((placement) => placement.itemId === picked.itemId);
+  if (!removed) {
+    return;
+  }
+  const collapsed = collapsedAfterRemoval(removed.itemId);
+  const removeIds = new Set([removed.itemId, ...collapsed.map((placement) => placement.itemId)]);
+  placements = placements.filter((placement) => !removeIds.has(placement.itemId));
+  const item = lookups?.itemsById.get(removed.itemId);
+  const type = item ? lookups?.typesById.get(item.typeId) : undefined;
+  const label = type ? formatTypeName(type.id) : null;
+  markPlacementsChanged();
+  audio.play('delete');
+  refreshAfterRemoval();
+  if (removeIds.size > 1) {
+    setMessage(
+      `Удалено коробок: ${removeIds.size} — верхние коробки потеряли опору и возвращены в список.`,
+    );
+  } else {
+    setMessage(
+      label
+        ? `Коробка «${label}» удалена с палеты и возвращена в список.`
+        : 'Коробка удалена с палеты и возвращена в список.',
+    );
+  }
 }
 
 function currentOrientation(): Orientation {
@@ -759,6 +1283,12 @@ function updateHud(): void {
   const percent =
     request.items.length > 0 ? Math.round((placements.length / request.items.length) * 100) : 0;
   elements.progressBar.style.width = `${percent}%`;
+  elements.progressTrack.setAttribute('aria-valuemax', String(request.items.length));
+  elements.progressTrack.setAttribute('aria-valuenow', String(placements.length));
+  elements.progressTrack.setAttribute(
+    'aria-valuetext',
+    `Размещено ${placements.length} из ${request.items.length}`,
+  );
   elements.record.textContent = currentLevel
     ? formatLevelRecord(progress, currentLevel.id)
     : '—';
@@ -772,6 +1302,15 @@ function updateHud(): void {
       : 'Завершить сборку и узнать счёт'
     : 'Доступно после размещения всех товаров';
   elements.restart.disabled = false;
+  elements.rotate.disabled = finished || deleteMode || !info || currentChoices.length <= 1;
+  if (deleteMode && (!sandboxMode || finished || placements.length === 0)) {
+    deleteMode = false;
+    scene.setDeleteHover(null);
+    if (elements.message.textContent?.startsWith('Режим удаления:')) {
+      clearMessage();
+    }
+  }
+  updateDeleteControls();
 }
 
 interface UpcomingGroup {
@@ -787,18 +1326,29 @@ function upcomingGroups(): UpcomingGroup[] {
   }
   const placed = placedIds();
   const remaining = request.items.filter((item) => !placed.has(item.id));
-  // The first remaining item is the current product shown in the HUD; preview the ones after it.
+  // In campaign levels the first remaining item is the current product shown in the HUD;
+  // preview the ones after it. In the sandbox all remaining types are selectable.
+  const startIndex = sandboxMode ? 0 : 1;
   const groups: UpcomingGroup[] = [];
-  for (let index = 1; index < remaining.length; index++) {
+  for (let index = startIndex; index < remaining.length; index++) {
     const typeId = remaining[index].typeId;
-    const last = groups[groups.length - 1];
-    if (last && last.typeId === typeId) {
-      last.count += 1;
+    if (sandboxMode) {
+      const existing = groups.find((group) => group.typeId === typeId);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        groups.push({ typeId, count: 1 });
+      }
     } else {
-      groups.push({ typeId, count: 1 });
+      const last = groups[groups.length - 1];
+      if (last && last.typeId === typeId) {
+        last.count += 1;
+      } else {
+        groups.push({ typeId, count: 1 });
+      }
     }
   }
-  return groups.slice(0, UPCOMING_POSITIONS);
+  return sandboxMode ? groups : groups.slice(0, UPCOMING_POSITIONS);
 }
 
 function updateUpcoming(): void {
@@ -806,24 +1356,46 @@ function updateUpcoming(): void {
     elements.upcomingList.replaceChildren();
     elements.upcomingSummary.textContent = '';
     elements.upcomingEmpty.classList.add('hidden');
+    elements.upcomingEmpty.textContent = 'Следующих товаров нет';
+    elements.upcomingTitle.textContent = 'Следующие';
+    elements.upcomingPanel.setAttribute('aria-label', 'Следующие позиции');
     return;
   }
   const groups = upcomingGroups();
+  elements.upcomingTitle.textContent = sandboxMode ? 'Товары' : 'Следующие';
+  elements.upcomingPanel.setAttribute(
+    'aria-label',
+    sandboxMode ? 'Оставшиеся товары' : 'Следующие позиции',
+  );
   if (groups.length === 0) {
     elements.upcomingList.replaceChildren();
     elements.upcomingSummary.textContent = '';
+    elements.upcomingEmpty.textContent = sandboxMode
+      ? 'Все товары размещены'
+      : 'Следующих товаров нет';
     elements.upcomingEmpty.classList.remove('hidden');
     return;
   }
   const totalGoods = groups.reduce((sum, group) => sum + group.count, 0);
+  const previousScroll = elements.upcomingList.scrollTop;
+  const focusInList = elements.upcomingList.contains(document.activeElement);
   elements.upcomingEmpty.classList.add('hidden');
   elements.upcomingSummary.textContent = [
     `${groups.length} ${pluralRu(groups.length, ['позиция', 'позиции', 'позиций'])}`,
     `${totalGoods} ${pluralRu(totalGoods, ['товар', 'товара', 'товаров'])}`,
   ].join(' · ');
+  const currentTypeId = currentItemInfo()?.type.id ?? null;
   const rows = groups.map((group) => {
-    const row = document.createElement('li');
-    row.className = 'upcoming-row';
+    const row = document.createElement(sandboxMode ? 'button' : 'li');
+    row.className = sandboxMode ? 'upcoming-row upcoming-select' : 'upcoming-row';
+    if (sandboxMode) {
+      const button = row as HTMLButtonElement;
+      button.type = 'button';
+      const selected = group.typeId === currentTypeId;
+      button.classList.toggle('selected', selected);
+      button.setAttribute('aria-pressed', String(selected));
+      button.addEventListener('click', () => selectSandboxType(group.typeId));
+    }
     const swatch = document.createElement('span');
     swatch.className = 'upcoming-swatch';
     swatch.style.backgroundColor = `#${typeColorHex(request!, group.typeId)
@@ -836,13 +1408,25 @@ function updateUpcoming(): void {
     count.className = 'upcoming-count';
     count.textContent = `x${group.count}`;
     row.append(swatch, name, count);
+    if (sandboxMode) {
+      const item = document.createElement('li');
+      item.className = 'upcoming-item';
+      item.append(row);
+      return item;
+    }
     return row;
   });
   elements.upcomingList.replaceChildren(...rows);
+  elements.upcomingList.scrollTop = previousScroll;
+  if (focusInList) {
+    elements.upcomingList
+      .querySelector<HTMLButtonElement>('.upcoming-select.selected')
+      ?.focus({ preventScroll: true });
+  }
 }
 
 function rotate(direction: 1 | -1): void {
-  if (finished || confirmOpen || !request || !lookups) {
+  if (finished || confirmOpen || deleteMode || onboardingOpen || !request || !lookups) {
     return;
   }
   const info = currentItemInfo();
@@ -855,6 +1439,7 @@ function rotate(direction: 1 | -1): void {
   }
   currentChoices = choices;
   orientationIndex = (orientationIndex + direction + choices.length) % choices.length;
+  audio.play('toggle');
   clearMessage();
   updateHud();
   if (lastPointer) {
@@ -863,7 +1448,7 @@ function rotate(direction: 1 | -1): void {
 }
 
 function scheduleHover(clientX: number, clientY: number): void {
-  if (inMenu || !request || finished || confirmOpen) {
+  if (inMenu || !request || finished || confirmOpen || onboardingOpen) {
     return;
   }
   lastPointer = { x: clientX, y: clientY };
@@ -879,11 +1464,21 @@ function scheduleHover(clientX: number, clientY: number): void {
 }
 
 function updateHover(clientX: number, clientY: number): void {
-  if (!request || !lookups || finished || confirmOpen) {
+  if (!request || !lookups || finished || confirmOpen || onboardingOpen) {
     hover = null;
     scene.updateGhost(null);
+    scene.setDeleteHover(null);
     return;
   }
+  if (sandboxMode && deleteMode) {
+    hover = null;
+    lastValidationKey = '';
+    scene.updateGhost(null);
+    const picked = scene.pickOrPlane(clientX, clientY);
+    scene.setDeleteHover(picked?.kind === 'box' && picked.itemId ? picked.itemId : null);
+    return;
+  }
+  scene.setDeleteHover(null);
   const info = currentItemInfo();
   if (!info) {
     hover = null;
@@ -952,10 +1547,13 @@ function updateHover(clientX: number, clientY: number): void {
 }
 
 function tryPlace(): void {
-  if (finished || confirmOpen || !request || !lookups) {
+  if (finished || confirmOpen || onboardingOpen || !request || !lookups) {
     return;
   }
   if (!hover || !hover.valid) {
+    if (currentItemInfo()) {
+      audio.play('error');
+    }
     return;
   }
   const placement = hover.placement;
@@ -968,6 +1566,7 @@ function tryPlace(): void {
   orientationIndex = 0;
   hover = null;
   lastValidationKey = '';
+  audio.play('place');
   clearMessage();
   updatePlacementsScene();
   updateHud();
@@ -1302,6 +1901,7 @@ function enterPlanMode(): void {
   renderPlanScene();
   updatePlanUi();
   startPlanPlayback(false);
+  elements.planPlay.focus({ preventScroll: true });
 }
 
 function cleanupPlanMode(): void {
@@ -1366,11 +1966,12 @@ function refreshAfterRemoval(): void {
 }
 
 function undo(): void {
-  if (finished || confirmOpen || placements.length === 0) {
+  if (finished || confirmOpen || onboardingOpen || placements.length === 0) {
     return;
   }
   placements.pop();
   markPlacementsChanged();
+  audio.play('undo');
   refreshAfterRemoval();
 }
 
@@ -1407,14 +2008,16 @@ function cancelAutoLayoutSolve(): void {
 }
 
 function finishGame(): void {
-  if (finished || confirmOpen || !request || !lookups) {
+  if (finished || confirmOpen || onboardingOpen || !request || !lookups) {
     return;
   }
   if (placements.length < request.items.length) {
     return;
   }
   cancelAutoLayoutSolve();
+  audio.play('finish');
   finished = true;
+  setDeleteMode(false);
   document.body.classList.add('finished');
   if (!sandboxMode) {
     if (startAt !== null) {
@@ -1504,6 +2107,7 @@ function finishGame(): void {
   showAuto = false;
   updateFinishUi();
   elements.finishOverlay.classList.add('visible');
+  focusFinishCard();
 
   const solveToken = ++autoSolveToken;
   elements.algoLoading.classList.add('visible');
@@ -1554,6 +2158,7 @@ function toggleLayout(): void {
   elements.finishOverlay.classList.remove('visible');
   elements.finishBar.classList.add('visible');
   updateFinishUi();
+  elements.barToggle.focus({ preventScroll: true });
 }
 
 function showResultCard(): void {
@@ -1566,12 +2171,14 @@ function showResultCard(): void {
   elements.finishOverlay.classList.add('visible');
   updatePlacementsScene();
   updateFinishUi();
+  focusFinishCard();
 }
 
 function requestRestart(): void {
   if (confirmOpen || inMenu) {
     return;
   }
+  confirmReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   pendingConfirmAction = 'restart';
   confirmOpen = true;
   if (startAt !== null) {
@@ -1581,7 +2188,9 @@ function requestRestart(): void {
     updateTimerDisplay();
   }
   elements.restartTitle.textContent = 'Начать заново?';
-  elements.restartText.textContent = 'Текущая сборка и прогресс будут сброшены.';
+  elements.restartText.textContent = sandboxMode
+    ? 'Текущая сборка песочницы будет сброшена.'
+    : 'Текущая сборка и прогресс будут сброшены.';
   elements.restartConfirm.textContent = 'Сбросить';
   elements.restartOverlay.classList.add('visible');
   elements.restartCancel.focus();
@@ -1595,6 +2204,7 @@ function requestMenu(): void {
     showMenu();
     return;
   }
+  confirmReturnFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   pendingConfirmAction = 'menu';
   confirmOpen = true;
   if (startAt !== null) {
@@ -1603,8 +2213,10 @@ function requestMenu(): void {
     stopTimer();
     updateTimerDisplay();
   }
-  elements.restartTitle.textContent = 'Выйти к уровням?';
-  elements.restartText.textContent = 'Текущая сборка будет потеряна.';
+  elements.restartTitle.textContent = sandboxMode ? 'Выйти в меню?' : 'Выйти к уровням?';
+  elements.restartText.textContent = sandboxMode
+    ? 'Текущая сборка песочницы будет потеряна.'
+    : 'Текущая сборка будет потеряна.';
   elements.restartConfirm.textContent = 'Выйти';
   elements.restartOverlay.classList.add('visible');
   elements.restartCancel.focus();
@@ -1617,6 +2229,15 @@ function closeRestartConfirm(): void {
   confirmOpen = false;
   pendingConfirmAction = 'restart';
   elements.restartOverlay.classList.remove('visible');
+  const previousFocus = confirmReturnFocus;
+  confirmReturnFocus = null;
+  if (previousFocus && previousFocus.isConnected && previousFocus.getClientRects().length > 0) {
+    previousFocus.focus({ preventScroll: true });
+  } else if (finished) {
+    focusFinishCard();
+  } else {
+    focusGameArea();
+  }
   if (!finished) {
     resumeTimerIfNeeded();
     if (lastPointer) {
@@ -1632,6 +2253,7 @@ function confirmRestart(): void {
   const action = pendingConfirmAction;
   confirmOpen = false;
   pendingConfirmAction = 'restart';
+  confirmReturnFocus = null;
   elements.restartOverlay.classList.remove('visible');
   if (action === 'menu') {
     showMenu();

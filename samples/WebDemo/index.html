@@ -2,7 +2,7 @@
 <html lang="ru">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#0b1018" />
     <meta name="description" content="Compacty Web — ручная палетизация с 3D-сценой и C# WASM ядром." />
     <meta name="apple-mobile-web-app-capable" content="yes" />
@@ -43,7 +43,7 @@
             <span class="label">Размещено</span>
             <span id="progress" class="progress-value">0 / 0</span>
           </div>
-          <div class="progress-track">
+          <div id="progress-track" class="progress-track" role="progressbar" aria-label="Размещено товаров" aria-valuemin="0" aria-valuemax="0" aria-valuenow="0">
             <div id="progress-bar" class="progress-fill"></div>
           </div>
         </div>
@@ -64,21 +64,29 @@
 
       <aside id="upcoming-panel" class="upcoming panel" aria-label="Следующие позиции">
         <div class="upcoming-head">
-          <span class="label">Следующие</span>
+          <span id="upcoming-title" class="label">Следующие</span>
           <span id="upcoming-summary" class="upcoming-summary"></span>
         </div>
         <ol id="upcoming-list" class="upcoming-list"></ol>
         <div id="upcoming-empty" class="upcoming-empty hidden">Следующих товаров нет</div>
       </aside>
 
-      <nav class="toolbar panel" aria-label="Управление">
+      <nav id="toolbar" class="toolbar panel" aria-label="Управление">
         <button id="menu-btn" class="tool-btn text-btn" title="Вернуться к выбору уровня">
           <span class="btn-icon" aria-hidden="true">←</span>
-          <span>Уровни</span>
+          <span id="menu-btn-label">Уровни</span>
         </button>
         <button id="undo-btn" class="tool-btn text-btn" title="Отменить последний ход (Ctrl+Z)">
           <span class="btn-icon" aria-hidden="true">↶</span>
           <span>Отменить</span>
+        </button>
+        <button id="rotate-btn" class="tool-btn text-btn rotate-btn" type="button" title="Повернуть коробку (R)">
+          <span class="btn-icon" aria-hidden="true">⟳</span>
+          <span>Повернуть</span>
+        </button>
+        <button id="delete-box-btn" class="tool-btn text-btn toggle-danger hidden" title="Удалить коробку с палеты (режим удаления)" aria-pressed="false">
+          <span class="btn-icon" aria-hidden="true">⌫</span>
+          <span>Удалить</span>
         </button>
         <button id="finish-btn" class="tool-btn primary text-btn" title="Доступно после размещения всех товаров" disabled>
           <span class="btn-icon" aria-hidden="true">✓</span>
@@ -88,14 +96,26 @@
           <span class="btn-icon" aria-hidden="true">↺</span>
           <span>Заново</span>
         </button>
+        <button id="regenerate-sandbox-btn" class="tool-btn text-btn hidden" title="Сгенерировать новый случайный набор">
+          <span class="btn-icon" aria-hidden="true">🎲</span>
+          <span>Новый набор</span>
+        </button>
       </nav>
 
       <aside class="hint panel" aria-label="Подсказки">
-        <div><b>ЛКМ</b> — поставить коробку</div>
-        <div><b>ПКМ</b> — передвинуть камеру</div>
-        <div><b>R</b> — повернуть</div>
-        <div><b>Ctrl+Z</b> — убрать коробку</div>
-        <div><b>Перетаскивание</b> — вращение камеры, <b>колесо</b> — масштаб</div>
+        <div class="hint-mouse">
+          <div><b>ЛКМ</b> — поставить коробку</div>
+          <div><b>ПКМ</b> — передвинуть камеру</div>
+          <div><b>R</b> — повернуть</div>
+          <div><b>Ctrl+Z</b> — убрать коробку</div>
+          <div><b>Перетаскивание</b> — вращение камеры, <b>колесо</b> — масштаб</div>
+        </div>
+        <div class="hint-touch">
+          <div><b>Касание</b> — поставить коробку</div>
+          <div><b>Один палец</b> — вращение камеры</div>
+          <div><b>Два пальца</b> — масштаб и панорама</div>
+          <div><b>Повернуть</b> — кнопка на нижней панели</div>
+        </div>
       </aside>
 
       <nav id="finish-bar" class="finish-bar panel" aria-label="Просмотр результата">
@@ -110,7 +130,7 @@
         <button id="bar-restart-btn" class="tool-btn primary text-btn">Начать заново</button>
       </nav>
 
-      <section id="plan-panel" class="plan-panel panel" aria-label="План комплектации">
+      <section id="plan-panel" class="plan-panel panel" aria-label="План комплектации" tabindex="-1">
         <div class="label">План комплектации</div>
         <div class="plan-step-title">
           <span id="plan-step-counter">Шаг 1 / 1</span>
@@ -137,7 +157,18 @@
           <p class="menu-subtitle">Выберите уровень. Следующий открывается после успешного завершения предыдущего.</p>
           <div id="levels-list" class="levels-list"></div>
           <div class="menu-footer">
-            <button id="sandbox-btn" class="tool-btn text-btn" disabled title="Песочница появится в следующем обновлении">Песочница · скоро</button>
+            <div class="menu-footer-actions">
+              <button id="sandbox-btn" class="tool-btn text-btn" title="Свободная укладка: выберите паллеты и товары">Песочница</button>
+              <a id="download-app-link" class="tool-btn text-btn download-link hidden" href="#" target="_blank" rel="noopener noreferrer" title="Скачать приложение Compacty для Windows x64">
+                <span class="btn-icon" aria-hidden="true">⬇</span>
+                <span>Скачать приложение</span>
+              </a>
+              <button id="motion-toggle" class="tool-btn text-btn motion-toggle" type="button" aria-pressed="false" title="Уменьшить движение на складе">Меньше движения</button>
+              <button id="sound-toggle" class="tool-btn text-btn sound-toggle" type="button" aria-pressed="true" title="Выключить звук">
+                <span id="sound-toggle-icon" class="btn-icon" aria-hidden="true">🔊</span>
+                <span>Звук</span>
+              </button>
+            </div>
             <span id="menu-summary" class="menu-summary"></span>
           </div>
         </div>
@@ -174,7 +205,7 @@
           </section>
 
           <section class="sandbox-section" aria-label="Товары">
-            <div class="sandbox-tabs" role="tablist" aria-label="Способ выбора товаров">
+            <div id="sandbox-tabs" class="sandbox-tabs" role="tablist" aria-label="Способ выбора товаров">
               <button id="sandbox-tab-random" class="sandbox-tab active" type="button" role="tab" aria-selected="true" aria-controls="sandbox-panel-random">Случайные товары</button>
               <button id="sandbox-tab-manual" class="sandbox-tab" type="button" role="tab" aria-selected="false" aria-controls="sandbox-panel-manual">Выбрать из списка</button>
             </div>
@@ -219,7 +250,7 @@
         </div>
       </div>
 
-      <div id="loading" class="overlay visible">
+      <div id="loading" class="overlay visible" role="status" aria-live="polite">
         <div class="overlay-card">
           <div class="spinner"></div>
           <div id="loading-text">Загружаем WebAssembly-ядро Compacty…</div>
@@ -238,7 +269,7 @@
         </div>
       </div>
 
-      <div id="finish-overlay" class="overlay">
+      <div id="finish-overlay" class="overlay" role="dialog" aria-modal="true" aria-labelledby="finish-kicker">
         <div class="finish-card panel">
           <div id="finish-kicker" class="finish-kicker">Сборка завершена</div>
           <div id="finish-score" class="finish-score">Очки: 0</div>
@@ -246,10 +277,35 @@
           <div id="finish-details" class="finish-details"></div>
           <div class="finish-actions">
             <button id="next-level-btn" class="tool-btn primary text-btn hidden">Следующий уровень</button>
+            <button id="new-sandbox-btn" class="tool-btn primary text-btn hidden">Новый набор</button>
             <button id="toggle-layout-btn" class="tool-btn text-btn" disabled>Показать авторасчёт</button>
             <button id="open-plan-btn" class="tool-btn text-btn" title="План комплектации и авто-анимация" disabled>План комплектации</button>
             <button id="finish-menu-btn" class="tool-btn text-btn">К уровням</button>
             <button id="finish-restart-btn" class="tool-btn text-btn">Начать заново</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="onboarding-overlay" class="overlay onboarding-overlay" role="dialog" aria-modal="true" aria-labelledby="onboarding-title">
+        <div class="onboarding-card panel">
+          <div class="onboarding-top">
+            <div id="onboarding-icon" class="onboarding-icon" aria-hidden="true">📦</div>
+            <div>
+              <div class="menu-kicker">Как играть</div>
+              <div id="onboarding-counter" class="onboarding-counter"></div>
+            </div>
+          </div>
+          <h2 id="onboarding-title" class="onboarding-title"></h2>
+          <p id="onboarding-text" class="onboarding-text"></p>
+          <div id="onboarding-dots" class="onboarding-dots" aria-hidden="true"></div>
+          <label class="onboarding-check">
+            <input id="onboarding-dont-show" type="checkbox" checked />
+            <span>Больше не показывать</span>
+          </label>
+          <div class="onboarding-actions">
+            <button id="onboarding-skip-btn" class="tool-btn text-btn" type="button">Пропустить</button>
+            <button id="onboarding-prev-btn" class="tool-btn text-btn" type="button" disabled>Назад</button>
+            <button id="onboarding-next-btn" class="tool-btn primary text-btn" type="button">Далее</button>
           </div>
         </div>
       </div>

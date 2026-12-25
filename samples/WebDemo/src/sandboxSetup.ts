@@ -24,6 +24,11 @@ export interface SandboxSetupController {
   isOpen(): boolean;
 }
 
+export interface SandboxStartInfo {
+  mode: 'random' | 'manual';
+  regenerate: () => RequestData;
+}
+
 interface ProductRow {
   type: ItemType;
   row: HTMLDivElement;
@@ -58,7 +63,7 @@ function pluralRu(value: number, forms: [one: string, few: string, many: string]
 
 export function createSandboxSetup(
   base: RequestData,
-  onStart: (request: RequestData) => void,
+  onStart: (request: RequestData, info: SandboxStartInfo) => void,
 ): SandboxSetupController {
   const overlay = byId<HTMLDivElement>('sandbox-overlay');
   const closeButton = byId<HTMLButtonElement>('sandbox-close-btn');
@@ -69,6 +74,7 @@ export function createSandboxSetup(
   const addPalletButton = byId<HTMLButtonElement>('sandbox-add-pallet-btn');
   const removePalletButton = byId<HTMLButtonElement>('sandbox-remove-pallet-btn');
   const palletSummary = byId<HTMLDivElement>('sandbox-pallet-summary');
+  const tabList = byId<HTMLDivElement>('sandbox-tabs');
   const randomTab = byId<HTMLButtonElement>('sandbox-tab-random');
   const manualTab = byId<HTMLButtonElement>('sandbox-tab-manual');
   const randomPanel = byId<HTMLDivElement>('sandbox-panel-random');
@@ -309,6 +315,8 @@ export function createSandboxSetup(
     manualTab.classList.toggle('active', !randomActive);
     randomTab.setAttribute('aria-selected', String(randomActive));
     manualTab.setAttribute('aria-selected', String(!randomActive));
+    randomTab.tabIndex = randomActive ? 0 : -1;
+    manualTab.tabIndex = randomActive ? -1 : 0;
     randomPanel.classList.toggle('hidden', !randomActive);
     manualPanel.classList.toggle('hidden', randomActive);
   }
@@ -319,12 +327,12 @@ export function createSandboxSetup(
     dispersionValue.textContent = `${Number(dispersionInput.value)}%`;
   }
 
-  function finish(result: SandboxBuildResult): void {
+  function finish(result: SandboxBuildResult, info: SandboxStartInfo): void {
     if (result.request.items.length === 0) {
       return;
     }
     close();
-    onStart(result.request);
+    onStart(result.request, info);
   }
 
   function open(): void {
@@ -381,18 +389,40 @@ export function createSandboxSetup(
   });
   randomTab.addEventListener('click', () => setTab('random'));
   manualTab.addEventListener('click', () => setTab('manual'));
+  tabList.addEventListener('keydown', (event) => {
+    if (!openState) {
+      return;
+    }
+    let nextTab: 'random' | 'manual' | null = null;
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+      nextTab = activeTab === 'random' ? 'manual' : 'random';
+    } else if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      nextTab = activeTab === 'random' ? 'manual' : 'random';
+    } else if (event.key === 'Home') {
+      nextTab = 'random';
+    } else if (event.key === 'End') {
+      nextTab = 'manual';
+    }
+    if (!nextTab) {
+      return;
+    }
+    event.preventDefault();
+    setTab(nextTab);
+    (nextTab === 'random' ? randomTab : manualTab).focus();
+  });
   typeCountInput.min = '1';
   typeCountInput.max = String(MAX_SANDBOX_TYPES);
   typeCountInput.addEventListener('input', () => updateRandomValues());
   dispersionInput.addEventListener('input', () => updateRandomValues());
   generateButton.addEventListener('click', () => {
-    const result = generateRandomSandbox(
-      base,
-      activePalletIds(),
-      Number(typeCountInput.value),
-      Number(dispersionInput.value),
-    );
-    finish(result);
+    const palletIds = activePalletIds();
+    const typeCount = Number(typeCountInput.value);
+    const dispersion = Number(dispersionInput.value);
+    const result = generateRandomSandbox(base, palletIds, typeCount, dispersion);
+    finish(result, {
+      mode: 'random',
+      regenerate: () => generateRandomSandbox(base, palletIds, typeCount, dispersion).request,
+    });
   });
   searchInput.addEventListener('input', () => {
     searchQuery = searchInput.value;
@@ -406,8 +436,13 @@ export function createSandboxSetup(
     if (startManualButton.disabled) {
       return;
     }
-    const result = buildManualSandboxRequest(base, activePalletIds(), manualCounts);
-    finish(result);
+    const palletIds = activePalletIds();
+    const counts = new Map(manualCounts);
+    const result = buildManualSandboxRequest(base, palletIds, counts);
+    finish(result, {
+      mode: 'manual',
+      regenerate: () => buildManualSandboxRequest(base, palletIds, counts).request,
+    });
   });
 
   document.addEventListener('keydown', (event) => {

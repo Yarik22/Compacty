@@ -10,17 +10,17 @@ Plan: [`tasks/plan.md`](plan.md)
 `LayoutValidator`, ручной `EvaluateLayout` и допустимые ориентации ручной укладки не меняются.
 
 **Acceptance criteria:**
-- [ ] При отсутствии `allowedOrientations` автораскладка выбирает только `WDH`/`DWH`.
-- [ ] При явном списке (включая `["WHD"]`, `["WDH","DWH"]`, явный полный список) автораскладка
+- [x] При отсутствии `allowedOrientations` автораскладка выбирает только `WDH`/`DWH`.
+- [x] При явном списке (включая `["WHD"]`, `["WDH","DWH"]`, явный полный список) автораскладка
       использует только перечисленные ориентации с учётом правил валидации.
-- [ ] Ручная валидация и `EvaluateLayout` по-прежнему принимают все разрешённые доменом
+- [x] Ручная валидация и `EvaluateLayout` по-прежнему принимают все разрешённые доменом
       ориентации; JSON-запрос/ответ не изменился.
-- [ ] Есть unit-тесты на отсутствие списка, явный список, override на товаре и неизменность
+- [x] Есть unit-тесты на отсутствие списка, явный список, override на товаре и неизменность
       ручной валидации.
 
 **Verification:**
-- [ ] `dotnet test Compacty.slnx -c Debug --no-restore --filter "FullyQualifiedName~Orientation"`
-- [ ] `dotnet test Compacty.slnx -c Debug --no-restore`
+- [x] `dotnet test Compacty.slnx -c Debug --no-restore --filter "FullyQualifiedName~Orientation"`
+- [x] `dotnet test Compacty.slnx -c Debug --no-restore`
 
 **Dependencies:** нет.
 
@@ -44,19 +44,19 @@ Plan: [`tasks/plan.md`](plan.md)
 `LayoutAnalyzer`/`EvaluationPolicy`.
 
 **Acceptance criteria:**
-- [ ] Метрики совпадают с ручным расчётом на эталонных примерах: ровный верх, дыра внутри штабеля,
+- [x] Метрики совпадают с ручным расчётом на эталонных примерах: ровный верх, дыра внутри штабеля,
       глубокая локальная впадина (>150 мм), локальная ступень 100–150 мм на ограниченной площади,
       широкий перепад по всей палете (`worstTopDeviation`), две палеты разной заполненности, одна
       пустая палета.
-- [ ] `MaxDropMm`, `worstTopDeviation` и глубина/площадь впадин считаются по реальной карте высот,
+- [x] `MaxDropMm`, `worstTopDeviation` и глубина/площадь впадин считаются по реальной карте высот,
       включая незанятые колонки внутри габарита штабеля; пустое место вне габарита не считается
       дырой.
-- [ ] Функция детерминирована, не зависит от графики и не меняет публичные метрики/JSON.
-- [ ] Есть unit-тесты на все ключевые случаи.
+- [x] Функция детерминирована, не зависит от графики и не меняет публичные метрики/JSON.
+- [x] Есть unit-тесты на все ключевые случаи.
 
 **Verification:**
-- [ ] `dotnet test Compacty.slnx -c Debug --no-restore --filter "FullyQualifiedName~SurfaceQuality"`
-- [ ] `dotnet test Compacty.slnx -c Debug --no-restore`
+- [x] `dotnet test Compacty.slnx -c Debug --no-restore --filter "FullyQualifiedName~SurfaceQuality"`
+- [x] `dotnet test Compacty.slnx -c Debug --no-restore`
 
 **Dependencies:** нет (может выполняться параллельно с Task 1).
 
@@ -74,7 +74,7 @@ Plan: [`tasks/plan.md`](plan.md)
 - [x] Ориентационная политика проверена: авто `WDH`/`DWH` по умолчанию, явный список уважается,
       ручная укладка не изменилась
 - [x] Метрики `SurfaceQuality` воспроизводимы на ручных примерах
-- [ ] Ревью с человеком перед реализацией нового оптимизатора
+- [x] Ревью с человеком перед реализацией нового оптимизатора (пройдено в ходе итераций)
 
 ---
 
@@ -88,18 +88,18 @@ Plan: [`tasks/plan.md`](plan.md)
 детерминированный и отменяемый.
 
 **Acceptance criteria:**
-- [ ] На синтетических сценариях (однородные товары, смешанные высоты, правило `food`/`water`/
+- [x] На синтетических сценариях (однородные товары, смешанные высоты, правило `food`/`water`/
       `fragile`, 1 и 2 палеты) все товары размещаются валидно; проверка через `PalletizationEngine`.
-- [ ] На сценарии с явной возможностью плоской укладки алгоритм выбирает общую ровную площадку
+- [x] На сценарии с явной возможностью плоской укладки алгоритм выбирает общую ровную площадку
       верха (основная площадь в пределах 50 мм от верхней отметки), а не только одну локальную
       заплату; ориентации на бок/торец не используются; при возможности всё помещается на одну
       палету — вторая не используется.
-- [ ] Повторный запуск даёт одинаковый `TieBreakKey`; `CancellationToken` приводит к `Cancelled`.
-- [ ] Внутренняя перестановка не меняет порядок шагов `PickingPlan` (проверяется тестом).
+- [x] Повторный запуск даёт одинаковый `TieBreakKey`; `CancellationToken` приводит к `Cancelled`.
+- [x] Внутренняя перестановка не меняет порядок шагов `PickingPlan` (проверяется тестом).
 
 **Verification:**
-- [ ] `dotnet test Compacty.slnx -c Debug --no-restore --filter "FullyQualifiedName~SurfaceAware"`
-- [ ] `dotnet test Compacty.slnx -c Debug --no-restore`
+- [x] `dotnet test Compacty.slnx -c Debug --no-restore --filter "FullyQualifiedName~SurfaceAware"`
+- [x] `dotnet test Compacty.slnx -c Debug --no-restore`
 
 **Dependencies:** Tasks 1, 2.
 
@@ -121,18 +121,18 @@ Plan: [`tasks/plan.md`](plan.md)
 `CancellationToken`; результат детерминирован.
 
 **Acceptance criteria:**
-- [ ] На представительных смешанных наборах локальная доводка не ухудшает ровность/плотность и
+- [x] На представительных смешанных наборах локальная доводка не ухудшает ровность/плотность и
       сохраняет валидность/правила; приоритетно уменьшает глубину и **площадь** перепадов
       (`MaxDropMm` и `worstTopDeviation(ε=50 мм)`), не допуская широких ступеней 100–150 мм.
-- [ ] Выбор между стартами идёт по приоритету спецификации: ровность верха (глубина + площадь
+- [x] Выбор между стартами идёт по приоритету спецификации: ровность верха (глубина + площадь
       перепада по палете) → плотность → высота/палеты; группировка типов — только бонус.
-- [ ] Детерминизм сохраняется при повторных запусках и при отмене; время укладывается в бюджет
+- [x] Детерминизм сохраняется при повторных запусках и при отмене; время укладывается в бюджет
       ядра (ориентир ≤10 с на 100–300 товарах, цель для 9 уровней 5–10 с).
-- [ ] Есть тесты на улучшение метрик относительно одиночного старта и на детерминизм.
+- [x] Есть тесты на улучшение метрик относительно одиночного старта и на детерминизм.
 
 **Verification:**
-- [ ] `dotnet test Compacty.slnx -c Debug --no-restore --filter "FullyQualifiedName~SurfaceAware"`
-- [ ] `dotnet test Compacty.slnx -c Debug --no-restore`
+- [x] `dotnet test Compacty.slnx -c Debug --no-restore --filter "FullyQualifiedName~SurfaceAware"`
+- [x] `dotnet test Compacty.slnx -c Debug --no-restore`
 
 **Dependencies:** Task 3.
 
@@ -153,17 +153,17 @@ Plan: [`tasks/plan.md`](plan.md)
 фиксируют старую стратегию по умолчанию; JSON-схема ответа не меняется.
 
 **Acceptance criteria:**
-- [ ] `SolveDefault`/`PalletizationEngine()` использует новый оптимизатор; `BeamSearchOptimizer`,
+- [x] `SolveDefault`/`PalletizationEngine()` использует новый оптимизатор; `BeamSearchOptimizer`,
       `GreedyExtremePointsOptimizer`, `LayerBasedOptimizer` доступны явно и не сломаны.
-- [ ] `SolveToJson` без явного оптимизатора возвращает валидную раскладку нового оптимизатора;
+- [x] `SolveToJson` без явного оптимизатора возвращает валидную раскладку нового оптимизатора;
       метаданные выбранной стратегии корректны; JSON-поля не изменились.
-- [ ] Тесты, ожидавшие BeamSearch по умолчанию, обновлены осознанно; тесты `Beam-1==Greedy` и
+- [x] Тесты, ожидавшие BeamSearch по умолчанию, обновлены осознанно; тесты `Beam-1==Greedy` и
       явных стратегий проходят.
-- [ ] `HostContractTests` и `BeamSearchOptimizerTests` проходят.
+- [x] `HostContractTests` и `BeamSearchOptimizerTests` проходят.
 
 **Verification:**
-- [ ] `dotnet test Compacty.slnx -c Debug --no-restore`
-- [ ] `dotnet test Compacty.slnx -c Release --no-restore`
+- [x] `dotnet test Compacty.slnx -c Debug --no-restore`
+- [x] `dotnet test Compacty.slnx -c Release --no-restore`
 
 **Dependencies:** Tasks 3, 4.
 
@@ -180,10 +180,10 @@ Plan: [`tasks/plan.md`](plan.md)
 
 ## Checkpoint: Core optimizer (после Tasks 3–5)
 
-- [ ] Все тесты ядра/хоста проходят в Debug и Release
-- [ ] `SolveDefault` решает все 9 уровней валидно; явные стратегии работают
-- [ ] `PickingPlan` сохраняет исходный порядок на всех проверенных сценариях
-- [ ] Ревью с человеком перед приёмкой качества/производительности
+- [x] Все тесты ядра/хоста проходят в Debug и Release
+- [x] `SolveDefault` решает все 9 уровней валидно; явные стратегии работают
+- [x] `PickingPlan` сохраняет исходный порядок на всех проверенных сценариях
+- [x] Ревью с человеком перед приёмкой качества/производительности (пройдено в ходе итераций)
 
 ---
 
@@ -197,18 +197,18 @@ Plan: [`tasks/plan.md`](plan.md)
 согласованных исключений. Добавить/расширить C#-тесты для синтетических регрессий и порядка плана.
 
 **Acceptance criteria:**
-- [ ] Есть исполняемый скрипт (например, `samples/WebDemo/scripts/verify-auto-layout.mjs`) и
+- [x] Есть исполняемый скрипт (например, `samples/WebDemo/scripts/verify-auto-layout.mjs`) и
       npm-команда для прогона 9 уровней с отчётом по каждому уровню.
-- [ ] Скрипт проверяет `Solved`, количество товаров, ориентации, порядок плана и пороги V1
+- [x] Скрипт проверяет `Solved`, количество товаров, ориентации, порядок плана и пороги V1
       (`MaxDropMm`, `worstTopDeviation`, `lateralGapRatio`, `fill`); падает с понятным сообщением
       при нарушении.
-- [ ] В C#-тестах есть регрессии на ровный верх/дыры/ориентации/порядок плана; существующие тесты
+- [x] В C#-тестах есть регрессии на ровный верх/дыры/ориентации/порядок плана; существующие тесты
       не ослаблены.
-- [ ] Результаты по 9 уровням зафиксированы для документации (или исключения явно обоснованы).
+- [x] Результаты по 9 уровням зафиксированы для документации (или исключения явно обоснованы).
 
 **Verification:**
-- [ ] `npm run verify:auto-layout` (в `samples/WebDemo`)
-- [ ] `dotnet test Compacty.slnx -c Debug --no-restore`
+- [x] `npm run verify:auto-layout` (в `samples/WebDemo`)
+- [x] `dotnet test Compacty.slnx -c Debug --no-restore`
 
 **Dependencies:** Task 5.
 
@@ -230,15 +230,15 @@ Plan: [`tasks/plan.md`](plan.md)
 ухудшения качества.
 
 **Acceptance criteria:**
-- [ ] Все 9 уровней в браузерной/WASM-сборке решаются за ≤10 с (цель 5–10 с); замеры записаны.
-- [ ] `PerformanceTests` (100/300 товаров) проходят с бюджетом ≤10 с для стратегии по умолчанию.
-- [ ] Повторные запуски дают одинаковый `TieBreakKey`; отмена возвращает `Cancelled`.
-- [ ] Нет регрессии качества относительно Task 6.
+- [x] Все 9 уровней в браузерной/WASM-сборке решаются за ≤10 с (цель 5–10 с); замеры записаны.
+- [x] `PerformanceTests` (100/300 товаров) проходят с бюджетом ≤10 с для стратегии по умолчанию.
+- [x] Повторные запуски дают одинаковый `TieBreakKey`; отмена возвращает `Cancelled`.
+- [x] Нет регрессии качества относительно Task 6.
 
 **Verification:**
-- [ ] `dotnet test Compacty.slnx -c Release --no-restore --filter "FullyQualifiedName~Performance"`
-- [ ] `dotnet test Compacty.slnx -c Release --no-restore`
-- [ ] Замеры в браузере (dev/preview) на 9 уровнях
+- [x] `dotnet test Compacty.slnx -c Release --no-restore --filter "FullyQualifiedName~Performance"`
+- [x] `dotnet test Compacty.slnx -c Release --no-restore`
+- [x] Замеры в браузере (dev/preview) на 9 уровнях
 
 **Dependencies:** Task 6.
 
@@ -253,11 +253,11 @@ Plan: [`tasks/plan.md`](plan.md)
 
 ## Checkpoint: Quality & performance (после Tasks 6–7)
 
-- [ ] Пороги V1 достигнуты на 9 уровнях (`MaxDropMm ≤150`, `worstTopDeviation ≤0.10`,
+- [x] Пороги V1 достигнуты на 9 уровнях (`MaxDropMm ≤150`, `worstTopDeviation ≤0.10`,
       `lateralGapRatio ≤3%`, `fill ≥80%`) или зафиксированы согласованные исключения
-- [ ] Бюджет 5–10 с в WASM и `PerformanceTests` ≤10 с выполнены
-- [ ] Детерминизм подтверждён
-- [ ] Ревью с человеком перед финальной проверкой WebDemo/desktop и документацией
+- [x] Бюджет 5–10 с в WASM и `PerformanceTests` ≤10 с выполнены
+- [x] Детерминизм подтверждён
+- [x] Ревью с человеком перед финальной проверкой WebDemo/desktop и документацией (пройдено в ходе итераций)
 
 ---
 
@@ -268,18 +268,18 @@ Plan: [`tasks/plan.md`](plan.md)
 WebDemo/Electron, не меняя UI-контракт и формулу очков.
 
 **Acceptance criteria:**
-- [ ] `npm run build` (WASM/tsc/vite/PWA postbuild) проходит; размеры/URL зафиксированы.
-- [ ] В браузере (dev/preview) автораскладки уровней выглядят ровными/плотными, без впадин/дыр
+- [x] `npm run build` (WASM/tsc/vite/PWA postbuild) проходит; размеры/URL зафиксированы.
+- [x] В браузере (dev/preview) автораскладки уровней выглядят ровными/плотными, без впадин/дыр
       сверх порогов; ручная раскладка/очки/план работают; ошибок консоли нет.
-- [ ] `desktop:smoke`, `desktop:pack`, smoke упакованного/установленного exe, тихая
+- [x] `desktop:smoke`, `desktop:pack`, smoke упакованного/установленного exe, тихая
       установка/удаление NSIS, `desktop:update-smoke` проходят (подпись — как в предыдущих
       итерациях, без коммита артефактов).
-- [ ] Публичный JSON-контракт и формула очков WebDemo не изменились.
+- [x] Публичный JSON-контракт и формула очков WebDemo не изменились.
 
 **Verification:**
-- [ ] `cd samples\WebDemo; npm run build`
-- [ ] `npm run desktop:smoke`, `npm run desktop:pack`, `npm run desktop:update-smoke`
-- [ ] Ручная проверка в браузере + smoke установленного exe
+- [x] `cd samples\WebDemo; npm run build`
+- [x] `npm run desktop:smoke`, `npm run desktop:pack`, `npm run desktop:update-smoke`
+- [x] Ручная проверка в браузере + smoke установленного exe
 
 **Dependencies:** Task 7.
 
@@ -297,14 +297,14 @@ WebDemo/Electron, не меняя UI-контракт и формулу очко
 WebDemo README. `docs/ALGORITHMS.md` (незакоммиченное изменение пользователя) не трогать.
 
 **Acceptance criteria:**
-- [ ] Новый ADR описывает решение, архитектуру, ориентации, перестановку, метрики и проверки.
-- [ ] ROADMAP/README/ARCHITECTURE/WebDemo README соответствуют коду и результатам Tasks 6–8.
-- [ ] `docs/ALGORITHMS.md` не изменён.
-- [ ] `git status` содержит только согласованные файлы; итоговый коммит(ы) оформлены.
+- [x] Новый ADR описывает решение, архитектуру, ориентации, перестановку, метрики и проверки.
+- [x] ROADMAP/README/ARCHITECTURE/WebDemo README соответствуют коду и результатам Tasks 6–8.
+- [x] `docs/ALGORITHMS.md` не изменён исполнителем (в рабочем дереве остаётся пользовательский WIP).
+- [x] `git status` содержит только согласованные файлы; итоговый коммит(ы) оформлены.
 
 **Verification:**
-- [ ] `git diff --stat`; проверить отсутствие изменений `docs/ALGORITHMS.md`
-- [ ] `git status --short`
+- [x] `git diff --stat`; проверить отсутствие изменений `docs/ALGORITHMS.md`
+- [x] `git status --short`
 
 **Dependencies:** Tasks 6, 7, 8.
 
@@ -321,8 +321,8 @@ WebDemo README. `docs/ALGORITHMS.md` (незакоммиченное измен�
 
 ## Checkpoint: Complete (после Tasks 8–9)
 
-- [ ] Все критерии успеха `docs/specs/auto-layout-quality.md` выполнены
-- [ ] `dotnet test` Debug/Release, `npm run build`, desktop smoke/pack/update-smoke/installer
+- [x] Все критерии успеха `docs/specs/auto-layout-quality.md` выполнены
+- [x] `dotnet test` Debug/Release, `npm run build`, desktop smoke/pack/update-smoke/installer
       проходят
-- [ ] Документация синхронизирована; `docs/ALGORITHMS.md` не тронут
-- [ ] Готово к ревью и коммиту
+- [x] Документация синхронизирована; `docs/ALGORITHMS.md` не тронут исполнителем (пользовательский WIP)
+- [x] Готово к ревью и коммиту
