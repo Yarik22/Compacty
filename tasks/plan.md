@@ -67,7 +67,7 @@ Intent: [`docs/intent/auto-layout-quality.md`](../docs/intent/auto-layout-qualit
 
 ### Phase 3: Quality & performance acceptance
 
-- [ ] **Task 6:** Скрипт/тесты приёмки качества на 9 уровнях (пороги V1)
+- [x] **Task 6:** Скрипт/тесты приёмки качества на 9 уровнях (пороги V1)
 - [ ] **Task 7:** Профилирование и проверка производительности/детерминизма (host и WASM)
 
 ### Checkpoint: Quality & performance

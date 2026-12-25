@@ -12,6 +12,7 @@
     "dev:fast": "vite",
     "build": "npm run build:wasm && tsc --noEmit && vite build && node scripts/pwa-postbuild.mjs",
     "preview": "node scripts/serve-dist.mjs",
+    "verify:auto-layout": "node scripts/verify-auto-layout.mjs",
     "desktop": "electron .",
     "desktop:smoke": "node scripts/smoke-desktop.mjs",
     "desktop:pack": "node scripts/package-desktop.mjs",
