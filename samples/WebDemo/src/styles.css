@@ -2026,3 +2026,9 @@ body.reduce-motion *::after {
   transition-duration: 0.01ms !important;
   scroll-behavior: auto !important;
 }
+
+/* Loading spinners are functional progress feedback, so they keep spinning in reduced-motion mode. */
+body.reduce-motion .spinner {
+  animation-duration: 0.9s !important;
+  animation-iteration-count: infinite !important;
+}
