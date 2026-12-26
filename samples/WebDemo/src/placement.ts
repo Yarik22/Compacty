@@ -568,6 +568,39 @@ export function findMagnetPlacement(input: MagnetSearchInput): MagnetSearchResul
     picked.localY < 0 ||
     picked.localY > pallet.depth;
 
+  // Keep the aimed placement where the user points when the spot itself is forbidden by a
+  // stacking/orientation rule (food top, water on water, fragile on its side). Otherwise the
+  // magnet would jump to a free spot elsewhere and the player could not even try to place there.
+  const aimedPlacement: Placement = {
+    itemId: item.id,
+    palletId: pallet.id,
+    orientation,
+    origin: { x: gridX, y: gridY, z: surfaceZ },
+  };
+  const aimedCheck = checkPlacement(
+    request,
+    itemTags,
+    pallet,
+    oriented,
+    aimedPlacement,
+    placedBoxesOnPallet,
+  );
+  if (
+    aimedCheck.issue &&
+    (aimedCheck.issue.code === 'on-food' ||
+      aimedCheck.issue.code === 'water-on-water' ||
+      aimedCheck.issue.code === 'fragile-orientation')
+  ) {
+    return {
+      placement: aimedPlacement,
+      magnetX: false,
+      magnetY: false,
+      levelFallback: false,
+      autoAdjusted: false,
+      clampedToEdge,
+    };
+  }
+
   const guidesXSet = new Set<number>([0, pallet.width]);
   const guidesYSet = new Set<number>([0, pallet.depth]);
   for (const placed of placedBoxesOnPallet) {

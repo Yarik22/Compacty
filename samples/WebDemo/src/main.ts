@@ -84,7 +84,7 @@ const ITEM_RULE_HINTS: readonly ItemRuleHint[] = [
   {
     tag: 'fragile',
     icon: '⚠',
-    text: 'только вертикально (WDH/DWH), нельзя на бок или торец',
+    text: 'только вертикально, нельзя на бок или торец',
   },
 ];
 
@@ -1327,7 +1327,7 @@ function placementIssueMessage(issue: PlacementIssue): string {
     case 'water-on-water':
       return 'Воду (water) нельзя ставить на воду (water).';
     case 'fragile-orientation':
-      return 'Хрупкий товар (fragile) можно ставить только вертикально (WDH/DWH), нельзя на бок или торец.';
+      return 'Хрупкий товар (fragile) можно ставить только вертикально, нельзя на бок или торец.';
     case 'insufficient-support':
       return `Недостаточная опора: поддерживается ${issue.supportedPercent}% из ${issue.requiredPercent}% основания.`;
     case 'bounds':
