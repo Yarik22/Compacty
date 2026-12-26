@@ -7,6 +7,7 @@ import {
   createFloorTexture,
   createFloorZoneTexture,
   createHazardTexture,
+  createRoofTexture,
   createSignTexture,
   createWallTexture,
 } from './textures';
@@ -179,6 +180,123 @@ export function createWarehouseEnvironment(maxAnisotropy: number): WarehouseEnvi
   makeBox(root, [24, 0.42, 0.13], [0, 0.17, 11.94], trimMaterial);
   makeBox(root, [0.13, 0.42, 24], [-11.94, 0.17, 0], trimMaterial);
   makeBox(root, [0.13, 0.42, 24], [11.94, 0.17, 0], trimMaterial);
+
+  // Крыша ангара: двускатные панели профнастила, фермы, конёк и подвесные лампы.
+  const roofHalfWidth = 12;
+  const roofRise = 1.6;
+  const roofLength = 24;
+  const roofEaveY = -0.04 + wallHeight;
+  const roofRidgeY = roofEaveY + roofRise;
+  const roofSlope = Math.hypot(roofHalfWidth, roofRise);
+  const roofAngle = Math.atan2(roofRise, roofHalfWidth);
+  const roofMaterial = new THREE.MeshStandardMaterial({
+    map: configureTexture(createRoofTexture(), anisotropy, [6, 6]),
+    color: 0xd0dbe8,
+    roughness: 0.7,
+    metalness: 0.22,
+    emissive: 0x182433,
+    emissiveIntensity: 0.55,
+  });
+  const roofPanelGeometry = new THREE.BoxGeometry(roofSlope + 0.16, 0.12, roofLength + 0.2);
+  const roofLeft = new THREE.Mesh(roofPanelGeometry, roofMaterial);
+  roofLeft.position.set(-roofHalfWidth / 2, roofEaveY + roofRise / 2, 0);
+  roofLeft.rotation.z = roofAngle;
+  root.add(roofLeft);
+  const roofRight = new THREE.Mesh(roofPanelGeometry, roofMaterial);
+  roofRight.position.set(roofHalfWidth / 2, roofEaveY + roofRise / 2, 0);
+  roofRight.rotation.z = -roofAngle;
+  root.add(roofRight);
+
+  const roofTrimMaterial = new THREE.MeshStandardMaterial({
+    color: 0x1a2533,
+    roughness: 0.62,
+    metalness: 0.34,
+  });
+  makeBox(root, [0.34, 0.18, roofLength + 0.32], [0, roofRidgeY + 0.05, 0], roofTrimMaterial);
+  makeBox(root, [0.22, 0.22, roofLength + 0.28], [-roofHalfWidth + 0.03, roofEaveY + 0.12, 0], roofTrimMaterial);
+  makeBox(root, [0.22, 0.22, roofLength + 0.28], [roofHalfWidth - 0.03, roofEaveY + 0.12, 0], roofTrimMaterial);
+
+  const gableShape = new THREE.Shape();
+  gableShape.moveTo(-roofHalfWidth, roofEaveY);
+  gableShape.lineTo(roofHalfWidth, roofEaveY);
+  gableShape.lineTo(0, roofRidgeY);
+  gableShape.closePath();
+  const gableGeometry = new THREE.ShapeGeometry(gableShape);
+  const gableMaterial = new THREE.MeshStandardMaterial({
+    map: configureTexture(createWallTexture(), anisotropy, [4, 1.4]),
+    color: 0xbcc7d5,
+    roughness: 0.92,
+    metalness: 0.05,
+  });
+  const backGable = new THREE.Mesh(gableGeometry, gableMaterial);
+  backGable.position.z = -11.96;
+  root.add(backGable);
+  const frontGable = new THREE.Mesh(gableGeometry, gableMaterial);
+  frontGable.position.z = 11.96;
+  frontGable.rotation.y = Math.PI;
+  root.add(frontGable);
+
+  const trussMaterial = new THREE.MeshStandardMaterial({
+    color: 0x2a3848,
+    roughness: 0.58,
+    metalness: 0.36,
+  });
+  const tieY = roofEaveY - 0.35;
+  const kingHeight = roofRidgeY - tieY;
+  const trussZ = [-10, -6, -2, 2, 6, 10];
+  for (const z of trussZ) {
+    makeBox(root, [roofLength - 0.2, 0.14, 0.16], [0, tieY, z], trussMaterial);
+    makeBox(root, [0.14, kingHeight, 0.16], [0, tieY + kingHeight / 2, z], trussMaterial);
+    for (const side of [-1, 1]) {
+      const rafter = makeBox(
+        root,
+        [roofSlope - 0.12, 0.14, 0.16],
+        [side * roofHalfWidth / 2, roofEaveY + roofRise / 2 - 0.13, z],
+        trussMaterial,
+      );
+      rafter.rotation.z = side > 0 ? -roofAngle : roofAngle;
+    }
+  }
+  for (const purlinX of [-8, -4, 0, 4, 8]) {
+    const purlinY = roofEaveY + roofRise * (1 - Math.abs(purlinX) / roofHalfWidth) - 0.14;
+    makeBox(root, [0.12, 0.12, roofLength], [purlinX, purlinY, 0], trussMaterial);
+  }
+
+  const lampShadeMaterial = new THREE.MeshStandardMaterial({
+    color: 0x1c2734,
+    roughness: 0.5,
+    metalness: 0.46,
+    side: THREE.DoubleSide,
+  });
+  const lampBulbMaterial = new THREE.MeshStandardMaterial({
+    color: 0xffe4b8,
+    emissive: 0xffc37a,
+    emissiveIntensity: 1.35,
+    roughness: 0.35,
+  });
+  const lampShadeGeometry = new THREE.CylinderGeometry(0.08, 0.3, 0.22, 12, 1, true);
+  const lampBulbGeometry = new THREE.SphereGeometry(0.075, 10, 8);
+  const lampPositions: Array<[number, number]> = [
+    [-4.2, -4.2],
+    [4.0, -4.0],
+    [-4.0, 2.4],
+    [4.0, 2.4],
+  ];
+  for (const [x, z] of lampPositions) {
+    const lampY = roofEaveY - 1.55;
+    makeBox(
+      root,
+      [0.028, roofEaveY - lampY, 0.028],
+      [x, (roofEaveY + lampY) / 2, z],
+      roofTrimMaterial,
+    );
+    const shade = new THREE.Mesh(lampShadeGeometry, lampShadeMaterial);
+    shade.position.set(x, lampY - 0.04, z);
+    root.add(shade);
+    const bulb = new THREE.Mesh(lampBulbGeometry, lampBulbMaterial);
+    bulb.position.set(x, lampY - 0.12, z);
+    root.add(bulb);
+  }
 
   // Доки на задней стене.
   const dockTexture = configureTexture(createDockDoorTexture(), anisotropy);

@@ -271,6 +271,42 @@ export function createFloorTexture(): THREE.CanvasTexture {
 }
 
 /** Металлические стены ангара: панели, рёбра и потёки. */
+/** Кровельная панель ангара: профнастил с рёбрами, стыками и лёгкими потёками. */
+export function createRoofTexture(): THREE.CanvasTexture {
+  const width = 256;
+  const height = 256;
+  const { canvas, context } = createCanvas(width, height);
+  const random = mulberry32(0x0f0f0a11);
+
+  context.fillStyle = '#2b3c50';
+  context.fillRect(0, 0, width, height);
+  for (let x = 0; x < width; x += 16) {
+    context.fillStyle = 'rgba(9, 15, 24, 0.34)';
+    context.fillRect(x, 0, 3, height);
+    context.fillStyle = 'rgba(175, 200, 230, 0.18)';
+    context.fillRect(x + 3, 0, 2, height);
+    context.fillStyle = 'rgba(8, 13, 21, 0.16)';
+    context.fillRect(x + 8, 0, 2, height);
+  }
+  for (let y = 0; y < height; y += 64) {
+    context.fillStyle = 'rgba(4, 8, 14, 0.42)';
+    context.fillRect(0, y, width, 3);
+    context.fillStyle = 'rgba(152, 180, 214, 0.08)';
+    context.fillRect(0, y + 3, width, 2);
+  }
+  for (let index = 0; index < 18; index += 1) {
+    const x = random() * width;
+    const y = random() * height * 0.6;
+    const streak = 20 + random() * 80;
+    const gradient = context.createLinearGradient(0, y, 0, y + streak);
+    gradient.addColorStop(0, 'rgba(8, 12, 18, 0.22)');
+    gradient.addColorStop(1, 'rgba(8, 12, 18, 0)');
+    context.fillStyle = gradient;
+    context.fillRect(x, y, 3 + random() * 6, streak);
+  }
+  return finalizeTexture(canvas);
+}
+
 export function createWallTexture(): THREE.CanvasTexture {
   const width = 256;
   const height = 256;

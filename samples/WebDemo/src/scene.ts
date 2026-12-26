@@ -173,6 +173,7 @@ export class PackingScene {
   private deleteHoverItemId: string | null = null;
   private ghostValid = true;
   private reducedMotion = false;
+  private panBounds = { minX: -2, maxX: 2, minZ: -2, maxZ: 2 };
   private readonly resizeObserver: ResizeObserver;
 
   constructor(container: HTMLElement) {
@@ -303,6 +304,8 @@ export class PackingScene {
     this.controls.maxDistance = 18;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.target.set(0, 0.4, 0);
+    // Right mouse button no longer pans; desktop panning uses WASD within bounded area.
+    this.controls.mouseButtons.RIGHT = null;
     // Two-finger touch: standard pinch zoom + pan; one-finger camera rotation starts off-box.
     this.controls.touches.TWO = TOUCH.DOLLY_PAN;
 
@@ -370,8 +373,61 @@ export class PackingScene {
       this.layoutRoot.add(label);
     }
 
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (const visual of this.palletVisuals.values()) {
+      const halfWidth = (visual.pallet.width * SCALE) / 2;
+      const halfDepth = (visual.pallet.depth * SCALE) / 2;
+      minX = Math.min(minX, visual.offsetX - halfWidth);
+      maxX = Math.max(maxX, visual.offsetX + halfWidth);
+      minZ = Math.min(minZ, visual.offsetZ - halfDepth);
+      maxZ = Math.max(maxZ, visual.offsetZ + halfDepth);
+    }
+    const panMargin = 1.6;
+    if (Number.isFinite(minX)) {
+      this.panBounds = {
+        minX: minX - panMargin,
+        maxX: maxX + panMargin,
+        minZ: minZ - panMargin,
+        maxZ: maxZ + panMargin,
+      };
+    }
+
     this.fitCamera();
     this.renderer.shadowMap.needsUpdate = true;
+  }
+
+  /** Moves the camera and orbit target horizontally (forward/right in view space), clamped to bounds. */
+  panCamera(forward: number, side: number): void {
+    if (forward === 0 && side === 0) {
+      return;
+    }
+    const forwardVector = new THREE.Vector3().subVectors(this.controls.target, this.camera.position);
+    forwardVector.y = 0;
+    if (forwardVector.lengthSq() < 1e-8) {
+      return;
+    }
+    forwardVector.normalize();
+    const rightVector = new THREE.Vector3()
+      .crossVectors(forwardVector, this.camera.up)
+      .normalize();
+    const deltaX = forwardVector.x * forward + rightVector.x * side;
+    const deltaZ = forwardVector.z * forward + rightVector.z * side;
+    const target = this.controls.target;
+    const nextX = THREE.MathUtils.clamp(target.x + deltaX, this.panBounds.minX, this.panBounds.maxX);
+    const nextZ = THREE.MathUtils.clamp(target.z + deltaZ, this.panBounds.minZ, this.panBounds.maxZ);
+    const appliedX = nextX - target.x;
+    const appliedZ = nextZ - target.z;
+    if (appliedX === 0 && appliedZ === 0) {
+      return;
+    }
+    this.camera.position.x += appliedX;
+    this.camera.position.z += appliedZ;
+    target.x = nextX;
+    target.z = nextZ;
+    this.controls.update();
   }
 
   setReducedMotion(reduced: boolean): void {
@@ -818,6 +874,17 @@ export class PackingScene {
     const delta = Math.min(0.05, this.clock.getDelta());
     const elapsed = this.clock.elapsedTime;
     this.controls.update();
+    // Keep the orbit camera under the warehouse roof so the new roof never hides the pallets.
+    const maxCameraY = 5.35;
+    if (this.camera.position.y > maxCameraY) {
+      const offset = this.camera.position.clone().sub(this.controls.target);
+      const dy = offset.y;
+      if (dy > 1e-4) {
+        offset.multiplyScalar((maxCameraY - this.controls.target.y) / dy);
+        this.camera.position.copy(this.controls.target).add(offset);
+        this.camera.lookAt(this.controls.target);
+      }
+    }
     this.warehouse.update(delta);
     if (this.ghostRoot.visible) {
       const factor = 1 - Math.exp(-delta * 20);

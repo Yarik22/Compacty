@@ -176,6 +176,8 @@ const elements = {
   motionToggle: byId<HTMLButtonElement>('motion-toggle'),
   soundToggle: byId<HTMLButtonElement>('sound-toggle'),
   soundToggleIcon: byId<HTMLSpanElement>('sound-toggle-icon'),
+  musicToggle: byId<HTMLButtonElement>('music-toggle'),
+  musicToggleIcon: byId<HTMLSpanElement>('music-toggle-icon'),
   sandboxOverlay: byId<HTMLDivElement>('sandbox-overlay'),
   onboardingOverlay: byId<HTMLDivElement>('onboarding-overlay'),
   loading: byId<HTMLDivElement>('loading'),
@@ -260,6 +262,12 @@ let sandboxCanRegenerate = false;
 let deleteMode = false;
 const MOTION_STORAGE_KEY = 'compacty-web-motion-v1';
 const SOUND_STORAGE_KEY = 'compacty-web-sound-v1';
+const MUSIC_STORAGE_KEY = 'compacty-web-music-v1';
+type CameraMoveKey = 'forward' | 'back' | 'left' | 'right';
+const cameraMoveKeys = new Set<CameraMoveKey>();
+let cameraMoveRaf: number | null = null;
+let cameraMoveLast = 0;
+const CAMERA_MOVE_SPEED = 1.9;
 let audio: GameAudio;
 let onboarding: ReturnType<typeof createOnboarding> | null = null;
 let onboardingOpen = false;
@@ -296,7 +304,7 @@ async function init(): Promise<void> {
   try {
     scene = new PackingScene(elements.viewport);
     progress = loadProgress();
-    audio = createGameAudio(readSoundMutedPreference());
+    audio = createGameAudio(readSoundMutedPreference(), readMusicEnabledPreference());
     onboarding = createOnboarding((open) => {
       onboardingOpen = open;
       if (!open && !inMenu && request && !finished && !confirmOpen) {
@@ -312,6 +320,7 @@ async function init(): Promise<void> {
     setupDownloadLink();
     applyReducedMotion(readReducedMotionPreference(), false);
     applySoundMuted(readSoundMutedPreference(), false);
+    applyMusicEnabled(readMusicEnabledPreference(), false);
     setupToolbarHeightSync();
     api = await loadCompactyWasm();
     if (api.Ping() !== 'pong') {
@@ -415,6 +424,104 @@ function toggleSound(): void {
     applySoundMuted(false, true);
     audio.unlock();
     audio.play('toggle');
+  }
+}
+
+function readMusicEnabledPreference(): boolean {
+  try {
+    const stored = window.localStorage.getItem(MUSIC_STORAGE_KEY);
+    if (stored === '0') {
+      return false;
+    }
+    if (stored === '1') {
+      return true;
+    }
+  } catch {
+    // localStorage can be unavailable in restricted contexts.
+  }
+  return true;
+}
+
+function applyMusicEnabled(enabled: boolean, persist: boolean): void {
+  audio.setMusicEnabled(enabled);
+  elements.musicToggle.setAttribute('aria-pressed', String(enabled));
+  elements.musicToggleIcon.textContent = enabled ? '🎵' : '🔇';
+  elements.musicToggle.title = enabled ? 'Выключить музыку' : 'Включить музыку';
+  if (persist) {
+    try {
+      window.localStorage.setItem(MUSIC_STORAGE_KEY, enabled ? '1' : '0');
+    } catch {
+      // Ignore storage failures: the setting still applies for this session.
+    }
+  }
+}
+
+function toggleMusic(): void {
+  const enabled = elements.musicToggle.getAttribute('aria-pressed') === 'true';
+  applyMusicEnabled(!enabled, true);
+  if (!enabled) {
+    audio.unlock();
+  }
+  audio.play('toggle');
+}
+
+function cameraMoveKeyFor(event: KeyboardEvent): CameraMoveKey | null {
+  switch (event.code) {
+    case 'KeyW':
+      return 'forward';
+    case 'KeyS':
+      return 'back';
+    case 'KeyA':
+      return 'left';
+    case 'KeyD':
+      return 'right';
+  }
+  const key = event.key.toLowerCase();
+  if (key === 'w' || key === 'ц') return 'forward';
+  if (key === 's' || key === 'ы') return 'back';
+  if (key === 'a' || key === 'ф') return 'left';
+  if (key === 'd' || key === 'в') return 'right';
+  return null;
+}
+
+function startCameraMoveLoop(): void {
+  if (cameraMoveRaf !== null) {
+    return;
+  }
+  cameraMoveLast = performance.now();
+  const step = (now: number) => {
+    cameraMoveRaf = null;
+    if (cameraMoveKeys.size === 0) {
+      return;
+    }
+    if (inMenu || !request || finished || confirmOpen || onboardingOpen || planMode) {
+      cameraMoveKeys.clear();
+      return;
+    }
+    const dt = Math.min(0.05, Math.max(0, (now - cameraMoveLast) / 1000));
+    cameraMoveLast = now;
+    const forward =
+      (cameraMoveKeys.has('forward') ? 1 : 0) - (cameraMoveKeys.has('back') ? 1 : 0);
+    const side = (cameraMoveKeys.has('right') ? 1 : 0) - (cameraMoveKeys.has('left') ? 1 : 0);
+    if (forward !== 0 || side !== 0) {
+      const length = Math.hypot(forward, side) || 1;
+      scene.panCamera(
+        (forward / length) * CAMERA_MOVE_SPEED * dt,
+        (side / length) * CAMERA_MOVE_SPEED * dt,
+      );
+    }
+    if (cameraMoveKeys.size > 0) {
+      cameraMoveRaf = requestAnimationFrame(step);
+    }
+  };
+  cameraMoveRaf = requestAnimationFrame(step);
+}
+
+function stopCameraMove(): void {
+  cameraMoveKeys.clear();
+  if (cameraMoveRaf !== null) {
+    cancelAnimationFrame(cameraMoveRaf);
+    cameraMoveRaf = null;
   }
 }
 
@@ -543,7 +650,7 @@ function bindUi(): void {
       if (!button || button.disabled) {
         return;
       }
-      if (button.id === 'sound-toggle' || button.id === 'rotate-btn') {
+      if (button.id === 'sound-toggle' || button.id === 'music-toggle' || button.id === 'rotate-btn') {
         return;
       }
       if (button.id === 'motion-toggle') {
@@ -558,6 +665,13 @@ function bindUi(): void {
   );
   elements.motionToggle.addEventListener('click', () => toggleReducedMotion());
   elements.soundToggle.addEventListener('click', () => toggleSound());
+  elements.musicToggle.addEventListener('click', () => toggleMusic());
+  window.addEventListener('blur', () => stopCameraMove());
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) {
+      stopCameraMove();
+    }
+  });
   elements.menuBtn.addEventListener('click', () => requestMenu());
   elements.undo.addEventListener('click', () => undo());
   elements.rotate.addEventListener('click', () => rotate(1));
@@ -652,9 +766,23 @@ function bindUi(): void {
     if (finished || event.ctrlKey || event.metaKey || event.altKey) {
       return;
     }
+    const moveKey = cameraMoveKeyFor(event);
+    if (moveKey) {
+      event.preventDefault();
+      cameraMoveKeys.add(moveKey);
+      startCameraMoveLoop();
+      return;
+    }
     if (event.code === 'KeyR' || key === 'r' || key === 'к') {
       event.preventDefault();
       rotate(event.shiftKey ? -1 : 1);
+    }
+  });
+
+  window.addEventListener('keyup', (event) => {
+    const moveKey = cameraMoveKeyFor(event);
+    if (moveKey) {
+      cameraMoveKeys.delete(moveKey);
     }
   });
 }
@@ -904,6 +1032,7 @@ function showMenu(): void {
   pointerDown = null;
   pointerMoved = false;
   resetTouchGestures();
+  stopCameraMove();
   markPlacementsChanged();
   setDeleteMode(false);
   elements.deleteBox.classList.add('hidden');
@@ -1052,6 +1181,7 @@ function startLevel(level: LevelDefinition): void {
   pointerDown = null;
   pointerMoved = false;
   resetTouchGestures();
+  stopCameraMove();
   inMenu = false;
   markPlacementsChanged();
   elements.deleteBox.classList.add('hidden');
@@ -1128,6 +1258,7 @@ function startSandbox(
   pointerDown = null;
   pointerMoved = false;
   resetTouchGestures();
+  stopCameraMove();
   inMenu = false;
   markPlacementsChanged();
   document.body.classList.remove('in-menu', 'viewing-auto', 'viewing-plan', 'finished');
@@ -1199,6 +1330,7 @@ function resetGame(): void {
   pointerDown = null;
   pointerMoved = false;
   resetTouchGestures();
+  stopCameraMove();
   markPlacementsChanged();
   updateSceneGhost(null);
   scene.setDeleteHover(null);
@@ -2337,6 +2469,7 @@ function finishGame(): void {
   hover = null;
   lastValidationKey = '';
   resetTouchGestures();
+  stopCameraMove();
   updateSceneGhost(null);
   updateHud();
   layoutDiff = null;

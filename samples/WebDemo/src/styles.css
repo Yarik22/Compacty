@@ -479,13 +479,15 @@ kbd {
   background: rgba(90, 167, 255, 0.24);
 }
 
-.tool-btn.sound-toggle[aria-pressed='true']:not(:disabled) {
+.tool-btn.sound-toggle[aria-pressed='true']:not(:disabled),
+.tool-btn.music-toggle[aria-pressed='true']:not(:disabled) {
   background: rgba(90, 167, 255, 0.12);
   border-color: rgba(90, 167, 255, 0.4);
   color: #d9ecff;
 }
 
-.tool-btn.sound-toggle[aria-pressed='true']:not(:disabled):hover {
+.tool-btn.sound-toggle[aria-pressed='true']:not(:disabled):hover,
+.tool-btn.music-toggle[aria-pressed='true']:not(:disabled):hover {
   background: rgba(90, 167, 255, 0.2);
 }
 
