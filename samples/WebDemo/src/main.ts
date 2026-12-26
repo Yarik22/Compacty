@@ -1531,6 +1531,8 @@ function updateHover(clientX: number, clientY: number): void {
       ghost: {
         palletId: pallet.id,
         size: oriented,
+        baseSize: info.type.size,
+        orientation,
         origin: placement.origin,
         valid,
         magnetized: magnet.magnetX || magnet.magnetY,

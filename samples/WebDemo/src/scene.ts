@@ -3,6 +3,7 @@ import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   SCALE,
   TYPE_COLOR_HEX,
+  type Orientation,
   type Pallet,
   type RenderPlacement,
   type RequestData,
@@ -14,6 +15,82 @@ import { createWarehouseEnvironment, type WarehouseEnvironment } from './warehou
 
 const PALLET_GAP_MM = 300;
 const FALLBACK_TYPE_HEX = 0x8fa3bf;
+
+const ORIENTATION_QUATERNIONS = new Map<Orientation, THREE.Quaternion>();
+
+/**
+ * Переводит строку ориентации (какая исходная ось W/D/H смотрит в мировые X/Z/Y)
+ * в собственный поворот коробки. Отрицательный определитель исправляется знаком
+ * оси Z, чтобы получить корректное вращение без отражения.
+ */
+function orientationQuaternion(orientation: Orientation): THREE.Quaternion {
+  const cached = ORIENTATION_QUATERNIONS.get(orientation);
+  if (cached) {
+    return cached;
+  }
+  const sourceByLetter: Record<string, 'W' | 'D' | 'H'> = {
+    W: 'W',
+    D: 'D',
+    H: 'H',
+  };
+  const worldByPosition = [
+    new THREE.Vector3(1, 0, 0), // позиция 0 -> мировая ширина (X)
+    new THREE.Vector3(0, 0, 1), // позиция 1 -> мировая глубина (Z)
+    new THREE.Vector3(0, 1, 0), // позиция 2 -> мировая высота (Y)
+  ];
+  const mapped: Record<'W' | 'D' | 'H', THREE.Vector3> = {
+    W: new THREE.Vector3(1, 0, 0),
+    D: new THREE.Vector3(0, 0, 1),
+    H: new THREE.Vector3(0, 1, 0),
+  };
+  for (let index = 0; index < 3; index += 1) {
+    const letter = sourceByLetter[orientation[index] ?? ''];
+    if (letter) {
+      mapped[letter].copy(worldByPosition[index]);
+    }
+  }
+  const localX = mapped.W;
+  const localY = mapped.H;
+  const localZ = mapped.D;
+  const determinant = localX.dot(new THREE.Vector3().crossVectors(localY, localZ));
+  if (determinant < 0) {
+    localZ.negate();
+  }
+  const matrix = new THREE.Matrix4().makeBasis(localX, localY, localZ);
+  const quaternion = new THREE.Quaternion().setFromRotationMatrix(matrix);
+  ORIENTATION_QUATERNIONS.set(orientation, quaternion);
+  return quaternion;
+}
+
+function createGhostArrowGeometry(): THREE.BufferGeometry {
+  const shaftHalf = 0.16;
+  const headHalf = 0.45;
+  const neckY = 0.04;
+  // Стрелка в плоскости XY (острие в +Y): древко — два треугольника, шляпка — один.
+  const vertices = [
+    -shaftHalf, -0.5, 0,
+    shaftHalf, -0.5, 0,
+    shaftHalf, neckY, 0,
+    -shaftHalf, -0.5, 0,
+    shaftHalf, neckY, 0,
+    -shaftHalf, neckY, 0,
+    -headHalf, neckY, 0,
+    headHalf, neckY, 0,
+    0, 0.5, 0,
+  ];
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+type GhostArrowFace = 'px' | 'nx' | 'pz' | 'nz' | 'top';
+
+interface GhostArrowMesh {
+  mesh: THREE.Mesh;
+  face: GhostArrowFace;
+  slot: -1 | 0 | 1;
+}
 
 interface PalletVisual {
   pallet: Pallet;
@@ -33,6 +110,8 @@ export interface PickedPoint {
 export interface GhostPlacement {
   palletId: string;
   size: Size3;
+  baseSize: Size3;
+  orientation: Orientation;
   origin: Vec3Mm;
   valid: boolean;
   magnetized?: boolean;
@@ -66,15 +145,20 @@ export class PackingScene {
   private readonly boxesRoot = new THREE.Group();
   private readonly ghostRoot = new THREE.Group();
   private readonly ghostMesh: THREE.Mesh;
+  private readonly ghostArrowRoot = new THREE.Group();
+  private readonly ghostArrowMaterial: THREE.MeshBasicMaterial;
+  private readonly ghostArrowMeshes: GhostArrowMesh[] = [];
   private readonly ghostMaterial: THREE.MeshStandardMaterial;
   private readonly ghostEdgesMaterial: THREE.LineBasicMaterial;
   private readonly ghostTargetPosition = new THREE.Vector3();
   private readonly ghostTargetScale = new THREE.Vector3(1, 1, 1);
+  private ghostArrowLayoutKey = '';
   private readonly clock = new THREE.Clock();
   private readonly raycaster = new THREE.Raycaster();
   private readonly pointerNdc = new THREE.Vector2();
   private readonly palletVisuals = new Map<string, PalletVisual>();
   private readonly typeHexes = new Map<string, number>();
+  private readonly typeSizes = new Map<string, Size3>();
   private readonly boxVisuals = new Map<string, BoxVisual>();
   private readonly geometryCache = new Map<string, THREE.BoxGeometry>();
   private readonly edgeGeometryCache = new Map<string, THREE.EdgesGeometry>();
@@ -169,6 +253,46 @@ export class PackingScene {
       this.ghostEdgesMaterial,
     );
     this.ghostMesh.add(ghostEdges);
+
+    this.ghostArrowMaterial = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      side: THREE.DoubleSide,
+      transparent: true,
+      opacity: 0.96,
+      depthWrite: false,
+    });
+    const arrowGeometry = createGhostArrowGeometry();
+    const arrowSpecs: Array<{ face: GhostArrowFace; slot: -1 | 0 | 1 }> = [
+      { face: 'pz', slot: -1 },
+      { face: 'pz', slot: 1 },
+      { face: 'nz', slot: -1 },
+      { face: 'nz', slot: 1 },
+      { face: 'px', slot: -1 },
+      { face: 'px', slot: 1 },
+      { face: 'nx', slot: -1 },
+      { face: 'nx', slot: 1 },
+      { face: 'top', slot: 0 },
+    ];
+    for (const spec of arrowSpecs) {
+      const mesh = new THREE.Mesh(arrowGeometry, this.ghostArrowMaterial);
+      mesh.renderOrder = 2;
+      mesh.visible = false;
+      if (spec.face === 'pz') {
+        mesh.rotation.set(0, 0, 0);
+      } else if (spec.face === 'nz') {
+        mesh.rotation.set(0, Math.PI, 0);
+      } else if (spec.face === 'px') {
+        mesh.rotation.set(0, Math.PI / 2, 0);
+      } else if (spec.face === 'nx') {
+        mesh.rotation.set(0, -Math.PI / 2, 0);
+      } else {
+        // Верхняя грань: стрелка смотрит в локальную -Z, как стрелки текстуры на верхней грани.
+        mesh.rotation.set(-Math.PI / 2, 0, 0);
+      }
+      this.ghostArrowRoot.add(mesh);
+      this.ghostArrowMeshes.push({ mesh, face: spec.face, slot: spec.slot });
+    }
+    this.ghostRoot.add(this.ghostArrowRoot);
     this.ghostRoot.visible = false;
 
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
@@ -194,8 +318,10 @@ export class PackingScene {
     this.request = request;
     this.clearLayout();
     this.typeHexes.clear();
+    this.typeSizes.clear();
     request.itemTypes.forEach((type, index) => {
       this.typeHexes.set(type.id, TYPE_COLOR_HEX[index % TYPE_COLOR_HEX.length]);
+      this.typeSizes.set(type.id, type.size);
     });
 
     this.activePalletId = request.pallets[0]?.id ?? null;
@@ -262,7 +388,8 @@ export class PackingScene {
       desired.add(placement.itemId);
       const size = placement.size;
       const key =
-        `${placement.palletId}|${placement.typeId}|${size.width}x${size.depth}x${size.height}|` +
+        `${placement.palletId}|${placement.typeId}|${placement.orientation}|` +
+        `${size.width}x${size.depth}x${size.height}|` +
         `${placement.origin.x},${placement.origin.y},${placement.origin.z}`;
       let visual = this.boxVisuals.get(placement.itemId);
       if (visual && visual.key !== key) {
@@ -320,13 +447,14 @@ export class PackingScene {
 
   private createBoxVisual(placement: RenderPlacement, key: string): BoxVisual {
     const size = placement.size;
-    const geometryKey = `${size.width}x${size.depth}x${size.height}`;
+    const baseSize = this.typeSizes.get(placement.typeId) ?? size;
+    const geometryKey = `${baseSize.width}x${baseSize.depth}x${baseSize.height}`;
     let geometry = this.geometryCache.get(geometryKey);
     if (!geometry) {
       geometry = new THREE.BoxGeometry(
-        Math.max(0.001, size.width * SCALE - 0.002),
-        Math.max(0.001, size.height * SCALE - 0.002),
-        Math.max(0.001, size.depth * SCALE - 0.002),
+        Math.max(0.001, baseSize.width * SCALE - 0.002),
+        Math.max(0.001, baseSize.height * SCALE - 0.002),
+        Math.max(0.001, baseSize.depth * SCALE - 0.002),
       );
       this.geometryCache.set(geometryKey, geometry);
     }
@@ -345,6 +473,7 @@ export class PackingScene {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.castShadow = true;
     mesh.receiveShadow = true;
+    mesh.quaternion.copy(orientationQuaternion(placement.orientation));
     mesh.position.copy(this.toWorld(placement.palletId, size, placement.origin));
     mesh.userData = {
       palletId: placement.palletId,
@@ -356,6 +485,7 @@ export class PackingScene {
       transparent: true,
     });
     const edges = new THREE.LineSegments(edgeGeometry, edgeMaterial);
+    edges.quaternion.copy(mesh.quaternion);
     edges.position.copy(mesh.position);
     return { mesh, edges, material, edgeMaterial, key, typeId: placement.typeId };
   }
@@ -404,6 +534,49 @@ export class PackingScene {
     visual.edgeMaterial.dispose();
   }
 
+  private updateGhostArrowLayout(baseSize: Size3, orientation: Orientation): void {
+    const layoutKey =
+      `${baseSize.width}x${baseSize.depth}x${baseSize.height}|${orientation}`;
+    if (layoutKey === this.ghostArrowLayoutKey) {
+      return;
+    }
+    this.ghostArrowLayoutKey = layoutKey;
+
+    const bx = Math.max(0.001, baseSize.width * SCALE);
+    const by = Math.max(0.001, baseSize.height * SCALE);
+    const bz = Math.max(0.001, baseSize.depth * SCALE);
+    const offset = 0.007;
+
+    for (const arrow of this.ghostArrowMeshes) {
+      const { mesh, face, slot } = arrow;
+      mesh.visible = true;
+      if (face === 'top') {
+        const length = Math.max(0.045, Math.min(0.16, Math.min(bx, bz) * 0.42));
+        mesh.scale.set(length * 0.56, length, 1);
+        mesh.position.set(0, by / 2 + offset, 0);
+        continue;
+      }
+      const faceWidth = face === 'px' || face === 'nx' ? bz : bx;
+      const arrowHeight = Math.max(0.03, Math.min(0.12, Math.min(by * 0.28, faceWidth * 0.45)));
+      const scaleX = arrowHeight * 0.58;
+      const separation = Math.min(faceWidth * 0.22, arrowHeight * 0.68) * slot;
+      mesh.scale.set(scaleX, arrowHeight, 1);
+      if (face === 'pz') {
+        mesh.position.set(separation, 0, bz / 2 + offset);
+      } else if (face === 'nz') {
+        mesh.position.set(separation, 0, -bz / 2 - offset);
+      } else if (face === 'px') {
+        mesh.position.set(bx / 2 + offset, 0, separation);
+      } else {
+        mesh.position.set(-bx / 2 - offset, 0, separation);
+      }
+    }
+
+    const quaternion = orientationQuaternion(orientation);
+    this.ghostArrowRoot.quaternion.copy(quaternion);
+    this.ghostMesh.quaternion.copy(quaternion);
+  }
+
   updateGhost(candidate: GhostPlacement | null): void {
     if (!candidate) {
       this.ghostRoot.visible = false;
@@ -411,27 +584,30 @@ export class PackingScene {
     }
 
     const size = candidate.size;
+    const baseSize = candidate.baseSize;
     this.ghostTargetScale.set(
-      Math.max(0.001, size.width * SCALE),
-      Math.max(0.001, size.height * SCALE),
-      Math.max(0.001, size.depth * SCALE),
+      Math.max(0.001, baseSize.width * SCALE),
+      Math.max(0.001, baseSize.height * SCALE),
+      Math.max(0.001, baseSize.depth * SCALE),
     );
     this.ghostTargetPosition.copy(this.toWorld(candidate.palletId, size, candidate.origin));
+    this.updateGhostArrowLayout(baseSize, candidate.orientation);
     this.ghostValid = candidate.valid;
     const magnetized = candidate.valid && candidate.magnetized === true;
     const mainColor = candidate.valid ? (magnetized ? 0xfacc15 : 0x4ade80) : 0xf87171;
+    const edgeColor = candidate.valid ? (magnetized ? 0xfff3bf : 0xffffff) : 0xffd6d6;
     this.ghostMaterial.color.set(mainColor);
     this.ghostMaterial.emissive.set(mainColor);
     this.ghostMaterial.emissiveIntensity = magnetized ? 0.32 : 0.16;
     this.ghostMaterial.opacity = candidate.valid ? 0.42 : 0.34;
-    this.ghostEdgesMaterial.color.set(
-      candidate.valid ? (magnetized ? 0xfff3bf : 0xffffff) : 0xffd6d6,
-    );
+    this.ghostEdgesMaterial.color.set(edgeColor);
+    this.ghostArrowMaterial.color.set(edgeColor);
 
     const wasVisible = this.ghostRoot.visible;
     if (!wasVisible) {
       this.ghostMesh.position.copy(this.ghostTargetPosition);
       this.ghostMesh.scale.copy(this.ghostTargetScale);
+      this.ghostArrowRoot.position.copy(this.ghostTargetPosition);
     }
     this.ghostRoot.visible = true;
   }
@@ -630,6 +806,7 @@ export class PackingScene {
       const factor = 1 - Math.exp(-delta * 20);
       this.ghostMesh.position.lerp(this.ghostTargetPosition, factor);
       this.ghostMesh.scale.lerp(this.ghostTargetScale, factor);
+      this.ghostArrowRoot.position.copy(this.ghostMesh.position);
       if (this.ghostValid && !this.reducedMotion) {
         this.ghostMaterial.opacity = 0.4 + 0.06 * Math.sin(elapsed * 5);
       }

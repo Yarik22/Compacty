@@ -121,6 +121,12 @@ Vite использует `base: './'`, поэтому `dist/` можно раз
   установщик Electron (шаблон — `.env.example`); без ссылки, при ошибке или внутри Electron
   (`app:`/`file:`) остаётся скрытой. Сам установщик нужно разместить на внешнем хостинге
   (GitHub Releases/R2/свой сервер) — в `dist/`/PWA-precache он не входит.
+- **Ориентация на 3D-моделях (ADR-076):** коробка строится из исходных габаритов типа и
+  поворачивается кватернионом выбранной ориентации (`WDH`/`DWH`/`WHD`/…), поэтому текстура со
+  скотчем, баркод-этикеткой и стрелками «верх» поворачивается вместе с товаром при постановке,
+  в автораскладке и в плане комплектации. На призраке показаны объёмные стрелки: по две «вверх»
+  на каждой боковой грани и одна на верхней грани (направлением к локальной −Z, как в текстуре);
+  цвет стрелок совпадает с цветом рёбер (зелёный/жёлтый/красный).
 - **Понятный интерфейс:**
   - карточка текущего товара: цвет типа, название, габариты и справочный вес (без артикула);
   - прогресс-бар размещения, время, рекорд;
@@ -258,7 +264,7 @@ Vite использует `base: './'`, поэтому `dist/` можно раз
     старые кэши `compacty-web-*` и вызывает `clients.claim()`, в `fetch` отдаёт навигацию из
     `index.html`-кэша и ассеты cache-first с дозаписью в runtime-кэш;
   - сжимает 21 сжимаемый файл (`.html`, `.js`, `.css`, `.json`, `.webmanifest`, `.svg`, `.wasm`) в
-    Brotli (quality 11) и gzip (level 9): исходно **4,57 МБ** → **1,31 МБ** `.br` / **1,62 МБ** `.gz`
+    Brotli (quality 11) и gzip (level 9): исходно **4,58 МБ** → **1,31 МБ** `.br` / **1,62 МБ** `.gz`
     (оригиналы остаются рядом для серверов без предсжатия).
 - `scripts/serve-dist.mjs` (`npm run preview`) поддерживает `Accept-Encoding`: сначала `.br`, затем
   `.gz`, иначе оригинал; выставляет `Content-Encoding`, `Vary: Accept-Encoding`, `Content-Type`
@@ -468,7 +474,7 @@ npm run preview
 
 Ожидаемо: `dotnet publish` собирает `Compacty.Wasm` (15 файлов `_framework`, ~4,1 МБ), `tsc --noEmit`
 проходит, `vite build` пишет `dist/`, postbuild печатает `sw.js precaches 23 files` и
-`Precompressed 21 files: raw 4.57 MB -> br 1.31 MB, gz 1.62 MB`. Проверено в Node-смоуке (`Ping →
+`Precompressed 21 files: raw 4.58 MB -> br 1.31 MB, gz 1.62 MB`. Проверено в Node-смоуке (`Ping →
 pong`, `SolveDefault(sample_request) → Solved 70/70` (3 палеты, 6 чанков), все 9 уровней решаются
 `SolveDefault` (10/10…150/150), `EvaluateLayout` и ошибки протокола) и в
 браузере (preview): service worker активен, кэш `compacty-web-*` содержит 23 URL, повторное открытие
@@ -529,7 +535,10 @@ production-preview: на 390×844 — онбординг (4 шага, фокус
 карточке финиша и на карточке уровня после выхода. Кнопка «Скачать приложение» проверена в
 web-preview: без `VITE_DESKTOP_DOWNLOAD_URL` скрыта и без `href`; при сборке с тестовым
 `https://example.com/Compacty-Setup-0.1.0.exe` видима с корректными `href`/`target`/`rel`/title.
-Для десктопа
+Ориентация проверена в Electron production-preview: призраки `Bread Classic` в `WDH`, `DWH`, `WHD`
+со стрелками на гранях, 3 размещённые коробки в разных ориентациях (`3 / 3`) с повёрнутыми
+текстурами/этикетками/стрелками, ошибок консоли нет; расчёт всех 6 ориентаций на `500×350×180`
+совпадает с `applyOrientation`. Для десктопа
 проверено: `npm run desktop:smoke` (dev-Electron: `menuVisible:true`, 9 уровней, 1 открыт / 8
 закрыты, `sandboxDisabled:false`), `npm run desktop:pack` (electron-builder 26.18.0: папка `release/Compacty-win32-x64`,
 NSIS-установщик `release/Compacty-Setup-0.1.0.exe` ~117 МБ, `.blockmap` и `latest.yml`), smoke
