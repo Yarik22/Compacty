@@ -232,6 +232,29 @@ a.tool-btn {
   color: #fee2e2;
 }
 
+.placement-reason {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: 8px;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(248, 113, 113, 0.4);
+  background: rgba(248, 113, 113, 0.12);
+  color: #fecaca;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+
+.placement-reason-icon {
+  flex: 0 0 auto;
+  line-height: 1.35;
+}
+
+#placement-reason-text {
+  min-width: 0;
+}
+
 .item-swatch {
   flex: 0 0 auto;
   width: 38px;
@@ -1782,6 +1805,13 @@ kbd {
   .item-rule-tag {
     font-size: 8.5px;
     padding: 0 4px;
+  }
+
+  .placement-reason {
+    margin-top: 6px;
+    padding: 4px 7px;
+    font-size: 10.5px;
+    gap: 5px;
   }
 
   .item-main {

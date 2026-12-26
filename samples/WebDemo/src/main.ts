@@ -7,12 +7,14 @@ import {
 import { loadCompactyWasm, type CompactyWasmApi } from './wasm';
 import { registerServiceWorker } from './pwa';
 import {
+  checkPlacement,
   findMagnetPlacement,
   isCandidateValid,
   placedBoxesForPallet,
   tagsForItem,
   type PlacedBoxInfo,
   type PickedSurfacePoint,
+  type PlacementIssue,
 } from './placement';
 import { createSandboxSetup } from './sandboxSetup';
 import { createGameAudio, type GameAudio } from './audio';
@@ -59,6 +61,7 @@ interface HoverCandidate {
   placement: Placement;
   ghost: GhostPlacement;
   valid: boolean;
+  issue: PlacementIssue | null;
 }
 
 interface ItemRuleHint {
@@ -86,6 +89,7 @@ const ITEM_RULE_HINTS: readonly ItemRuleHint[] = [
 ];
 
 let currentItemRulesKey = '';
+let currentPlacementReasonKey = '';
 
 const DIFF_HIGHLIGHT_STYLE = {
   color: 0xf472d0,
@@ -131,6 +135,8 @@ const elements = {
   currentName: byId<HTMLDivElement>('current-name'),
   currentMeta: byId<HTMLDivElement>('current-meta'),
   itemConstraints: byId<HTMLDivElement>('item-constraints'),
+  placementReason: byId<HTMLDivElement>('placement-reason'),
+  placementReasonText: byId<HTMLSpanElement>('placement-reason-text'),
   itemSwatch: byId<HTMLSpanElement>('item-swatch'),
   timer: byId<HTMLSpanElement>('timer'),
   progress: byId<HTMLSpanElement>('progress'),
@@ -699,7 +705,7 @@ function bindSceneInput(): void {
     lastPointer = null;
     hover = null;
     lastValidationKey = '';
-    scene.updateGhost(null);
+    updateSceneGhost(null);
     scene.setDeleteHover(null);
   });
 }
@@ -761,7 +767,7 @@ function showMenu(): void {
   elements.finishBar.classList.remove('visible');
   elements.levelBadge.textContent = 'Выбор уровня';
   elements.timer.textContent = formatSeconds(0);
-  scene.updateGhost(null);
+  updateSceneGhost(null);
   if (baseRequest) {
     scene.setRequest(baseRequest);
   }
@@ -906,7 +912,7 @@ function startLevel(level: LevelDefinition): void {
   elements.finishOverlay.classList.remove('visible');
   elements.finishBar.classList.remove('visible');
   scene.setRequest(levelRequest);
-  scene.updateGhost(null);
+  updateSceneGhost(null);
   scene.renderPlacements([]);
   const index = LEVELS.findIndex((candidate) => candidate.id === level.id);
   elements.levelBadge.textContent = index >= 0 ? `${index + 1}. ${level.title}` : level.title;
@@ -983,7 +989,7 @@ function startSandbox(
   elements.finishMenu.textContent = 'В меню';
   setDeleteMode(false);
   scene.setRequest(sandboxRequest);
-  scene.updateGhost(null);
+  updateSceneGhost(null);
   scene.setDeleteHover(null);
   scene.renderPlacements([]);
   elements.timer.textContent = formatSeconds(0);
@@ -1034,7 +1040,7 @@ function resetGame(): void {
   pointerDown = null;
   pointerMoved = false;
   markPlacementsChanged();
-  scene.updateGhost(null);
+  updateSceneGhost(null);
   scene.setDeleteHover(null);
   scene.renderPlacements([]);
   document.body.classList.remove('viewing-auto', 'finished');
@@ -1114,7 +1120,7 @@ function selectSandboxType(typeId: string): void {
   if (lastPointer) {
     scheduleHover(lastPointer.x, lastPointer.y);
   } else {
-    scene.updateGhost(null);
+    updateSceneGhost(null);
   }
 }
 
@@ -1153,7 +1159,7 @@ function setDeleteMode(enabled: boolean): void {
     hover = null;
     lastValidationKey = '';
     elements.rotate.disabled = true;
-    scene.updateGhost(null);
+    updateSceneGhost(null);
     if (lastPointer) {
       updateHover(lastPointer.x, lastPointer.y);
     } else {
@@ -1169,7 +1175,7 @@ function setDeleteMode(enabled: boolean): void {
       if (lastPointer) {
         scheduleHover(lastPointer.x, lastPointer.y);
       } else {
-        scene.updateGhost(null);
+        updateSceneGhost(null);
       }
     }
   }
@@ -1312,6 +1318,42 @@ function updateItemConstraints(item: Item | null, type: ItemType | null): void {
     'aria-label',
     `Ограничения товара: ${hints.map((hint) => `${hint.tag} — ${hint.text}`).join('; ')}`,
   );
+}
+
+function placementIssueMessage(issue: PlacementIssue): string {
+  switch (issue.code) {
+    case 'on-food':
+      return 'На еду (food) ничего нельзя ставить сверху.';
+    case 'water-on-water':
+      return 'Воду (water) нельзя ставить на воду (water).';
+    case 'fragile-orientation':
+      return 'Хрупкий товар (fragile) можно ставить только вертикально (WDH/DWH), нельзя на бок или торец.';
+    case 'insufficient-support':
+      return `Недостаточная опора: поддерживается ${issue.supportedPercent}% из ${issue.requiredPercent}% основания.`;
+    case 'bounds':
+      return 'Коробка выходит за границы паллеты.';
+    case 'height':
+      return 'Коробка выше допустимой высоты паллеты.';
+    case 'overlap':
+      return 'Здесь уже стоит другой товар — место занято.';
+    case 'below-floor':
+      return 'Коробка ниже уровня паллеты.';
+  }
+}
+
+function updatePlacementReason(issue: PlacementIssue | null): void {
+  const text = issue ? placementIssueMessage(issue) : '';
+  if (text === currentPlacementReasonKey) {
+    return;
+  }
+  currentPlacementReasonKey = text;
+  elements.placementReasonText.textContent = text;
+  elements.placementReason.classList.toggle('hidden', text.length === 0);
+}
+
+function updateSceneGhost(ghost: GhostPlacement | null, issue: PlacementIssue | null = null): void {
+  scene.updateGhost(ghost);
+  updatePlacementReason(ghost && !ghost.valid ? issue : null);
 }
 
 function updateHud(): void {
@@ -1532,14 +1574,14 @@ function scheduleHover(clientX: number, clientY: number): void {
 function updateHover(clientX: number, clientY: number): void {
   if (!request || !lookups || finished || confirmOpen || onboardingOpen) {
     hover = null;
-    scene.updateGhost(null);
+    updateSceneGhost(null);
     scene.setDeleteHover(null);
     return;
   }
   if (sandboxMode && deleteMode) {
     hover = null;
     lastValidationKey = '';
-    scene.updateGhost(null);
+    updateSceneGhost(null);
     const picked = scene.pickOrPlane(clientX, clientY);
     scene.setDeleteHover(picked?.kind === 'box' && picked.itemId ? picked.itemId : null);
     return;
@@ -1548,20 +1590,20 @@ function updateHover(clientX: number, clientY: number): void {
   const info = currentItemInfo();
   if (!info) {
     hover = null;
-    scene.updateGhost(null);
+    updateSceneGhost(null);
     return;
   }
   const picked = scene.pickOrPlane(clientX, clientY);
   if (!picked) {
     hover = null;
     lastValidationKey = '';
-    scene.updateGhost(null);
+    updateSceneGhost(null);
     return;
   }
   const pallet = lookups.palletsById.get(picked.palletId);
   if (!pallet) {
     hover = null;
-    scene.updateGhost(null);
+    updateSceneGhost(null);
     return;
   }
   const pickedSurface: PickedSurfacePoint = picked;
@@ -1583,7 +1625,7 @@ function updateHover(clientX: number, clientY: number): void {
 
   if (key !== lastValidationKey || !hover) {
     lastValidationKey = key;
-    const valid = isCandidateValid(
+    const check = checkPlacement(
       request,
       tagsForItem(info.item, info.type),
       pallet,
@@ -1600,17 +1642,18 @@ function updateHover(clientX: number, clientY: number): void {
         baseSize: info.type.size,
         orientation,
         origin: placement.origin,
-        valid,
+        valid: check.valid,
         magnetized: magnet.magnetX || magnet.magnetY,
       },
-      valid,
+      valid: check.valid,
+      issue: check.issue,
     };
   }
 
   if (hover) {
-    scene.updateGhost(hover.ghost);
+    updateSceneGhost(hover.ghost, hover.issue);
   } else {
-    scene.updateGhost(null);
+    updateSceneGhost(null);
   }
 }
 
@@ -1645,13 +1688,13 @@ function tryPlace(): void {
     }
     stopTimer();
     updateTimerDisplay();
-    scene.updateGhost(null);
+    updateSceneGhost(null);
     return;
   }
   if (lastPointer) {
     scheduleHover(lastPointer.x, lastPointer.y);
   } else {
-    scene.updateGhost(null);
+    updateSceneGhost(null);
   }
 }
 
@@ -2029,7 +2072,7 @@ function refreshAfterRemoval(): void {
   if (lastPointer) {
     scheduleHover(lastPointer.x, lastPointer.y);
   } else {
-    scene.updateGhost(null);
+    updateSceneGhost(null);
   }
 }
 
@@ -2099,7 +2142,7 @@ function finishGame(): void {
   }
   hover = null;
   lastValidationKey = '';
-  scene.updateGhost(null);
+  updateSceneGhost(null);
   updateHud();
   layoutDiff = null;
   diffHighlightEnabled = true;

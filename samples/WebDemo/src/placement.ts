@@ -221,19 +221,38 @@ function unionArea(rects: Rect[]): number {
   return area;
 }
 
-export function isCandidateValid(
+export type PlacementIssue =
+  | { code: 'below-floor' }
+  | { code: 'bounds' }
+  | { code: 'height' }
+  | { code: 'fragile-orientation' }
+  | { code: 'overlap'; itemId: string }
+  | { code: 'on-food'; itemId: string }
+  | { code: 'water-on-water'; itemId: string }
+  | { code: 'insufficient-support'; supportedPercent: number; requiredPercent: number };
+
+export interface PlacementCheck {
+  valid: boolean;
+  issue: PlacementIssue | null;
+}
+
+function invalidPlacement(issue: PlacementIssue): PlacementCheck {
+  return { valid: false, issue };
+}
+
+export function checkPlacement(
   request: RequestData,
   itemTags: Set<string>,
   pallet: Pallet,
   oriented: Size3,
   placement: Placement,
   placedBoxes: PlacedBoxInfo[],
-): boolean {
+): PlacementCheck {
   const box = boxForPlacement(placement, oriented);
   const boundaries = request.settings.boundaries;
 
   if (box.minZ < 0) {
-    return false;
+    return invalidPlacement({ code: 'below-floor' });
   }
   const overhang = Math.max(
     0,
@@ -243,18 +262,18 @@ export function isCandidateValid(
     box.maxY - pallet.depth,
   );
   if (overhang > boundaries.overhangToleranceMm) {
-    return false;
+    return invalidPlacement({ code: 'bounds' });
   }
   if (box.maxZ - pallet.maxHeight > boundaries.heightToleranceMm) {
-    return false;
+    return invalidPlacement({ code: 'height' });
   }
   if (itemTags.has('fragile') && placement.orientation !== 'WDH' && placement.orientation !== 'DWH') {
-    return false;
+    return invalidPlacement({ code: 'fragile-orientation' });
   }
 
   const baseArea = (box.maxX - box.minX) * (box.maxY - box.minY);
   if (baseArea <= 0) {
-    return false;
+    return invalidPlacement({ code: 'bounds' });
   }
 
   const rects: Rect[] = [];
@@ -265,15 +284,18 @@ export function isCandidateValid(
   for (const other of placedBoxes) {
     const otherBox = other.box;
     if (boxesOverlap(box, otherBox)) {
-      return false;
+      return invalidPlacement({ code: 'overlap', itemId: other.itemId });
     }
     if (otherBox.maxZ === box.minZ) {
       const overlapsTop =
         Math.min(box.maxX, otherBox.maxX) - Math.max(box.minX, otherBox.minX) > 0 &&
         Math.min(box.maxY, otherBox.maxY) - Math.max(box.minY, otherBox.minY) > 0;
       if (overlapsTop) {
-        if (other.tags.has('food') || (itemWater && other.tags.has('water'))) {
-          return false;
+        if (other.tags.has('food')) {
+          return invalidPlacement({ code: 'on-food', itemId: other.itemId });
+        }
+        if (itemWater && other.tags.has('water')) {
+          return invalidPlacement({ code: 'water-on-water', itemId: other.itemId });
         }
         addSupportRect(rects, box, otherBox.minX, otherBox.maxX, otherBox.minY, otherBox.maxY);
       }
@@ -285,11 +307,27 @@ export function isCandidateValid(
     parseRatio(request.settings.support.minSupportRatio) -
       parseRatio(request.settings.support.supportTolerance),
   );
-  if (unionArea(rects) < threshold * baseArea - 0.0001) {
-    return false;
+  const supported = unionArea(rects);
+  if (supported < threshold * baseArea - 0.0001) {
+    return invalidPlacement({
+      code: 'insufficient-support',
+      supportedPercent: Math.round((supported / baseArea) * 100),
+      requiredPercent: Math.round(threshold * 100),
+    });
   }
 
-  return true;
+  return { valid: true, issue: null };
+}
+
+export function isCandidateValid(
+  request: RequestData,
+  itemTags: Set<string>,
+  pallet: Pallet,
+  oriented: Size3,
+  placement: Placement,
+  placedBoxes: PlacedBoxInfo[],
+): boolean {
+  return checkPlacement(request, itemTags, pallet, oriented, placement, placedBoxes).valid;
 }
 
 function isValidAt(ctx: SearchContext, x: number, y: number, z: number): boolean {
