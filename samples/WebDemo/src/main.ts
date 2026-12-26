@@ -64,6 +64,15 @@ interface HoverCandidate {
   issue: PlacementIssue | null;
 }
 
+interface TouchPointerState {
+  startX: number;
+  startY: number;
+  lastX: number;
+  lastY: number;
+  draggingItem: boolean;
+  moved: boolean;
+}
+
 interface ItemRuleHint {
   tag: string;
   icon: string;
@@ -260,6 +269,8 @@ let placedBoxesCacheVersion = -1;
 const placedBoxesCache = new Map<string, PlacedBoxInfo[]>();
 let pointerDown: { x: number; y: number; pointerId: number; button: number } | null = null;
 let pointerMoved = false;
+const touchPointers = new Map<number, TouchPointerState>();
+let touchMultiTouch = false;
 
 function markPlacementsChanged(): void {
   placementVersion += 1;
@@ -641,10 +652,86 @@ function bindUi(): void {
   });
 }
 
+function resetTouchGestures(): void {
+  touchPointers.clear();
+  touchMultiTouch = false;
+  scene.setTouchOneFingerRotate(true);
+}
+
+function handleCanvasTap(clientX: number, clientY: number): void {
+  lastPointer = { x: clientX, y: clientY };
+  if (sandboxMode && deleteMode) {
+    handleDeleteClick(clientX, clientY);
+    return;
+  }
+  updateHover(clientX, clientY);
+  tryPlace();
+  if (!finished) {
+    scheduleHover(clientX, clientY);
+  }
+}
+
 function bindSceneInput(): void {
   const canvas = scene.canvas;
 
+  // Capture runs before OrbitControls' pointerdown: decide whether a single touch starts an item
+  // drag (on a placed box) or camera rotation (anywhere else). Two touches always drive the camera.
+  canvas.addEventListener(
+    'pointerdown',
+    (event) => {
+      if (event.pointerType !== 'touch') {
+        return;
+      }
+      if (inMenu || !request || finished || confirmOpen || onboardingOpen) {
+        return;
+      }
+      if (touchPointers.size === 0) {
+        touchMultiTouch = false;
+        const picked = scene.pickOrPlane(event.clientX, event.clientY);
+        const canDragItem =
+          picked?.kind === 'box' &&
+          !(sandboxMode && deleteMode) &&
+          currentItemInfo() !== null;
+        scene.setTouchOneFingerRotate(!canDragItem);
+        touchPointers.set(event.pointerId, {
+          startX: event.clientX,
+          startY: event.clientY,
+          lastX: event.clientX,
+          lastY: event.clientY,
+          draggingItem: canDragItem,
+          moved: false,
+        });
+        if (canDragItem) {
+          lastPointer = { x: event.clientX, y: event.clientY };
+          updateHover(event.clientX, event.clientY);
+        }
+      } else {
+        touchMultiTouch = true;
+        scene.setTouchOneFingerRotate(true);
+        for (const state of touchPointers.values()) {
+          state.draggingItem = false;
+        }
+        touchPointers.set(event.pointerId, {
+          startX: event.clientX,
+          startY: event.clientY,
+          lastX: event.clientX,
+          lastY: event.clientY,
+          draggingItem: false,
+          moved: false,
+        });
+        lastPointer = null;
+        hover = null;
+        lastValidationKey = '';
+        updateSceneGhost(null);
+      }
+    },
+    { capture: true },
+  );
+
   canvas.addEventListener('pointerdown', (event) => {
+    if (event.pointerType === 'touch') {
+      return;
+    }
     if (inMenu || !request || finished || confirmOpen || onboardingOpen) {
       return;
     }
@@ -653,6 +740,29 @@ function bindSceneInput(): void {
   });
 
   canvas.addEventListener('pointermove', (event) => {
+    if (event.pointerType === 'touch') {
+      const state = touchPointers.get(event.pointerId);
+      if (!state) {
+        return;
+      }
+      const dx = event.clientX - state.startX;
+      const dy = event.clientY - state.startY;
+      if (dx * dx + dy * dy > 36) {
+        state.moved = true;
+      }
+      state.lastX = event.clientX;
+      state.lastY = event.clientY;
+      if (
+        state.draggingItem &&
+        touchPointers.size === 1 &&
+        !finished &&
+        !confirmOpen &&
+        !onboardingOpen
+      ) {
+        scheduleHover(event.clientX, event.clientY);
+      }
+      return;
+    }
     if (pointerDown && pointerDown.pointerId === event.pointerId) {
       const dx = event.clientX - pointerDown.x;
       const dy = event.clientY - pointerDown.y;
@@ -669,6 +779,40 @@ function bindSceneInput(): void {
   });
 
   canvas.addEventListener('pointerup', (event) => {
+    if (event.pointerType === 'touch') {
+      const state = touchPointers.get(event.pointerId);
+      touchPointers.delete(event.pointerId);
+      if (!state) {
+        return;
+      }
+      const wasMultiTouch = touchMultiTouch;
+      if (touchPointers.size === 0) {
+        scene.setTouchOneFingerRotate(true);
+        touchMultiTouch = false;
+      }
+      if (state.draggingItem && !wasMultiTouch) {
+        if (state.moved) {
+          lastPointer = { x: state.lastX, y: state.lastY };
+          updateHover(state.lastX, state.lastY);
+        } else if (!finished && !confirmOpen && !onboardingOpen) {
+          handleCanvasTap(event.clientX, event.clientY);
+        }
+        return;
+      }
+      if (
+        !wasMultiTouch &&
+        !state.draggingItem &&
+        !state.moved &&
+        touchPointers.size === 0 &&
+        !finished &&
+        !confirmOpen &&
+        !onboardingOpen
+      ) {
+        handleCanvasTap(event.clientX, event.clientY);
+      }
+      return;
+    }
+
     const down = pointerDown;
     pointerDown = null;
     if (!down || down.pointerId !== event.pointerId) {
@@ -678,22 +822,23 @@ function bindSceneInput(): void {
     pointerMoved = false;
 
     if (!moved && down.button === 0 && !finished && !confirmOpen && !onboardingOpen) {
-      lastPointer = { x: event.clientX, y: event.clientY };
-      if (sandboxMode && deleteMode) {
-        handleDeleteClick(event.clientX, event.clientY);
-        return;
-      }
-      updateHover(event.clientX, event.clientY);
-      tryPlace();
-      if (!finished) {
-        scheduleHover(event.clientX, event.clientY);
-      }
+      handleCanvasTap(event.clientX, event.clientY);
     } else if (event.pointerType === 'mouse' && !confirmOpen) {
       scheduleHover(event.clientX, event.clientY);
     }
   });
 
-  canvas.addEventListener('pointercancel', () => {
+  canvas.addEventListener('pointercancel', (event) => {
+    if (event.pointerType === 'touch') {
+      touchPointers.delete(event.pointerId);
+      if (touchPointers.size <= 1) {
+        scene.setTouchOneFingerRotate(true);
+      }
+      if (touchPointers.size === 0) {
+        touchMultiTouch = false;
+      }
+      return;
+    }
     pointerDown = null;
     pointerMoved = false;
   });
@@ -749,6 +894,7 @@ function showMenu(): void {
   diffHighlightEnabled = true;
   pointerDown = null;
   pointerMoved = false;
+  resetTouchGestures();
   markPlacementsChanged();
   setDeleteMode(false);
   elements.deleteBox.classList.add('hidden');
@@ -896,6 +1042,7 @@ function startLevel(level: LevelDefinition): void {
   diffHighlightEnabled = true;
   pointerDown = null;
   pointerMoved = false;
+  resetTouchGestures();
   inMenu = false;
   markPlacementsChanged();
   elements.deleteBox.classList.add('hidden');
@@ -970,6 +1117,7 @@ function startSandbox(
   diffHighlightEnabled = true;
   pointerDown = null;
   pointerMoved = false;
+  resetTouchGestures();
   inMenu = false;
   markPlacementsChanged();
   document.body.classList.remove('in-menu', 'viewing-auto', 'viewing-plan', 'finished');
@@ -1039,6 +1187,7 @@ function resetGame(): void {
   diffHighlightEnabled = true;
   pointerDown = null;
   pointerMoved = false;
+  resetTouchGestures();
   markPlacementsChanged();
   updateSceneGhost(null);
   scene.setDeleteHover(null);
@@ -2142,6 +2291,7 @@ function finishGame(): void {
   }
   hover = null;
   lastValidationKey = '';
+  resetTouchGestures();
   updateSceneGhost(null);
   updateHud();
   layoutDiff = null;

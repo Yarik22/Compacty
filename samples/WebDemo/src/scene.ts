@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TOUCH } from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import {
   SCALE,
@@ -302,6 +303,8 @@ export class PackingScene {
     this.controls.maxDistance = 18;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.target.set(0, 0.4, 0);
+    // Two-finger touch: pinch zoom + drag/twist camera rotation (instead of pan).
+    this.controls.touches.TWO = TOUCH.DOLLY_ROTATE;
 
     this.renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -374,6 +377,11 @@ export class PackingScene {
   setReducedMotion(reduced: boolean): void {
     this.reducedMotion = reduced;
     this.warehouse.setReducedMotion(reduced);
+  }
+
+  /** Enables/disables single-finger camera rotation (disabled while dragging the item from a box). */
+  setTouchOneFingerRotate(enabled: boolean): void {
+    this.controls.touches.ONE = enabled ? TOUCH.ROTATE : null;
   }
 
   renderPlacements(placements: RenderPlacement[], highlight?: RenderHighlightStyle): void {
