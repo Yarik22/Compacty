@@ -303,8 +303,8 @@ export class PackingScene {
     this.controls.maxDistance = 18;
     this.controls.maxPolarAngle = Math.PI * 0.49;
     this.controls.target.set(0, 0.4, 0);
-    // Two-finger touch: pinch zoom + drag/twist camera rotation (instead of pan).
-    this.controls.touches.TWO = TOUCH.DOLLY_ROTATE;
+    // Two-finger touch: standard pinch zoom + pan; one-finger camera rotation starts off-box.
+    this.controls.touches.TWO = TOUCH.DOLLY_PAN;
 
     this.renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
     this.resizeObserver = new ResizeObserver(() => this.resize());
@@ -618,6 +618,15 @@ export class PackingScene {
       this.ghostArrowRoot.position.copy(this.ghostTargetPosition);
     }
     this.ghostRoot.visible = true;
+  }
+
+  /** True when the pointer ray hits the visible ghost box (for touch drag/tap on the ghost itself). */
+  hitsGhost(clientX: number, clientY: number): boolean {
+    if (!this.ghostRoot.visible || !this.updateRay(clientX, clientY)) {
+      return false;
+    }
+    this.ghostRoot.updateMatrixWorld(true);
+    return this.raycaster.intersectObject(this.ghostMesh, false).length > 0;
   }
 
   pickOrPlane(clientX: number, clientY: number): PickedPoint | null {

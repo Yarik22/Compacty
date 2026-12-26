@@ -299,6 +299,13 @@ async function init(): Promise<void> {
     audio = createGameAudio(readSoundMutedPreference());
     onboarding = createOnboarding((open) => {
       onboardingOpen = open;
+      if (!open && !inMenu && request && !finished && !confirmOpen) {
+        if (lastPointer) {
+          scheduleHover(lastPointer.x, lastPointer.y);
+        } else {
+          showDefaultGhost();
+        }
+      }
     });
     bindSceneInput();
     bindUi();
@@ -688,8 +695,10 @@ function bindSceneInput(): void {
       if (touchPointers.size === 0) {
         touchMultiTouch = false;
         const picked = scene.pickOrPlane(event.clientX, event.clientY);
+        const startsOnBox =
+          picked?.kind === 'box' || scene.hitsGhost(event.clientX, event.clientY);
         const canDragItem =
-          picked?.kind === 'box' &&
+          startsOnBox &&
           !(sandboxMode && deleteMode) &&
           currentItemInfo() !== null;
         scene.setTouchOneFingerRotate(!canDragItem);
@@ -1070,6 +1079,7 @@ function startLevel(level: LevelDefinition): void {
   onboarding?.showIfNeeded();
   if (!onboarding?.isOpen()) {
     focusGameArea();
+    showDefaultGhost();
   }
   window.requestAnimationFrame(() => syncToolbarHeight());
 }
@@ -1147,6 +1157,7 @@ function startSandbox(
   onboarding?.showIfNeeded();
   if (!onboarding?.isOpen()) {
     focusGameArea();
+    showDefaultGhost();
   }
   window.requestAnimationFrame(() => syncToolbarHeight());
 }
@@ -1202,6 +1213,7 @@ function resetGame(): void {
   updateHud();
   if (!onboarding?.isOpen()) {
     focusGameArea();
+    showDefaultGhost();
   }
   window.requestAnimationFrame(() => syncToolbarHeight());
 }
@@ -1269,7 +1281,7 @@ function selectSandboxType(typeId: string): void {
   if (lastPointer) {
     scheduleHover(lastPointer.x, lastPointer.y);
   } else {
-    updateSceneGhost(null);
+    showDefaultGhost();
   }
 }
 
@@ -1324,7 +1336,7 @@ function setDeleteMode(enabled: boolean): void {
       if (lastPointer) {
         scheduleHover(lastPointer.x, lastPointer.y);
       } else {
-        updateSceneGhost(null);
+        showDefaultGhost();
       }
     }
   }
@@ -1701,6 +1713,8 @@ function rotate(direction: 1 | -1): void {
   updateHud();
   if (lastPointer) {
     scheduleHover(lastPointer.x, lastPointer.y);
+  } else {
+    showDefaultGhost();
   }
 }
 
@@ -1720,32 +1734,15 @@ function scheduleHover(clientX: number, clientY: number): void {
   });
 }
 
-function updateHover(clientX: number, clientY: number): void {
-  if (!request || !lookups || finished || confirmOpen || onboardingOpen) {
+function applyHoverForPicked(picked: PickedSurfacePoint): void {
+  if (!request || !lookups) {
     hover = null;
     updateSceneGhost(null);
-    scene.setDeleteHover(null);
     return;
   }
-  if (sandboxMode && deleteMode) {
-    hover = null;
-    lastValidationKey = '';
-    updateSceneGhost(null);
-    const picked = scene.pickOrPlane(clientX, clientY);
-    scene.setDeleteHover(picked?.kind === 'box' && picked.itemId ? picked.itemId : null);
-    return;
-  }
-  scene.setDeleteHover(null);
   const info = currentItemInfo();
   if (!info) {
     hover = null;
-    updateSceneGhost(null);
-    return;
-  }
-  const picked = scene.pickOrPlane(clientX, clientY);
-  if (!picked) {
-    hover = null;
-    lastValidationKey = '';
     updateSceneGhost(null);
     return;
   }
@@ -1755,7 +1752,6 @@ function updateHover(clientX: number, clientY: number): void {
     updateSceneGhost(null);
     return;
   }
-  const pickedSurface: PickedSurfacePoint = picked;
   const orientation = currentOrientation();
   const placedOnPallet = placedBoxesOnPalletCached(pallet.id);
   const magnet = findMagnetPlacement({
@@ -1764,7 +1760,7 @@ function updateHover(clientX: number, clientY: number): void {
     type: info.type,
     pallet,
     orientation,
-    picked: pickedSurface,
+    picked,
     placedBoxesOnPallet: placedOnPallet,
     allowLevelFallback: true,
   });
@@ -1804,6 +1800,55 @@ function updateHover(clientX: number, clientY: number): void {
   } else {
     updateSceneGhost(null);
   }
+}
+
+/** Shows the current item's ghost on the first pallet even before the first pointer/touch. */
+function showDefaultGhost(): void {
+  if (!request || !lookups || inMenu || finished || confirmOpen || onboardingOpen) {
+    return;
+  }
+  if (sandboxMode && deleteMode) {
+    return;
+  }
+  scene.setDeleteHover(null);
+  const pallet = request.pallets[0];
+  if (!pallet) {
+    return;
+  }
+  lastValidationKey = '';
+  applyHoverForPicked({
+    palletId: pallet.id,
+    localX: pallet.width / 2,
+    localY: pallet.depth / 2,
+    topZ: 0,
+    kind: 'floor',
+  });
+}
+
+function updateHover(clientX: number, clientY: number): void {
+  if (!request || !lookups || finished || confirmOpen || onboardingOpen) {
+    hover = null;
+    updateSceneGhost(null);
+    scene.setDeleteHover(null);
+    return;
+  }
+  if (sandboxMode && deleteMode) {
+    hover = null;
+    lastValidationKey = '';
+    updateSceneGhost(null);
+    const picked = scene.pickOrPlane(clientX, clientY);
+    scene.setDeleteHover(picked?.kind === 'box' && picked.itemId ? picked.itemId : null);
+    return;
+  }
+  scene.setDeleteHover(null);
+  const picked = scene.pickOrPlane(clientX, clientY);
+  if (!picked) {
+    hover = null;
+    lastValidationKey = '';
+    updateSceneGhost(null);
+    return;
+  }
+  applyHoverForPicked(picked);
 }
 
 function tryPlace(): void {
@@ -2221,7 +2266,7 @@ function refreshAfterRemoval(): void {
   if (lastPointer) {
     scheduleHover(lastPointer.x, lastPointer.y);
   } else {
-    updateSceneGhost(null);
+    showDefaultGhost();
   }
 }
 
