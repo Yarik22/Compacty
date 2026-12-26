@@ -4,8 +4,8 @@ Web-first прототип ручной палетизации: **TypeScript + V
 Алгоритмическое ядро `Compacty.Palletization` не переписывалось — оно собирается в
 WebAssembly и вызывается из браузера через JSON-контракт sidecar-хоста. Приложение — статическая
 SPA/PWA без серверной части; та же сборка упаковывается в десктоп-приложение на Electron 45
-(`electron-builder`: NSIS-установщик, опциональная подпись кода и `electron-updater` для
-авто-обновлений). WASM-бандл собран с полным trimming и source-generated JSON (~4,1 МБ, 15 файлов),
+(`electron-builder`: NSIS-установщик для Windows, AppImage для Linux, опциональная подпись кода и
+`electron-updater` для авто-обновлений). WASM-бандл собран с полным trimming и source-generated JSON (~4,1 МБ, 15 файлов),
 статика предсжата Brotli/gzip (суммарно ~1,31 МБ `.br` для сжимаемых файлов). Авторасчёт по
 умолчанию — `SurfaceAwareOptimizer` (`SolveDefault`, ADR-067/ADR-068), собирающий чанки снизу вверх
 с перестановкой только внутри чанка и стремлением заполнять площадь/периметр палеты.
@@ -124,12 +124,15 @@ Vite использует `base: './'`, поэтому `dist/` можно раз
     песочницы управляются стрелками/`Home`/`End` (roving tabindex); прогресс-бар и панели получили
     ARIA-атрибуты; «Меньше движения» отключает CSS-анимации/переходы, кроме функциональных
     спиннеров загрузки (ADR-081).
-- **Скачать приложение (ADR-074):** в футере меню ссылка `#download-app-link` «⬇ Скачать приложение»
-  (`target="_blank"`, `rel="noopener noreferrer"`), скрытая по умолчанию. Она появляется только в
-  веб-версии, если при сборке задана `VITE_DESKTOP_DOWNLOAD_URL` с прямой `http(s)`-ссылкой на
-  установщик Electron (шаблон — `.env.example`); без ссылки, при ошибке или внутри Electron
-  (`app:`/`file:`) остаётся скрытой. Сам установщик нужно разместить на внешнем хостинге
-  (GitHub Releases/R2/свой сервер) — в `dist/`/PWA-precache он не входит.
+- **Скачать приложение (ADR-074, ADR-085):** в футере меню две независимые ссылки
+  (`target="_blank"`, `rel="noopener noreferrer"`), скрытые по умолчанию: `#download-windows-link`
+  «⬇ Скачать для Windows» (title «…для Windows x64»; читает `VITE_DESKTOP_WINDOWS_DOWNLOAD_URL`,
+  запасная — прежняя `VITE_DESKTOP_DOWNLOAD_URL`) и `#download-linux-link` «⬇ Скачать для Linux»
+  (title «…для Linux x64 (AppImage)»; `VITE_DESKTOP_LINUX_DOWNLOAD_URL`). Каждая появляется только
+  в веб-версии, если при сборке задана прямая `http(s)`-ссылка (шаблон — `.env.example`); без
+  ссылки, при ошибке (в том числе `javascript:`) или внутри Electron (`app:`/`file:`) остаётся
+  скрытой. Сами установщик и AppImage нужно разместить на внешнем хостинге (GitHub Releases/R2/свой
+  сервер) — в `dist/`/PWA-precache они не входят.
 - **Ориентация на 3D-моделях (ADR-076):** коробка строится из исходных габаритов типа и
   поворачивается кватернионом выбранной ориентации (`WDH`/`DWH`/`WHD`/…), поэтому текстура со
   скотчем, баркод-этикеткой и стрелками «верх» поворачивается вместе с товаром при постановке,
@@ -319,7 +322,7 @@ Vite использует `base: './'`, поэтому `dist/` можно раз
   (`controllerchange`, если страницей уже управлял старый SW) перезагружает страницу, чтобы новая
   сборка подхватилась без ручного сброса кэша.
 
-## Десктоп-упаковка (Electron, NSIS, подпись и авто-обновление)
+## Десктоп-упаковка (Electron, NSIS, AppImage, подпись и авто-обновление)
 
 Tauri требует Rust-тулчейн (в окружении сборки его нет), поэтому десктоп-обёртка сделана на
 Electron 45 с упаковкой через `electron-builder` 26.18.0 и обновлениями через `electron-updater`
@@ -330,8 +333,10 @@ cd samples/WebDemo
 npm run desktop               # запустить уже собранный dist/ в Electron (нужен npm run build)
 npm run desktop:smoke         # скрытый smoke-тест: app://, загрузка WASM/данных, проверка HUD
 npm run desktop:pack          # electron-builder: папка Compacty-win32-x64 + NSIS-установщик + latest.yml
+npm run desktop:pack:linux    # electron-builder (только Linux/CI): Compacty-<version>-x86_64.AppImage + latest-linux.yml
 npm run desktop:update-smoke  # проверка авто-обновления на локальном update-фиде
 npm run desktop:build         # полный цикл: npm run build + desktop:pack
+npm run desktop:build:linux   # полный цикл: npm run build + desktop:pack:linux (Linux/CI)
 ```
 
 **Сборка и артефакты.** `electron-builder.config.cjs` задаёт `appId: com.compacty.web`,
@@ -354,6 +359,27 @@ npm run desktop:build         # полный цикл: npm run build + desktop:p
   вручную при необходимости);
 - `resources/app-update.yml` внутри установки/папки — конфигурация обновлений (`provider: generic`,
   `url`, `updaterCacheDirName`, при подписи — `publisherName`).
+
+**Linux AppImage (ADR-085).** В `electron-builder.config.cjs` добавлен блок `linux`:
+`icon: 'desktop/icon.png'` (копия `public/icons/icon-512.png`, 512×512), `category: 'Game'`,
+`executableName: 'compacty'`, `syncDesktopName: true`, `artifactName:
+'Compacty-${version}-${arch}.${ext}'` (`${arch}` для AppImage = `x86_64`, итог
+`Compacty-0.1.0-x86_64.AppImage`), `target: AppImage (x64)`; в `package.json` добавлено
+`desktopName: 'compacty.desktop'` (совпадение `.desktop`/`StartupWMClass` с app_id/WM_CLASS окна
+Electron).
+`scripts/package-desktop-linux.mjs` (`desktop:pack:linux`/`desktop:build:linux`) проверяет, что
+запуск идёт на Linux (на Windows завершается с понятным сообщением), наличие `dist/index.html` и
+`electron-builder`, запускает `electron-builder --linux AppImage --x64 --publish never --config
+electron-builder.config.cjs`, проверяет наличие `Compacty-<version>-x86_64.AppImage` и
+`latest-linux.yml` (версия и имя файла) и выставляет `chmod 755`. Внутрь AppImage попадают
+`resources/app-update.yml` (generic-фид), `.desktop`-запись, иконка и встроенная blockmap;
+`electron-updater` поддерживает автообновление AppImage по `latest-linux.yml` из того же
+`releases/latest/download/`, а AppRun из electron-builder 26 сам добавляет `--no-sandbox`, если
+`unshare -Ur` недоступен. Собирать AppImage можно только на Linux (CI `ubuntu-latest`): локально на
+Windows собирается лишь `linux-unpacked` (`electron-builder --linux --x64 --dir`), сам AppImage и
+его smoke (`xvfb-run -a ./release/Compacty-*-x86_64.AppImage --appimage-extract-and-run
+--smoke-test --smoke-out=...`) выполняются в workflow. Автоматический `desktop:update-smoke` для
+Linux пока не добавлен (скрипт завязан на `Compacty.exe`/`latest.yml`).
 
 **Подпись кода.** `electron-builder` подписывает `Compacty.exe`, uninstaller и установщик через
 `signtool.exe` (winCodeSign), если заданы `CSC_LINK` (путь или base64 PFX) и `CSC_KEY_PASSWORD` (или
@@ -393,29 +419,39 @@ npm run desktop:build         # полный цикл: npm run build + desktop:p
 
 ## CI и публикация (GitHub Actions)
 
-В корне репозитория добавлены workflows (ADR-075):
+В корне репозитория добавлены workflows (ADR-075, ADR-085):
 
 - **`.github/workflows/ci.yml`** — на push в `master`/`main`, PR и ручной запуск:
   `core` (ubuntu: `dotnet test` Debug/Release), `web` (ubuntu: `wasm-tools`, `npm ci`,
-  `npm run verify:auto-layout`, `npm run build` с `VITE_DESKTOP_DOWNLOAD_URL` из repository
-  variable и artifact `web-demo-dist`) и `desktop` (windows-latest: скачивает `dist`, запускает
-  `npm run desktop:smoke`).
+  `npm run verify:auto-layout`, `npm run build` с `VITE_DESKTOP_WINDOWS_DOWNLOAD_URL`,
+  `VITE_DESKTOP_DOWNLOAD_URL` и `VITE_DESKTOP_LINUX_DOWNLOAD_URL` из repository variables и
+  artifact `web-demo-dist`), `desktop` (windows-latest: скачивает `dist`, запускает
+  `npm run desktop:smoke`) и `desktop-linux` (ubuntu-latest: скачивает `dist`, собирает AppImage
+  `npm run desktop:pack:linux`, прогоняет smoke под `xvfb-run -a` с `--appimage-extract-and-run
+  --smoke-test`, выгружает artifact `compacty-linux`).
 - **`.github/workflows/pages.yml`** — собирает Web/PWA и публикует `samples/WebDemo/dist` на
   GitHub Pages (`configure-pages` + `upload-pages-artifact` + `deploy-pages`), создавая
   `.nojekyll`, чтобы Jekyll не удалял `wasm/_framework`. Включите Settings → Pages → Source:
   **GitHub Actions**.
-- **`.github/workflows/release.yml`** — по тегу `v*` или вручную с указанием тега: собирает
-  `npm run build` и `npm run desktop:pack` с
+- **`.github/workflows/release.yml`** — по тегу `v*` или вручную с указанием тега: job `release`
+  (windows-latest) собирает `npm run build` и `npm run desktop:pack` с
   `COMPACTY_UPDATE_URL=https://github.com/<owner>/<repo>/releases/latest/download/`, выгружает
-  `Compacty-Setup-*.exe`, `.blockmap`, `latest.yml` в artifact и GitHub Releases через `gh`.
-  Подпись включается secrets `CSC_LINK`/`CSC_KEY_PASSWORD`; при необходимости можно задать
-  `COMPACTY_REQUIRE_SIGNING=1` и `COMPACTY_PUBLISHER_NAME` в repository variables.
+  `Compacty-Setup-*.exe`, `.blockmap`, `latest.yml` в artifact `compacty-windows` и GitHub Releases
+  через `gh`; подпись включается secrets `CSC_LINK`/`CSC_KEY_PASSWORD`, при необходимости
+  `COMPACTY_REQUIRE_SIGNING=1` и `COMPACTY_PUBLISHER_NAME` в repository variables. Job `linux`
+  (ubuntu-latest, `needs: release`) собирает Web/PWA и AppImage (`npm run desktop:pack:linux` с тем
+  же `COMPACTY_UPDATE_URL`), прогоняет smoke под `xvfb-run` с `--appimage-extract-and-run
+  --smoke-test`, выгружает artifact `compacty-linux` и добавляет `Compacty-*-x86_64.AppImage` и
+  `latest-linux.yml` в тот же GitHub Release.
 
-После первого релиза задайте repository variable
-`VITE_DESKTOP_DOWNLOAD_URL=https://github.com/<owner>/<repo>/releases/latest/download/Compacty-Setup-0.1.0.exe`
-(обновляя версию вместе с `package.json`) и перезапустите Pages workflow — кнопка «Скачать
-приложение» станет видимой. Локально workflows проверены только синтаксически (`js-yaml`) и по
-используемым командам; реальный запуск требует GitHub remote и настроек репозитория.
+После первого релиза задайте repository variables
+`VITE_DESKTOP_WINDOWS_DOWNLOAD_URL=https://github.com/<owner>/<repo>/releases/latest/download/Compacty-Setup-0.1.0.exe`
+(или прежнюю `VITE_DESKTOP_DOWNLOAD_URL`) и
+`VITE_DESKTOP_LINUX_DOWNLOAD_URL=https://github.com/<owner>/<repo>/releases/latest/download/Compacty-0.1.0-x86_64.AppImage`
+(обновляя версию вместе с `package.json`) и перезапустите Pages workflow — кнопки «Скачать для
+Windows» и «Скачать для Linux» станут видимыми (независимо друг от друга). Локально workflows
+проверены синтаксически (`js-yaml`), YAML и команды упаковки; реальный запуск AppImage/smoke
+требует Linux-раннера GitHub Actions (локально на Windows AppImage не собирается).
 
 ## Архитектура
 
@@ -442,22 +478,24 @@ samples/WebDemo/
 │   └── vite-env.d.ts
 ├── desktop/
 │   ├── main.cjs               # Electron main: app://bundle, окно, безопасность, авто-обновление, smoke
-│   └── icon.ico               # иконка Windows-приложения (из PNG-иконки)
+│   ├── icon.ico               # иконка Windows-приложения (из PNG-иконки)
+│   └── icon.png               # иконка Linux 512×512 (копия public/icons/icon-512.png)
 ├── scripts/
 │   ├── build-wasm.mjs         # чистая публикация WASM + копирование _framework в public/wasm
 │   ├── pwa-postbuild.mjs      # dist/sw.js (precache), .br/.gz-предсжатие, статистика
 │   ├── serve-dist.mjs         # preview-сервер dist с Accept-Encoding и MIME
 │   ├── smoke-desktop.mjs      # скрытая проверка Electron-приложения (dev)
 │   ├── smoke-update.mjs       # локальный update-фид и проверка поиска обновлений
-│   └── package-desktop.mjs    # electron-builder: папка + NSIS-установщик + latest.yml
-├── electron-builder.config.cjs # appId, files, NSIS, подпись, generic publish
+│   ├── package-desktop.mjs    # electron-builder: папка + NSIS-установщик + latest.yml
+│   └── package-desktop-linux.mjs  # electron-builder: AppImage + latest-linux.yml (Linux/CI)
+├── electron-builder.config.cjs # appId, files, NSIS, AppImage, подпись, generic publish
 ├── public/
 │   ├── data/sample_request.json   # единственная база продуктов
 │   ├── icons/icon-192.png, icon-512.png
 │   ├── favicon.svg
 │   └── manifest.webmanifest
 ├── index.html
-├── .env.example               # пример VITE_DESKTOP_DOWNLOAD_URL для кнопки «Скачать приложение»
+├── .env.example               # примеры VITE_DESKTOP_WINDOWS_DOWNLOAD_URL / VITE_DESKTOP_LINUX_DOWNLOAD_URL
 ├── package.json / package-lock.json
 ├── tsconfig.json / vite.config.ts
 └── .gitignore
@@ -498,13 +536,16 @@ samples/WebDemo/
   (~1,28 МБ); по сети с Brotli передаётся ~1,31 МБ (плюс `index.html` и `sw.js`). WASM остаётся
   interpreted-сборкой (`RunAOTCompilation=false`) и укладывается в бюджет 0,4–5,3 с на уровень.
 - Electron-сборка значительно больше web-версии (~364 МБ папка, ~117 МБ установщик, ~153 МБ zip)
-  из-за Chromium; собран Windows x64-установщик. Доверенный сертификат подписи кода и хостинг
-  update-фида в репозиторий не входят (текущий установщик подписан временным самоподписанным
-  сертификатом); для другой ОС/архитектуры нужна отдельная настройка `electron-builder`.
+  из-за Chromium; Windows x64 собирается локально (`desktop:pack`), Linux x64 AppImage
+  (`desktop:pack:linux`, размер определяется в основном Chromium) — только на Linux/в CI
+  `ubuntu-latest`. Доверенный сертификат подписи кода и хостинг update-фида в репозиторий не входят
+  (текущий установщик подписан временным самоподписанным сертификатом); для другой архитектуры нужна
+  отдельная настройка `electron-builder`.
 - Визуальные и UX-дефолты зафиксированы в ADR-061, визуал реализован в ADR-072, онбординг/звуки/
   мобильный layout/доступность — в ADR-073, кнопка скачивания — в ADR-074, CI/Pages/Release —
-  в ADR-075; для публикации нужно включить GitHub Pages, задать `VITE_DESKTOP_DOWNLOAD_URL` после
-  первого релиза и при необходимости production-сертификат.
+  в ADR-075, Linux AppImage и раздельные ссылки скачивания — в ADR-085; для публикации нужно
+  включить GitHub Pages, задать `VITE_DESKTOP_WINDOWS_DOWNLOAD_URL`/`VITE_DESKTOP_DOWNLOAD_URL` и
+  `VITE_DESKTOP_LINUX_DOWNLOAD_URL` после первого релиза и при необходимости production-сертификат.
 - Это отдельный прототип; `docs/ALGORITHMS.md` не изменялся.
 
 ## Проверка
@@ -596,9 +637,12 @@ production-preview: на 390×844 — онбординг (4 шага, фокус
 на 1280×900 — focus trap меню/онбординга/подтверждения/финиша, возврат фокуса после отмены и закрытия
 песочницы, roving tabindex/стрелки вкладок песочницы, кнопка «Звук» (`aria-pressed`, иконка,
 `compacty-web-sound-v1`: `1`/`0`), `body.reduce-motion` от «Меньше движения», фокус на «В меню» в
-карточке финиша и на карточке уровня после выхода. Кнопка «Скачать приложение» проверена в
-web-preview: без `VITE_DESKTOP_DOWNLOAD_URL` скрыта и без `href`; при сборке с тестовым
-`https://example.com/Compacty-Setup-0.1.0.exe` видима с корректными `href`/`target`/`rel`/title.
+карточке финиша и на карточке уровня после выхода. Две кнопки скачивания проверены в Electron
+production-preview (1280×900 и 390×844): с тестовыми URL обе видимы с корректными
+`href`/`target`/`rel`/title (`Скачать для Windows` и `Скачать для Linux`), на мобильном
+`scrollWidth = 390`; без переменных окружения обе скрыты и без `href`; legacy
+`VITE_DESKTOP_DOWNLOAD_URL` показывает Windows-ссылку, а `javascript:`-URL для Linux отбрасывается;
+ошибок консоли нет.
 Ориентация проверена в Electron production-preview: призраки `Bread Classic` в `WDH`, `DWH`, `WHD`
 со стрелками на гранях, 3 размещённые коробки в разных ориентациях (`3 / 3`) с повёрнутыми
 текстурами/этикетками/стрелками, ошибок консоли нет; расчёт всех 6 ориентаций на `500×350×180`
@@ -617,4 +661,9 @@ NSIS-установщик `release/Compacty-Setup-0.1.0.exe` ~117 МБ, `.blockm
 NSIS `/S /D=<temp>` и smoke установленного `Compacty.exe --smoke-test` (код 0), тихое удаление
 `Uninstall Compacty.exe /S` (каталог удалён), `npm run desktop:update-smoke` (текущий фид → нет
 обновлений; `version: 0.1.1` → `updateAvailable: true`), а также `COMPACTY_REQUIRE_SIGNING=1` без
-сертификата (ранняя ошибка, код 1).
+сертификата (ранняя ошибка, код 1). Для Linux локально на Windows проверено:
+`electron-builder --linux --x64 --dir` (временный output) собрал `linux-unpacked` с исполняемым
+`compacty`, `resources/app.asar` (7 073 424 байт) и `resources/app-update.yml`, а
+`npm run desktop:pack:linux` завершается кодом 1 с подсказкой про Linux/CI; сам AppImage и его
+smoke (`xvfb-run -a ... --appimage-extract-and-run --smoke-test`) выполняются в CI `ubuntu-latest`
+(jobs `desktop-linux` и `linux`).

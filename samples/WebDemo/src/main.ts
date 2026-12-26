@@ -172,7 +172,8 @@ const elements = {
   levelsList: byId<HTMLDivElement>('levels-list'),
   menuSummary: byId<HTMLSpanElement>('menu-summary'),
   sandboxBtn: byId<HTMLButtonElement>('sandbox-btn'),
-  downloadApp: byId<HTMLAnchorElement>('download-app-link'),
+  downloadWindows: byId<HTMLAnchorElement>('download-windows-link'),
+  downloadLinux: byId<HTMLAnchorElement>('download-linux-link'),
   motionToggle: byId<HTMLButtonElement>('motion-toggle'),
   soundToggle: byId<HTMLButtonElement>('sound-toggle'),
   soundToggleIcon: byId<HTMLSpanElement>('sound-toggle-icon'),
@@ -317,7 +318,7 @@ async function init(): Promise<void> {
     });
     bindSceneInput();
     bindUi();
-    setupDownloadLink();
+    setupDownloadLinks();
     applyReducedMotion(readReducedMotionPreference(), false);
     applySoundMuted(readSoundMutedPreference(), false);
     applyMusicEnabled(readMusicEnabledPreference(), false);
@@ -525,26 +526,33 @@ function stopCameraMove(): void {
   }
 }
 
-function setupDownloadLink(): void {
-  const rawUrl = (import.meta.env.VITE_DESKTOP_DOWNLOAD_URL ?? '').trim();
+function applyDownloadLink(link: HTMLAnchorElement, rawUrl: string | undefined): void {
+  const trimmed = (rawUrl ?? '').trim();
   const isDesktopShell =
     window.location.protocol === 'app:' || window.location.protocol === 'file:';
-  if (!rawUrl || isDesktopShell) {
-    elements.downloadApp.classList.add('hidden');
-    elements.downloadApp.removeAttribute('href');
+  if (!trimmed || isDesktopShell) {
+    link.classList.add('hidden');
+    link.removeAttribute('href');
     return;
   }
   try {
-    const url = new URL(rawUrl, window.location.href);
+    const url = new URL(trimmed, window.location.href);
     if (url.protocol !== 'https:' && url.protocol !== 'http:') {
       throw new Error('Неподдерживаемый протокол ссылки на приложение.');
     }
-    elements.downloadApp.href = url.toString();
-    elements.downloadApp.classList.remove('hidden');
+    link.href = url.toString();
+    link.classList.remove('hidden');
   } catch {
-    elements.downloadApp.classList.add('hidden');
-    elements.downloadApp.removeAttribute('href');
+    link.classList.add('hidden');
+    link.removeAttribute('href');
   }
+}
+
+function setupDownloadLinks(): void {
+  const env = import.meta.env;
+  const windowsUrl = env.VITE_DESKTOP_WINDOWS_DOWNLOAD_URL || env.VITE_DESKTOP_DOWNLOAD_URL;
+  applyDownloadLink(elements.downloadWindows, windowsUrl);
+  applyDownloadLink(elements.downloadLinux, env.VITE_DESKTOP_LINUX_DOWNLOAD_URL);
 }
 
 function focusGameArea(): void {

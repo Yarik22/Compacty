@@ -1,6 +1,6 @@
 # Architecture
 
-> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-26, итерация 85). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). Бенчмарк-инфраструктура MVP-11 — §14 (`benchmarks/`). В Phase 4 генерация координат вынесена в `ICandidateGenerator`, состояние палеты — в клонируемый `PalletSearchState`, добавлены `BeamSearchOptimizer`, `LayerBasedOptimizer` и отчёт сравнения `--compare`; стратегия по умолчанию — SurfaceAwareOptimizer (ADR-067), Beam Search ширины 4 (ADR-016) сохранён явной стратегией и в итерации 48 усилен контактной эвристикой, box-top якорями и портфелем эвристик (ADR-047); в итерации 49 добавлен отдельный EMS-генератор `EmptyMaximalSpaceCandidateGenerator` (ADR-048), в итерации 50 — best-fit EMS по остаточному объёму пространства и портфель из трёх профилей `ContactFirst` (ADR-049), в итерации 51 EMS выбран генератором кандидатов по умолчанию (ADR-050). В Phase 5 добавлены правила `food` (ADR-017), `water` (ADR-018) и `fragile` (ADR-019). В итерации 52 добавлен web-first прототип `samples/WebDemo` на TypeScript + Vite + Three.js с ядром, собранным в C# WASM, и тем же JSON-контрактом sidecar-хоста (ADR-051); в итерации 53 JSON-контракт переведён на source-generated `System.Text.Json`, включён полный trimming WASM (бандл ~3,85 МБ вместо ~24,3 МБ), добавлены магнит 25 мм с автопоиском позиции/уровня, понятный HUD и поворот одной кнопкой `R`/`Shift+R` по кругу всех ориентаций (ADR-052); в итерации 54 прототип стал PWA с precache/офлайн-режимом и `.br`/`.gz`-предсжатием (4,43 МБ → 1,26 МБ Brotli), оставлена одна база продуктов, упрощён HUD, добавлены ПКМ-удаление коробки, подтверждение сброса и ручной финиш только после 24/24 (ADR-053); в итерации 55 удалён плавающий контейнер-подсказка и добавлена десктоп-упаковка на Electron 45 (`desktop/main.cjs` с протоколом `app://bundle/`, `@electron/packager`, ASAR, smoke-проверка dev и упакованного `Compacty.exe`) (ADR-054); в итерации 56 удалены отдельный движковый демо-клиент и все связанные с ним материалы (ADR-055); в итерации 57 в WebDemo добавлена подсветка отличий ручной и автоматической раскладок (`src/diff.ts`, допуск 20 мм, максимальное паросочетание, розовые несовпавшие коробки, переключатель «Подсветить отличия» и сводка; ADR-056); в итерации 58 добавлены отображение `PickingPlan` и пошаговая авто-анимация комплектации после завершения (панель плана, чанки, пауза/шаги/скорость, клавиатура; ADR-057); в итерации 59 упрощены карточка финиша (только счёт, статус, «Размещено», «Время» и кнопки) и панель плана (без выбора чанка и строки-подсказки, сокращённые сведения шага), а web-сборка использует только алгоритм по умолчанию `SolveDefault` без `HostOptimizer` и выбора стратегий/генераторов (ADR-058); в итерации 60 удаление коробки переведено на `Ctrl+Z`/«Отменить» (ПКМ больше не удаляет коробку, а перетаскиванием передвигает камеру), удалены подсветка удаляемой коробки и неиспользуемые `pickBox`/`setHighlightedItem` (ADR-059); в итерации 61 Electron-клиент переведён на `electron-builder` с NSIS-установщиком, поддержкой подписи кода через `CSC_LINK`/`CSC_KEY_PASSWORD` и авто-обновлением через `electron-updater` (generic-фид, `latest.yml`/`app-update.yml`) (ADR-060); в итерации 62 утверждены режимы уровней/песочницы и визуальные дефолты, добавлены меню 5 уровней, прогресс `compacty-web-progress-v1`, 50-товарная база (25 SKU × 2, дубликаты подряд) и группировка последовательных дубликатов в `PickingPlanner` (ADR-061); в итерации 63 база уточнена до 70 уникальных товаров (25 прежних + 45 новых, включая 20 малых), кампания — до 9 уровней-отделов от 10 до 150 товаров и 1–2 палет (дубликаты на уровне идут подряд) (ADR-062); в итерации 64 счёт очищен от штрафа за время (таймер остаётся на экране), а сверху справа добавлен дашборд «Следующие» из 5 ближайших позиций с `xN`-группировкой дубликатов и сводкой «N позиций · M товаров» (ADR-063); в итерации 65 введён бонус за качество укладки (ADR-064), в итерации 66 — мультипликативный учёт промежутков между товарами и строка «Промежутки между товарами» в карточке финиша (ADR-065), в итерации 67 — портфель эвристик Beam Search и выбор автораскладки по качеству без глубоких впадин и промежутков (ADR-066), в итерации 68 — стратегия по умолчанию `SurfaceAwareOptimizer` с авто-ориентациями `WDH`/`DWH`, метриками `SurfaceQuality`, столбцовым планировщиком и локальной доводкой (ADR-067), в итерации 69 — чанковая сборка снизу вверх (перестановка только внутри чанка), метрики покрытия площади/периметра палеты, `SurfaceChunkRepair` и оптимизация WASM-бюджета (ADR-068), в итерации 70 — лоадер расчёта автораскладки (ADR-069), в итерации 71 — песочница с выбором палет/товаров и случайной генерацией и оптимизация ручной укладки больших наборов (ADR-070), в итерации 72 — полный UX песочницы: выбор оставшегося товара, удаление произвольной коробки с каскадным возвратом потерявших опору и «Новый набор» без выхода в меню (ADR-071), в итерации 73 — процедурные текстуры коробок и паллет, low-poly склад с динамикой, свет/тени/туман и настройка «Меньше движения» (ADR-072), в итерации 74 — полировка WebDemo: онбординг, процедурные WebAudio-звуки, мобильный layout/touch и доступность модальных окон/фокуса (ADR-073), в итерации 75 — конфигурируемая кнопка «Скачать приложение» (ADR-074), в итерации 76 — GitHub Actions CI, деплой Web/PWA на GitHub Pages и публикация Electron-релиза по тегу (ADR-075), в итерации 77 — стрелки ориентации на призраке и поворот текстуры коробки вместе с ориентацией (ADR-076), в итерации 78 — плашка ограничений food/water/fragile в карточке текущего товара (ADR-077), в итерации 79 — разметка каталога тегами food/water/fragile и учёт стековых ограничений в `SurfaceColumnPlanner` (ADR-078), в итерации 80 — подсказка причины запрета для красного призрака (ADR-079), в итерации 81 — прицельная позиция остаётся красной при запрете food/water/fragile и сокращённый текст fragile (ADR-080), в итерации 82 — спиннер лоадеров продолжает вращаться при «Меньше движения» (ADR-081), в итерации 83 — мобильные touch-жесты: перетаскивание предмета с коробки, камера с пустого места и двумя пальцами (ADR-082), в итерации 84 — призрак виден сразу без касания, drag коробки/призрака, зум щипком и поворот камеры одним пальцем вне коробки (ADR-083), в итерации 85 — фоновая музыка, WASD-камера в ограниченной области вместо ПКМ и крыша склада (ADR-084).
+> **Статус:** архитектура согласована и синхронизирована с реализацией MVP (обновлено 2026-12-26, итерация 86). Требования — из брифа и ответов заказчика; закрыты Q-01…Q-15 (см. `DECISIONS.md`). Бенчмарк-инфраструктура MVP-11 — §14 (`benchmarks/`). В Phase 4 генерация координат вынесена в `ICandidateGenerator`, состояние палеты — в клонируемый `PalletSearchState`, добавлены `BeamSearchOptimizer`, `LayerBasedOptimizer` и отчёт сравнения `--compare`; стратегия по умолчанию — SurfaceAwareOptimizer (ADR-067), Beam Search ширины 4 (ADR-016) сохранён явной стратегией и в итерации 48 усилен контактной эвристикой, box-top якорями и портфелем эвристик (ADR-047); в итерации 49 добавлен отдельный EMS-генератор `EmptyMaximalSpaceCandidateGenerator` (ADR-048), в итерации 50 — best-fit EMS по остаточному объёму пространства и портфель из трёх профилей `ContactFirst` (ADR-049), в итерации 51 EMS выбран генератором кандидатов по умолчанию (ADR-050). В Phase 5 добавлены правила `food` (ADR-017), `water` (ADR-018) и `fragile` (ADR-019). В итерации 52 добавлен web-first прототип `samples/WebDemo` на TypeScript + Vite + Three.js с ядром, собранным в C# WASM, и тем же JSON-контрактом sidecar-хоста (ADR-051); в итерации 53 JSON-контракт переведён на source-generated `System.Text.Json`, включён полный trimming WASM (бандл ~3,85 МБ вместо ~24,3 МБ), добавлены магнит 25 мм с автопоиском позиции/уровня, понятный HUD и поворот одной кнопкой `R`/`Shift+R` по кругу всех ориентаций (ADR-052); в итерации 54 прототип стал PWA с precache/офлайн-режимом и `.br`/`.gz`-предсжатием (4,43 МБ → 1,26 МБ Brotli), оставлена одна база продуктов, упрощён HUD, добавлены ПКМ-удаление коробки, подтверждение сброса и ручной финиш только после 24/24 (ADR-053); в итерации 55 удалён плавающий контейнер-подсказка и добавлена десктоп-упаковка на Electron 45 (`desktop/main.cjs` с протоколом `app://bundle/`, `@electron/packager`, ASAR, smoke-проверка dev и упакованного `Compacty.exe`) (ADR-054); в итерации 56 удалены отдельный движковый демо-клиент и все связанные с ним материалы (ADR-055); в итерации 57 в WebDemo добавлена подсветка отличий ручной и автоматической раскладок (`src/diff.ts`, допуск 20 мм, максимальное паросочетание, розовые несовпавшие коробки, переключатель «Подсветить отличия» и сводка; ADR-056); в итерации 58 добавлены отображение `PickingPlan` и пошаговая авто-анимация комплектации после завершения (панель плана, чанки, пауза/шаги/скорость, клавиатура; ADR-057); в итерации 59 упрощены карточка финиша (только счёт, статус, «Размещено», «Время» и кнопки) и панель плана (без выбора чанка и строки-подсказки, сокращённые сведения шага), а web-сборка использует только алгоритм по умолчанию `SolveDefault` без `HostOptimizer` и выбора стратегий/генераторов (ADR-058); в итерации 60 удаление коробки переведено на `Ctrl+Z`/«Отменить» (ПКМ больше не удаляет коробку, а перетаскиванием передвигает камеру), удалены подсветка удаляемой коробки и неиспользуемые `pickBox`/`setHighlightedItem` (ADR-059); в итерации 61 Electron-клиент переведён на `electron-builder` с NSIS-установщиком, поддержкой подписи кода через `CSC_LINK`/`CSC_KEY_PASSWORD` и авто-обновлением через `electron-updater` (generic-фид, `latest.yml`/`app-update.yml`) (ADR-060); в итерации 62 утверждены режимы уровней/песочницы и визуальные дефолты, добавлены меню 5 уровней, прогресс `compacty-web-progress-v1`, 50-товарная база (25 SKU × 2, дубликаты подряд) и группировка последовательных дубликатов в `PickingPlanner` (ADR-061); в итерации 63 база уточнена до 70 уникальных товаров (25 прежних + 45 новых, включая 20 малых), кампания — до 9 уровней-отделов от 10 до 150 товаров и 1–2 палет (дубликаты на уровне идут подряд) (ADR-062); в итерации 64 счёт очищен от штрафа за время (таймер остаётся на экране), а сверху справа добавлен дашборд «Следующие» из 5 ближайших позиций с `xN`-группировкой дубликатов и сводкой «N позиций · M товаров» (ADR-063); в итерации 65 введён бонус за качество укладки (ADR-064), в итерации 66 — мультипликативный учёт промежутков между товарами и строка «Промежутки между товарами» в карточке финиша (ADR-065), в итерации 67 — портфель эвристик Beam Search и выбор автораскладки по качеству без глубоких впадин и промежутков (ADR-066), в итерации 68 — стратегия по умолчанию `SurfaceAwareOptimizer` с авто-ориентациями `WDH`/`DWH`, метриками `SurfaceQuality`, столбцовым планировщиком и локальной доводкой (ADR-067), в итерации 69 — чанковая сборка снизу вверх (перестановка только внутри чанка), метрики покрытия площади/периметра палеты, `SurfaceChunkRepair` и оптимизация WASM-бюджета (ADR-068), в итерации 70 — лоадер расчёта автораскладки (ADR-069), в итерации 71 — песочница с выбором палет/товаров и случайной генерацией и оптимизация ручной укладки больших наборов (ADR-070), в итерации 72 — полный UX песочницы: выбор оставшегося товара, удаление произвольной коробки с каскадным возвратом потерявших опору и «Новый набор» без выхода в меню (ADR-071), в итерации 73 — процедурные текстуры коробок и паллет, low-poly склад с динамикой, свет/тени/туман и настройка «Меньше движения» (ADR-072), в итерации 74 — полировка WebDemo: онбординг, процедурные WebAudio-звуки, мобильный layout/touch и доступность модальных окон/фокуса (ADR-073), в итерации 75 — конфигурируемая кнопка «Скачать приложение» (ADR-074), в итерации 76 — GitHub Actions CI, деплой Web/PWA на GitHub Pages и публикация Electron-релиза по тегу (ADR-075), в итерации 77 — стрелки ориентации на призраке и поворот текстуры коробки вместе с ориентацией (ADR-076), в итерации 78 — плашка ограничений food/water/fragile в карточке текущего товара (ADR-077), в итерации 79 — разметка каталога тегами food/water/fragile и учёт стековых ограничений в `SurfaceColumnPlanner` (ADR-078), в итерации 80 — подсказка причины запрета для красного призрака (ADR-079), в итерации 81 — прицельная позиция остаётся красной при запрете food/water/fragile и сокращённый текст fragile (ADR-080), в итерации 82 — спиннер лоадеров продолжает вращаться при «Меньше движения» (ADR-081), в итерации 83 — мобильные touch-жесты: перетаскивание предмета с коробки, камера с пустого места и двумя пальцами (ADR-082), в итерации 84 — призрак виден сразу без касания, drag коробки/призрака, зум щипком и поворот камеры одним пальцем вне коробки (ADR-083), в итерации 85 — фоновая музыка, WASD-камера в ограниченной области вместо ПКМ и крыша склада (ADR-084), в итерации 86 — Linux AppImage, раздельные ссылки скачивания Windows/Linux и Linux-джобы workflow (ADR-085).
 > Язык и технологическая основа утверждены (C# / .NET, Q-01). Контракты в разделах 5, 7–11 соответствуют коду `src/Compacty.Palletization`; расширения, помеченные «план», в MVP не реализованы.
 
 ## 1. Принципы
@@ -748,7 +748,7 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   `registration.update()` и перезагружает страницу по `controllerchange`, если страницей уже управлял
   старый SW, чтобы новая сборка подхватывалась без ручной чистки кэша; при протоколе не `http(s)`
   (Electron `app://`) регистрация пропускается.
-- **Десктоп-упаковка (Electron, ADR-054/ADR-060).** Tauri не используется из-за отсутствия
+- **Десктоп-упаковка (Electron, ADR-054/ADR-060/ADR-085).** Tauri не используется из-за отсутствия
   Rust-тулчейна в окружении; выбран Electron 45 (`desktop/main.cjs`) с `electron-builder` 26.18.0
   (`electron-builder.config.cjs`). Main-процесс регистрирует привилегированную схему `app://bundle/`
   (`standard`, `secure`, `supportFetchAPI`, `corsEnabled`, `stream`) и отдаёт файлы из `dist/` (в
@@ -766,7 +766,15 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   `release/Compacty-win32-x64`. Артефакты: `release/Compacty-win32-x64/Compacty.exe` (ASAR ~6,5 МБ;
   папка ~364 МБ из-за Chromium), `release/Compacty-Setup-0.1.0.exe` (~117 МБ),
   `Compacty-Setup-0.1.0.exe.blockmap`, `release/latest.yml`, `resources/app-update.yml`, zip ~153 МБ
-  (`release/` в `.gitignore`).
+  (`release/` в `.gitignore`). Linux (ADR-085): `linux.target = AppImage (x64)`,
+  `icon: 'desktop/icon.png'` (512×512 PNG), `category: 'Game'`, `executableName: 'compacty'`,
+  `syncDesktopName: true` (`desktopName: 'compacty.desktop'` в `package.json`),
+  `artifactName: 'Compacty-${version}-${arch}.${ext}'` → `Compacty-0.1.0-x86_64.AppImage`;
+  `scripts/package-desktop-linux.mjs` (`desktop:pack:linux`/`desktop:build:linux`) запускает
+  `--linux AppImage --x64 --publish never`, проверяет наличие AppImage и `latest-linux.yml`
+  (версия и имя файла) и выставляет `chmod 755`. В AppImage встраиваются `app-update.yml`,
+  `.desktop`-запись и иконка; AppRun из electron-builder 26 сам добавляет `--no-sandbox`, если
+  `unshare -Ur` недоступен. Собирать AppImage можно только на Linux (CI `ubuntu-latest`).
 - **Подпись кода и авто-обновление (ADR-060).** `electron-builder` подписывает `Compacty.exe`,
   uninstaller и установщик через `signtool.exe`, если заданы `CSC_LINK`/`CSC_KEY_PASSWORD` (или
   `WIN_CSC_LINK`/`WIN_CSC_KEY_PASSWORD`); опционально `COMPACTY_PUBLISHER_NAME`,
@@ -782,7 +790,9 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   `quitAndInstall(false, true)`. Обновление проверяется по SHA-512 и подписи (если в `app-update.yml`
   есть `publisherName`). `--update-smoke-test` + `--smoke-out` и `scripts/smoke-update.mjs`
   (`desktop:update-smoke`) проверяют локальный generic-фид: текущий `latest.yml` → обновлений нет,
-  подменённый `version: 0.1.1` → `updateAvailable: true`. `scripts/smoke-desktop.mjs` и
+  подменённый `version: 0.1.1` → `updateAvailable: true`. Для Linux в релиз публикуется
+  `latest-linux.yml`, а `electron-updater` обновляет AppImage из того же generic-фида (ADR-085);
+  автоматизированный `desktop:update-smoke` для Linux пока не добавлен. `scripts/smoke-desktop.mjs` и
   `--smoke-test` запускают скрытое окно, ждут загрузку (протокол `app:`, `loadingVisible: false`,
   `menuVisible: true`, 9 уровней, 1 открыт / 8 закрыты, `sandboxDisabled: true`) и пишут JSON-результат;
   проверено для dev, упакованной папки и установленного из NSIS приложения (код 0).
@@ -967,11 +977,15 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   масштабом. Touch-события обрабатываются отдельно от мыши: capture-listener на `pointerdown` до
   `OrbitControls` определяет старт на коробке/призраке, drag обновляет призрак через `scheduleHover`,
   `pointercancel`/смена уровня/меню/финиш/сброс вызывают `resetTouchGestures`; `showDefaultGhost`
-  показывает призрак на первой паллете сразу при старте (и после онбординга/смены типа/поворота). В футере меню — ссылка `#download-app-link`
-  («Скачать приложение», `target="_blank"`, `rel="noopener noreferrer"`), скрытая по умолчанию;
-  `setupDownloadLink()` читает `VITE_DESKTOP_DOWNLOAD_URL` (`ImportMetaEnv` в `vite-env.d.ts`,
-  шаблон `.env.example`), валидирует `http(s)`-URL и показывает кнопку только в веб-версии; без
-  переменной/при ошибке и в Electron (`app:`/`file:`) она остаётся скрытой (ADR-074).
+  показывает призрак на первой паллете сразу при старте (и после онбординга/смены типа/поворота). В футере меню — две независимые ссылки скачивания (ADR-085):
+  `#download-windows-link` («⬇ Скачать для Windows», `title` «…для Windows x64») и
+  `#download-linux-link` («⬇ Скачать для Linux», `title` «…для Linux x64 (AppImage)»),
+  `target="_blank"`, `rel="noopener noreferrer"`, скрытые по умолчанию и без `href`.
+  `setupDownloadLinks()`/`applyDownloadLink()` читают `VITE_DESKTOP_WINDOWS_DOWNLOAD_URL` (с
+  запасным legacy `VITE_DESKTOP_DOWNLOAD_URL`, ADR-074) и `VITE_DESKTOP_LINUX_DOWNLOAD_URL`
+  (`ImportMetaEnv` в `vite-env.d.ts`, шаблон `.env.example`), валидируют `http(s)`-URL и показывают
+  ссылки только в веб-версии; без переменной/при ошибке и в Electron (`app:`/`file:`) они остаются
+  скрытыми.
 - **Ориентация коробок и призрака (ADR-076).** `PackingScene` хранит `typeSizes` из
   `request.itemTypes`; `BoxGeometry` строится по исходным габаритам (X=W, Y=H, Z=D), а меш и рёбра
   поворачиваются кватернионом `orientationQuaternion(orientation)` (буквы ориентации отображаются
@@ -1006,24 +1020,33 @@ PalletizationResult { Status, FinalLayout, Evaluation, PickingPlan, Unplaced,
   красным на прицеле с подсказкой причины (ADR-079). Магнит/автопоиск валидной позиции сохранён для
   промахов, опоры, занятого места и границ; текст `fragile` сокращён до «только вертикально, нельзя
   на бок или торец».
-- **CI и публикация (`.github/workflows/`, ADR-075).** `ci.yml` (push `master`/`main`, PR,
+- **CI и публикация (`.github/workflows/`, ADR-075/ADR-085).** `ci.yml` (push `master`/`main`, PR,
   `workflow_dispatch`) запускает `core` (ubuntu: setup-dotnet 11.0.x + кэш, `dotnet restore`,
   `dotnet test` Debug/Release), `web` (ubuntu: wasm-tools, setup-node 24 + кэш npm, `npm ci`,
-  `verify:auto-layout`, `npm run build` с `VITE_DESKTOP_DOWNLOAD_URL` из repository variable,
-  artifact `web-demo-dist`) и `desktop` (windows-latest: скачивает `dist`, `npm ci`,
-  `desktop:smoke`). `pages.yml` собирает Web/PWA, создаёт `dist/.nojekyll` (Jekyll не должен
-  трогать `wasm/_framework`), загружает artifact через `configure-pages@v5` +
+  `verify:auto-layout`, `npm run build` с `VITE_DESKTOP_WINDOWS_DOWNLOAD_URL`,
+  `VITE_DESKTOP_DOWNLOAD_URL` и `VITE_DESKTOP_LINUX_DOWNLOAD_URL` из repository variables,
+  artifact `web-demo-dist`), `desktop` (windows-latest: скачивает `dist`, `npm ci`,
+  `desktop:smoke`) и `desktop-linux` (ubuntu-latest, `needs: web`: скачивает `dist`, `npm ci`,
+  `desktop:pack:linux`, smoke AppImage под `xvfb-run -a` с `--appimage-extract-and-run --smoke-test`,
+  artifact `compacty-linux`). `pages.yml` собирает Web/PWA, создаёт `dist/.nojekyll` (Jekyll не
+  должен трогать `wasm/_framework`), загружает artifact через `configure-pages@v5` +
   `upload-pages-artifact@v3` и деплоит `deploy-pages@v4` в environment `github-pages` при
-  `permissions: pages: write, id-token: write`. `release.yml` по тегу `v*` или вручную собирает
-  Windows-установщик с `COMPACTY_UPDATE_URL=https://github.com/<owner>/<repo>/releases/latest/download/`,
+  `permissions: pages: write, id-token: write`. `release.yml` по тегу `v*` или вручную: job
+  `release` (windows-latest) собирает Windows-установщик с
+  `COMPACTY_UPDATE_URL=https://github.com/<owner>/<repo>/releases/latest/download/`,
   опциональными secrets `CSC_LINK`/`CSC_KEY_PASSWORD` и variables `COMPACTY_PUBLISHER_NAME`/
   `COMPACTY_REQUIRE_SIGNING`, выгружает artifact `compacty-windows` и публикует
-  `Compacty-Setup-*.exe`, `.blockmap`, `latest.yml` в GitHub Release через `gh` с `GITHUB_TOKEN`.
-  Для публичной кнопки скачивания используется repository variable `VITE_DESKTOP_DOWNLOAD_URL`
-  (URL последнего релиза); реальный запуск Actions требует GitHub remote и настройки Pages/Variables.
+  `Compacty-Setup-*.exe`, `.blockmap`, `latest.yml` в GitHub Release через `gh` с `GITHUB_TOKEN`;
+  job `linux` (`ubuntu-latest`, `needs: release`) собирает Web/PWA и AppImage
+  (`desktop:pack:linux` с тем же `COMPACTY_UPDATE_URL`), прогоняет smoke AppImage и добавляет в
+  релиз `Compacty-*-x86_64.AppImage` и `latest-linux.yml` (artifact `compacty-linux`).
+  Для публичных кнопок скачивания используются repository variables `VITE_DESKTOP_LINUX_DOWNLOAD_URL`
+  и `VITE_DESKTOP_WINDOWS_DOWNLOAD_URL` (или прежняя `VITE_DESKTOP_DOWNLOAD_URL` для Windows) с URL
+  последнего релиза; реальный запуск Actions требует GitHub remote и настройки Pages/Variables.
 - **Ограничения.** По сети с Brotli передаётся ~1,31 МБ (плюс `index.html` и `sw.js`); Electron-пакет
-  занимает ~364 МБ в папке (~117 МБ NSIS-установщик, ~153 МБ zip) из-за Chromium; собран только
-  Windows x64. Доверенный сертификат подписи кода и хостинг update-фида в репозиторий не входят
+  занимает ~364 МБ в папке (~117 МБ NSIS-установщик, ~153 МБ zip) из-за Chromium; Windows x64
+  собирается локально (`desktop:pack`), Linux x64 AppImage — в CI на `ubuntu-latest`
+  (`desktop:pack:linux`), локально на Windows AppImage не собирается. Доверенный сертификат подписи кода и хостинг update-фида в репозиторий не входят
   (текущий установщик подписан временным самоподписанным сертификатом). Ядро не менялось;
   JSON-контракт хоста (source-gen DTO) покрыт тестами `Host/`.
 
@@ -1074,10 +1097,11 @@ samples/WebDemo/                          # web-first PWA + Electron: TypeScript
   wasm.ts, types.ts, sandbox.ts, sandboxSetup.ts, audio.ts, onboarding.ts, styles.css
                                            # уровни, прогресс, магнит, отличия, план, песочница, текстуры/склад,
                                            # звук, онбординг, Three.js
-  desktop/main.cjs, desktop/icon.ico        # Electron: app://bundle, окно, безопасность, авто-обновление, smoke, иконка
-  scripts/build-wasm.mjs, pwa-postbuild.mjs, serve-dist.mjs, smoke-desktop.mjs, smoke-update.mjs, package-desktop.mjs,
-  scripts/verify-auto-layout.mjs             # приёмка качества 9 уровней (пороги V1 + исключения)
-  electron-builder.config.cjs              # NSIS, ASAR, files, подпись (signtool), generic publish
+  desktop/main.cjs, desktop/icon.ico, desktop/icon.png  # Electron: app://bundle, окно, безопасность, авто-обновление, smoke, иконки
+  scripts/build-wasm.mjs, pwa-postbuild.mjs, serve-dist.mjs, smoke-desktop.mjs, smoke-update.mjs,
+  scripts/package-desktop.mjs, package-desktop-linux.mjs, verify-auto-layout.mjs
+                                           # упаковка NSIS/AppImage и приёмка качества 9 уровней
+  electron-builder.config.cjs              # NSIS, AppImage (Linux), ASAR, files, подпись (signtool), generic publish
   public/data/sample_request.json          # единственная база продуктов
   public/manifest.webmanifest, public/icons/icon-192.png, icon-512.png  # PWA-манифест и иконки
   index.html, package.json, tsconfig.json, vite.config.ts, README.md, .env.example

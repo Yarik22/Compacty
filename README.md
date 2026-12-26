@@ -2,11 +2,11 @@
 
 Независимое от игровых движков и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-26, итерация 85). Библиотека `Compacty.Palletization`
+> **Статус:** MVP реализован (обновлено 2026-12-26, итерация 86). Библиотека `Compacty.Palletization`
 > (`net11.0`, без внешних зависимостей) и 207 тестов готовы и проходят в Debug и Release. Sidecar-хост
 > `Compacty.Palletization.Host` (JSON-контракт, `--optimizer`, `--generator ep|ems`, `--layout`)
 > и web-first приложение `samples/WebDemo` — TypeScript + Vite + Three.js + C# WASM, PWA с
-> офлайн-режимом и `.br`/`.gz`-предсжатием, а также Electron 45-упаковка (ADR-051…ADR-084).
+> офлайн-режимом и `.br`/`.gz`-предсжатием, а также Electron 45-упаковка (ADR-051…ADR-085).
 > В итерации 53 JSON-контракт переведён на source-generated `System.Text.Json`, включён полный
 > trimming: WASM-бандл ~4,1 МБ (15 файлов) вместо ~24,3 МБ. В итерациях 54–55: одна база продуктов
 > `sample_request.json` (70 уникальных товаров, включая 20 малых; `docs/PACK_SIZES.md`, веса
@@ -58,7 +58,8 @@
 > (ADR-082); в итерации 84 — призрак виден сразу без касания, drag коробки/призрака, зум щипком
 > двумя пальцами и поворот камеры одним пальцем вне коробки (ADR-083); в итерации 85 — фоновая
 > спокойная музыка с тумблером, WASD-перемещение камеры в ограниченной области вместо ПКМ и крыша
-> склада (ADR-084).
+> склада (ADR-084); в итерации 86 — Linux AppImage, две кнопки скачивания (Windows/Linux) и
+> Linux-джобы workflow (ADR-085).
 > Бенчмарк-инфраструктура
 > (`benchmarks/`, baseline M-01…M-09, ≤ 10 с), явные стратегии Beam Search ширины 4
 > (ADR-016/ADR-047), Layer-Based и EMS-генератор по умолчанию (ADR-048…ADR-050) готовы;
@@ -202,8 +203,10 @@ npm run preview    # статический сервер dist с Accept-Encoding
 npm run desktop    # запуск собранного dist/ в Electron
 npm run desktop:smoke  # скрытая smoke-проверка Electron (app://, WASM, данные)
 npm run desktop:pack   # electron-builder: папка Compacty-win32-x64 + NSIS-установщик + latest.yml
+npm run desktop:pack:linux  # electron-builder (только Linux/CI): Compacty-<version>-x86_64.AppImage + latest-linux.yml
 npm run desktop:update-smoke  # проверка авто-обновления на локальном update-фиде
 npm run desktop:build  # build + desktop:pack
+npm run desktop:build:linux  # build + desktop:pack:linux (Linux/CI)
 ```
 
 В прототипе одна база продуктов `sample_request.json` (70 уникальных товаров, включая 20 малых;
@@ -246,10 +249,13 @@ npm run desktop:build  # build + desktop:pack
 на телефоне призрак появляется сразу на паллете без касания; короткий тап по коробке/призраку
 ставит предмет, перетаскивание коробки/призрака двигает его, зажатие одного пальца вне коробки
 вращает камеру, два пальца — стандартный щипок-масштаб и панорама (ADR-083); модальные окна удерживают фокус, вкладки песочницы управляются стрелками, а
-прогресс/панели имеют ARIA-атрибуты. В футере меню есть кнопка **«Скачать приложение»**
-(`#download-app-link`): она показывается только в веб-версии и только если при сборке задана
-переменная `VITE_DESKTOP_DOWNLOAD_URL` с прямой http(s)-ссылкой на установщик (шаблон —
-`samples/WebDemo/.env.example`); без ссылки и внутри Electron она скрыта. Коробка строится из
+прогресс/панели имеют ARIA-атрибуты. В футере меню есть две независимые кнопки скачивания
+(ADR-085): **«Скачать для Windows»** (`#download-windows-link`, читает
+`VITE_DESKTOP_WINDOWS_DOWNLOAD_URL`, запасная — прежняя `VITE_DESKTOP_DOWNLOAD_URL`) и
+**«Скачать для Linux»** (`#download-linux-link`, `VITE_DESKTOP_LINUX_DOWNLOAD_URL`). Каждая
+показывается только в веб-версии и только если при сборке задана прямая http(s)-ссылка на
+установщик/AppImage (шаблон — `samples/WebDemo/.env.example`); без ссылки и внутри Electron они
+скрыты. Коробка строится из
 исходных габаритов типа и поворачивается кватернионом ориентации (`WDH`/`DWH`/…), поэтому текстура
 со скотчем, этикеткой и стрелками поворачивается вместе с товаром; на призраке показаны стрелки
 ориентации на боковых и верхней гранях. В карточке текущего товара для предметов с тегами
@@ -273,7 +279,7 @@ Three.js (палеты, коробки, призрак, орбитальная �
 место (включая другие уровни палеты), при уводе курсора за палету прижимает призрак к краю; жёлтый
 призрак — примагничен, зелёный — сетка, красный — нельзя; ход проверяется клиентской геометрией по
 тем же правилам, а итоговая оценка/валидация раскладки — `EvaluateLayout` C# WASM. **Ctrl+Z** (или «Отменить») убирает последнюю коробку и возвращает товар
-в текущие; **ПКМ** с перетаскиванием передвигает камеру (клик ПКМ коробку не удаляет), **ЛКМ** с
+в текущие; **WASD** двигает камеру в ограниченной области (ПКМ-панорама отключена, ADR-084), **ЛКМ** с
 перетаскиванием вращает камеру, колесо — масштаб; **Завершить** активна только после размещения
 всех товаров уровня и запускается вручную
 (автозавершения нет), после неё — счёт, рекорд уровня в `compacty-web-progress-v1`, открытие
@@ -287,7 +293,8 @@ Three.js (палеты, коробки, призрак, орбитальная �
 `release/Compacty-win32-x64/Compacty.exe` (ASAR ~6,5 МБ; папка ~364 МБ из-за Chromium, zip ~153 МБ),
 NSIS-установщик `release/Compacty-Setup-0.1.0.exe` (~117 МБ), `.blockmap` и `latest.yml`; подпись
 кода включается через `CSC_LINK`/`CSC_KEY_PASSWORD`, авто-обновление использует `electron-updater` и
-generic-фид (`COMPACTY_UPDATE_URL`); Electron выбран вместо Tauri, так как Rust-тулчейн в окружении
+generic-фид (`COMPACTY_UPDATE_URL`); `desktop:pack:linux` (только Linux/CI) собирает
+`release/Compacty-0.1.0-x86_64.AppImage` и `latest-linux.yml` (ADR-085). Electron выбран вместо Tauri, так как Rust-тулчейн в окружении
 отсутствует. Подробности, архитектура и ограничения — в
 [samples/WebDemo/README.md](samples/WebDemo/README.md).
 
@@ -298,21 +305,31 @@ generic-фид (`COMPACTY_UPDATE_URL`); Electron выбран вместо Tauri
 - **`ci.yml`** — на push в `master`/`main`, pull request и ручной запуск:
   - `core`: `dotnet restore` + `dotnet test Compacty.slnx` в Debug и Release (ubuntu-latest);
   - `web`: `wasm-tools`, `npm ci`, `npm run verify:auto-layout`, `npm run build` (с
-    `VITE_DESKTOP_DOWNLOAD_URL` из repository variable) и artifact `web-demo-dist`;
-  - `desktop`: на windows-latest скачивает `dist` и запускает `npm run desktop:smoke`.
+    `VITE_DESKTOP_WINDOWS_DOWNLOAD_URL`, `VITE_DESKTOP_DOWNLOAD_URL` и
+    `VITE_DESKTOP_LINUX_DOWNLOAD_URL` из repository variables) и artifact `web-demo-dist`;
+  - `desktop`: на windows-latest скачивает `dist` и запускает `npm run desktop:smoke`;
+  - `desktop-linux`: на ubuntu-latest скачивает `dist`, собирает AppImage
+    (`npm run desktop:pack:linux`), прогоняет smoke под `xvfb-run -a` (`--appimage-extract-and-run
+    --smoke-test`) и выгружает artifact `compacty-linux`.
 - **`pages.yml`** — сборка Web/PWA и деплой на **GitHub Pages** через
   `actions/upload-pages-artifact` + `actions/deploy-pages` (с `.nojekyll` для `wasm/_framework`).
   В настройках репозитория нужно выбрать Settings → Pages → Source: **GitHub Actions**.
-- **`release.yml`** — по тегу `v*` (или вручную с указанием тега) собирает Windows NSIS-установщик
-  (`npm run desktop:pack`) с `COMPACTY_UPDATE_URL=https://github.com/<owner>/<repo>/releases/latest/download/`
-  и публикует в GitHub Releases `Compacty-Setup-*.exe`, `.blockmap` и `latest.yml`.
+- **`release.yml`** — по тегу `v*` (или вручную с указанием тега): job `release` на windows-latest
+  собирает Windows NSIS-установщик (`npm run desktop:pack`) с
+  `COMPACTY_UPDATE_URL=https://github.com/<owner>/<repo>/releases/latest/download/` и публикует в
+  GitHub Releases `Compacty-Setup-*.exe`, `.blockmap` и `latest.yml`; job `linux` на ubuntu-latest
+  (`needs: release`) собирает AppImage (`npm run desktop:pack:linux`), прогоняет smoke под
+  `xvfb-run` и добавляет в тот же релиз `Compacty-*-x86_64.AppImage` и `latest-linux.yml`.
 
-После первого релиза добавьте repository variable
-`VITE_DESKTOP_DOWNLOAD_URL=https://github.com/<owner>/<repo>/releases/latest/download/Compacty-Setup-0.1.0.exe`
-(меняя версию вместе с `package.json`) и перезапустите Pages deploy — появится кнопка «Скачать
-приложение». Для подписи сборки задайте secrets `CSC_LINK`/`CSC_KEY_PASSWORD` и при необходимости
-repository variable `COMPACTY_REQUIRE_SIGNING=1`. Пока remote/Settings не настроены, workflows
-подготовлены и проверены локально, но реальный запуск Actions ещё не выполнялся.
+После первого релиза добавьте repository variables
+`VITE_DESKTOP_WINDOWS_DOWNLOAD_URL=https://github.com/<owner>/<repo>/releases/latest/download/Compacty-Setup-0.1.0.exe`
+(или прежнюю `VITE_DESKTOP_DOWNLOAD_URL`) и
+`VITE_DESKTOP_LINUX_DOWNLOAD_URL=https://github.com/<owner>/<repo>/releases/latest/download/Compacty-0.1.0-x86_64.AppImage`
+(меняя версию вместе с `package.json`) и перезапустите Pages deploy — появятся кнопки «Скачать для
+Windows» и «Скачать для Linux» (независимо друг от друга). Для подписи Windows-сборки задайте secrets
+`CSC_LINK`/`CSC_KEY_PASSWORD` и при необходимости repository variable `COMPACTY_REQUIRE_SIGNING=1`.
+Пока remote/Settings не настроены, workflows подготовлены и проверены локально, но реальный запуск
+Actions ещё не выполнялся.
 
 ## Бенчмарки
 
@@ -577,9 +594,10 @@ Compacty/
   «Звук» (`1`/`0`, иконка/`aria-pressed`), `body.reduce-motion`, focus trap меню/онбординга/
   подтверждения/финиша, roving tabindex вкладок песочницы, мобильные размеры (HUD 153 px, тулбар
   108 px, «Следующие» 79 px над тулбаром), поворот `500×350×180 → 350×500×180`, установка касанием
-  `1 / 10` с `aria-valuenow=1`. Кнопка «Скачать приложение» проверена в web-preview: без
-  `VITE_DESKTOP_DOWNLOAD_URL` скрыта и без `href`; при сборке с тестовым URL
-  `https://example.com/Compacty-Setup-0.1.0.exe` видима с корректными `href`/`target`/`rel`.
+  `1 / 10` с `aria-valuenow=1`. Две кнопки скачивания проверены в Electron production-preview
+  (1280×900 и 390×844): с тестовыми URL обе видимы с корректными `href`/`title`/`target`/`rel`, на
+  мобильном `scrollWidth = 390`; без переменных окружения обе скрыты и без `href`; legacy
+  `VITE_DESKTOP_DOWNLOAD_URL` показывает Windows-ссылку, а `javascript:`-URL для Linux отбрасывается.
   Ориентация проверена в Electron production-preview: призраки `Bread Classic` в `WDH`, `DWH`, `WHD`
   с стрелками на гранях; 3 размещённые коробки в разных ориентациях (`3 / 3`) с повёрнутыми
   текстурами/этикетками; расчёт всех 6 ориентаций на `500×350×180` совпадает с `applyOrientation`.
@@ -605,7 +623,10 @@ Compacty/
   включение пишет `1` и запускает следующий такт. WASD: удержание `D` меняет кадр (diff 93,3%), на
   границе области diff 0; `W` меняет (diff 87,4%); ПКМ-перетаскивание diff 0. Крыша видна на
   наклонном ракурсе (фермы, прогоны, светильники), а камера над крышей ограничивается высотой
-  5,35 м — паллеты остаются видны.
+  5,35 м — паллеты остаются видны. Linux-упаковка: локально на Windows
+  `electron-builder --linux --x64 --dir` (временный output) собрал `linux-unpacked` с исполняемым
+  `compacty`, ASAR 7 073 424 байт и `resources/app-update.yml`; сам AppImage и его smoke выполняются
+  в CI `ubuntu-latest` (jobs `desktop-linux`/`linux`), локально на Windows AppImage не собирается.
   `npm run desktop:smoke`
   (меню `menuVisible:true`, 9 уровней, 1 открыт / 8 закрыты, кнопка песочницы активна),
   `desktop:pack` (папка `Compacty-win32-x64`, NSIS-установщик `Compacty-Setup-0.1.0.exe` ~117 МБ,
@@ -617,11 +638,12 @@ Compacty/
   `npm run desktop:update-smoke` (текущий фид → `updateAvailable: false`, подменённый `version: 0.1.1`
   → `updateAvailable: true`) и `COMPACTY_REQUIRE_SIGNING=1` без сертификата (ранняя ошибка, код 1).
   `PickingPlanner` изменён для группировки последовательных дубликатов; все 207 тестов проходят
-  (Debug и Release). Ограничения: Electron-сборка только Windows x64; доверенный сертификат подписи
+  (Debug и Release). Ограничения: Windows x64 собирается локально (`desktop:pack`), Linux x64
+  AppImage — в CI (`desktop:pack:linux`, `ubuntu-latest`); доверенный сертификат подписи
   кода и хостинг update-фида не входят в репозиторий (текущий установщик подписан временным
   самоподписанным сертификатом); workflows CI/Pages/Release подготовлены в `.github/workflows/`,
-  но требуют push в GitHub-репозиторий, включения Pages и настройки variables/secrets; публичная
-  ссылка на установщик и production-подпись остаются настройками репозитория.
+  но требуют push в GitHub-репозиторий, включения Pages и настройки variables/secrets; публичные
+  ссылки на установщик/AppImage и production-подпись остаются настройками репозитория.
 - **Бенчмарки (MVP-11):** `benchmarks/Compacty.Palletization.Benchmarks` — BenchmarkDotNet и
   `--baseline`-отчёт (M-01…M-09) по 7 детерминированным наборам для стратегии по умолчанию
   (`SurfaceAwareOptimizer`); исторические замеры M-01…M-09 на Beam-4 + EMS — от 0,07 до ~0,52 с на
@@ -698,7 +720,8 @@ Compacty/
   перетаскивание предмета, камера с пустого места и двумя пальцами (ADR-082), в итерации 84 — призрак
   виден сразу, drag коробки/призрака, зум щипком и поворот камеры одним пальцем вне коробки (ADR-083),
   в итерации 85 — фоновая музыка, WASD-камера в ограниченной области вместо ПКМ и крыша склада
-  (ADR-084).
+  (ADR-084), в итерации 86 — Linux AppImage, две ссылки скачивания Windows/Linux и Linux-джобы
+  workflow (ADR-085).
 - Локальная эвристика оптимизатора: профиль по умолчанию `ContactFirst` — `z` меньше → площадь
   контакта с палетой/коробками больше → доля опоры больше → дисбаланс после установки (по всем палетам)
   меньше → индекс палеты → `y` → `x` → ориентация; в портфеле Beam-4 с EP также используются

@@ -4,6 +4,7 @@
   "version": "0.1.0",
   "description": "Compacty Web — ручная палетизация",
   "author": "Compacty",
+  "desktopName": "compacty.desktop",
   "type": "module",
   "main": "desktop/main.cjs",
   "scripts": {
@@ -16,8 +17,10 @@
     "desktop": "electron .",
     "desktop:smoke": "node scripts/smoke-desktop.mjs",
     "desktop:pack": "node scripts/package-desktop.mjs",
+    "desktop:pack:linux": "node scripts/package-desktop-linux.mjs",
     "desktop:update-smoke": "node scripts/smoke-update.mjs",
-    "desktop:build": "npm run build && npm run desktop:pack"
+    "desktop:build": "npm run build && npm run desktop:pack",
+    "desktop:build:linux": "npm run build && npm run desktop:pack:linux"
   },
   "dependencies": {
     "electron-updater": "^6.8.11"

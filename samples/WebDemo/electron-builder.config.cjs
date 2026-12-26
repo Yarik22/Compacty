@@ -59,6 +59,19 @@ module.exports = {
     deleteAppDataOnUninstall: false,
     artifactName: 'Compacty-Setup-${version}.${ext}',
   },
+  linux: {
+    icon: 'desktop/icon.png',
+    category: 'Game',
+    executableName: 'compacty',
+    syncDesktopName: true,
+    artifactName: 'Compacty-${version}-${arch}.${ext}',
+    target: [
+      {
+        target: 'AppImage',
+        arch: ['x64'],
+      },
+    ],
+  },
   publish: [
     {
       provider: 'generic',

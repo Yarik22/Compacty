@@ -93,3 +93,73 @@ jobs:
           else
             gh release create "$TAG" "${files[@]}" --title "Compacty $TAG" --generate-notes
           fi
+
+  linux:
+    name: Build and publish Linux AppImage
+    runs-on: ubuntu-latest
+    needs: release
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+          cache: true
+          cache-dependency-path: |
+            **/*.csproj
+            Directory.Build.props
+            Compacty.slnx
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: samples/WebDemo/package-lock.json
+      - name: Install wasm-tools workload
+        run: dotnet workload install wasm-tools
+      - name: Restore .NET
+        run: dotnet restore Compacty.slnx
+      - name: Install npm dependencies
+        working-directory: samples/WebDemo
+        run: npm ci
+      - name: Build Web/PWA and WASM
+        working-directory: samples/WebDemo
+        run: npm run build
+      - name: Package Linux AppImage
+        working-directory: samples/WebDemo
+        env:
+          COMPACTY_UPDATE_URL: https://github.com/${{ github.repository }}/releases/latest/download/
+        run: npm run desktop:pack:linux
+      - name: Smoke test AppImage
+        working-directory: samples/WebDemo
+        run: |
+          if ! command -v xvfb-run >/dev/null 2>&1; then
+            sudo apt-get update
+            sudo apt-get install -y xvfb
+          fi
+          xvfb-run -a ./release/Compacty-*-x86_64.AppImage --appimage-extract-and-run --smoke-test --smoke-out="$PWD/appimage-smoke.json"
+          node -e "const result = JSON.parse(require('node:fs').readFileSync('appimage-smoke.json', 'utf8')); console.log('Linux AppImage smoke:', JSON.stringify(result)); if (!result.ok) process.exit(1);"
+          rm -f appimage-smoke.json
+      - name: Upload AppImage artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: compacty-linux
+          path: |
+            samples/WebDemo/release/Compacty-*-x86_64.AppImage
+            samples/WebDemo/release/latest-linux.yml
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          shopt -s nullglob
+          files=(
+            samples/WebDemo/release/Compacty-*-x86_64.AppImage
+            samples/WebDemo/release/latest-linux.yml
+          )
+          if [ ${#files[@]} -eq 0 ]; then
+            echo "No release artifacts found" >&2
+            exit 1
+          fi
+          gh release upload "$TAG" "${files[@]}" --clobber
