@@ -1,7 +1,7 @@
 {
   "name": "compacty-web-demo",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Compacty Web — ручная палетизация",
   "author": "Compacty",
   "desktopName": "compacty.desktop",
