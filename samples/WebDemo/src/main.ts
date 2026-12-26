@@ -61,6 +61,32 @@ interface HoverCandidate {
   valid: boolean;
 }
 
+interface ItemRuleHint {
+  tag: string;
+  icon: string;
+  text: string;
+}
+
+const ITEM_RULE_HINTS: readonly ItemRuleHint[] = [
+  {
+    tag: 'food',
+    icon: '🍽',
+    text: 'только наверх — сверху ничего нельзя ставить',
+  },
+  {
+    tag: 'water',
+    icon: '💧',
+    text: 'нельзя ставить на другой товар с тегом water',
+  },
+  {
+    tag: 'fragile',
+    icon: '⚠',
+    text: 'только вертикально (WDH/DWH), нельзя на бок или торец',
+  },
+];
+
+let currentItemRulesKey = '';
+
 const DIFF_HIGHLIGHT_STYLE = {
   color: 0xf472d0,
   emissive: 0xf472d0,
@@ -104,6 +130,7 @@ const elements = {
   levelBadge: byId<HTMLSpanElement>('level-badge'),
   currentName: byId<HTMLDivElement>('current-name'),
   currentMeta: byId<HTMLDivElement>('current-meta'),
+  itemConstraints: byId<HTMLDivElement>('item-constraints'),
   itemSwatch: byId<HTMLSpanElement>('item-swatch'),
   timer: byId<HTMLSpanElement>('timer'),
   progress: byId<HTMLSpanElement>('progress'),
@@ -1249,6 +1276,44 @@ function currentOrientation(): Orientation {
   return currentChoices[orientationIndex];
 }
 
+function updateItemConstraints(item: Item | null, type: ItemType | null): void {
+  const tags = item && type ? tagsForItem(item, type) : new Set<string>();
+  const hints = ITEM_RULE_HINTS.filter((hint) => tags.has(hint.tag));
+  const key = hints.map((hint) => hint.tag).join('|');
+  if (key === currentItemRulesKey) {
+    return;
+  }
+  currentItemRulesKey = key;
+  if (hints.length === 0) {
+    elements.itemConstraints.replaceChildren();
+    elements.itemConstraints.classList.add('hidden');
+    elements.itemConstraints.removeAttribute('aria-label');
+    return;
+  }
+  const nodes = hints.map((hint) => {
+    const row = document.createElement('div');
+    row.className = `item-rule item-rule-${hint.tag}`;
+    const icon = document.createElement('span');
+    icon.className = 'item-rule-icon';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.textContent = hint.icon;
+    const tag = document.createElement('span');
+    tag.className = 'item-rule-tag';
+    tag.textContent = hint.tag;
+    const text = document.createElement('span');
+    text.className = 'item-rule-text';
+    text.textContent = hint.text;
+    row.append(icon, tag, text);
+    return row;
+  });
+  elements.itemConstraints.replaceChildren(...nodes);
+  elements.itemConstraints.classList.remove('hidden');
+  elements.itemConstraints.setAttribute(
+    'aria-label',
+    `Ограничения товара: ${hints.map((hint) => `${hint.tag} — ${hint.text}`).join('; ')}`,
+  );
+}
+
 function updateHud(): void {
   if (!request) {
     return;
@@ -1278,6 +1343,7 @@ function updateHud(): void {
     elements.itemSwatch.classList.add('done');
     elements.itemSwatch.textContent = '✓';
   }
+  updateItemConstraints(info?.item ?? null, info?.type ?? null);
 
   elements.progress.textContent = `${placements.length} / ${request.items.length}`;
   const percent =
