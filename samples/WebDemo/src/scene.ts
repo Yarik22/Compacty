@@ -178,7 +178,22 @@ export class PackingScene {
 
   constructor(container: HTMLElement) {
     this.container = container;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    // Three.js r181 masks context creation failures with a TypeError; create the WebGL2 context
+    // explicitly to show a clear message when hardware acceleration/WebGL2 is unavailable.
+    const canvas = document.createElement('canvas');
+    const context =
+      canvas.getContext('webgl2', { alpha: false, antialias: true }) ?? canvas.getContext('webgl2');
+    if (!context) {
+      throw new Error(
+        'WebGL2 недоступен. Обновите драйверы видеокарты или включите аппаратное ускорение.',
+      );
+    }
+    this.renderer = new THREE.WebGLRenderer({
+      canvas,
+      context,
+      antialias: true,
+      alpha: false,
+    });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.renderer.setClearColor(0x0c121b, 1);
     this.renderer.shadowMap.enabled = true;

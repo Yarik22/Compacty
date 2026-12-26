@@ -381,6 +381,16 @@ Windows собирается лишь `linux-unpacked` (`electron-builder --linu
 --smoke-test --smoke-out=...`) выполняются в workflow. Автоматический `desktop:update-smoke` для
 Linux пока не добавлен (скрипт завязан на `Compacty.exe`/`latest.yml`).
 
+**Linux WebGL/SwiftShader и smoke (ADR-086).** В `desktop/main.cjs` на Linux перед стартом
+добавляется `--enable-unsafe-swiftshader` (разрешает встроенный SwiftShader-фолбэк WebGL на машинах
+без GPU; при рабочем GPU остаётся аппаратный рендер), а в режиме `--smoke-test` дополнительно
+`--use-gl=angle --use-angle=swiftshader --ignore-gpu-blocklist` — под Xvfb/в CI без GPU WebGL2 иначе
+блокируется Chromium. `runSmoke()` собирает последние `consoleErrors` и при таймауте/ошибке
+добавляет их в JSON. В `src/scene.ts` `PackingScene` создаёт canvas и WebGL2-контекст явно и
+передаёт `canvas`/`context` в `THREE.WebGLRenderer`; при `null` выбрасывается понятная ошибка
+«WebGL2 недоступен. Обновите драйверы видеокарты или включите аппаратное ускорение.» (обход бага
+Three.js r181, который маскировал `Error creating WebGL context.` как `v is not a function`).
+
 **Подпись кода.** `electron-builder` подписывает `Compacty.exe`, uninstaller и установщик через
 `signtool.exe` (winCodeSign), если заданы `CSC_LINK` (путь или base64 PFX) и `CSC_KEY_PASSWORD` (или
 `WIN_CSC_LINK`/`WIN_CSC_KEY_PASSWORD`). Дополнительно: `COMPACTY_PUBLISHER_NAME` (CN сертификата
@@ -419,7 +429,7 @@ Linux пока не добавлен (скрипт завязан на `Compacty
 
 ## CI и публикация (GitHub Actions)
 
-В корне репозитория добавлены workflows (ADR-075, ADR-085):
+В корне репозитория добавлены workflows (ADR-075, ADR-085, ADR-086):
 
 - **`.github/workflows/ci.yml`** — на push в `master`/`main`, PR и ручной запуск:
   `core` (ubuntu: `dotnet test` Debug/Release), `web` (ubuntu: `wasm-tools`, `npm ci`,
@@ -428,7 +438,8 @@ Linux пока не добавлен (скрипт завязан на `Compacty
   artifact `web-demo-dist`), `desktop` (windows-latest: скачивает `dist`, запускает
   `npm run desktop:smoke`) и `desktop-linux` (ubuntu-latest: скачивает `dist`, собирает AppImage
   `npm run desktop:pack:linux`, прогоняет smoke под `xvfb-run -a` с `--appimage-extract-and-run
-  --smoke-test`, выгружает artifact `compacty-linux`).
+  --smoke-test` и принудительным SwiftShader в `desktop/main.cjs`, выгружает artifact
+  `compacty-linux`; ADR-086).
 - **`.github/workflows/pages.yml`** — собирает Web/PWA и публикует `samples/WebDemo/dist` на
   GitHub Pages (`configure-pages` + `upload-pages-artifact` + `deploy-pages`), создавая
   `.nojekyll`, чтобы Jekyll не удалял `wasm/_framework`. Включите Settings → Pages → Source:
@@ -543,7 +554,8 @@ samples/WebDemo/
   отдельная настройка `electron-builder`.
 - Визуальные и UX-дефолты зафиксированы в ADR-061, визуал реализован в ADR-072, онбординг/звуки/
   мобильный layout/доступность — в ADR-073, кнопка скачивания — в ADR-074, CI/Pages/Release —
-  в ADR-075, Linux AppImage и раздельные ссылки скачивания — в ADR-085; для публикации нужно
+  в ADR-075, Linux AppImage и раздельные ссылки скачивания — в ADR-085, Linux WebGL/SwiftShader и
+  smoke — в ADR-086; для публикации нужно
   включить GitHub Pages, задать `VITE_DESKTOP_WINDOWS_DOWNLOAD_URL`/`VITE_DESKTOP_DOWNLOAD_URL` и
   `VITE_DESKTOP_LINUX_DOWNLOAD_URL` после первого релиза и при необходимости production-сертификат.
 - Это отдельный прототип; `docs/ALGORITHMS.md` не изменялся.
@@ -666,4 +678,10 @@ NSIS `/S /D=<temp>` и smoke установленного `Compacty.exe --smoke-
 `compacty`, `resources/app.asar` (7 073 424 байт) и `resources/app-update.yml`, а
 `npm run desktop:pack:linux` завершается кодом 1 с подсказкой про Linux/CI; сам AppImage и его
 smoke (`xvfb-run -a ... --appimage-extract-and-run --smoke-test`) выполняются в CI `ubuntu-latest`
-(jobs `desktop-linux` и `linux`).
+(jobs `desktop-linux` и `linux`). Для Linux smoke (ADR-086) локально на Windows проверено:
+Electron preview с `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader
+--ignore-gpu-blocklist` показывает рендерер `ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device
+(Subzero)), SwiftShader driver)`, меню из 9 уровней загружается без ошибок консоли; без флагов
+используется аппаратный `ANGLE (NVIDIA … Direct3D11)`; с подменой `getContext('webgl2') → null`
+выводится «Не удалось запустить приложение: WebGL2 недоступен. Обновите драйверы видеокарты или
+включите аппаратное ускорение.».

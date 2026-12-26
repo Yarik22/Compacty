@@ -2,11 +2,11 @@
 
 Независимое от игровых движков и графики алгоритмическое ядро трёхмерной палетизации прямоугольных товаров.
 
-> **Статус:** MVP реализован (обновлено 2026-12-26, итерация 86). Библиотека `Compacty.Palletization`
+> **Статус:** MVP реализован (обновлено 2026-12-26, итерация 87). Библиотека `Compacty.Palletization`
 > (`net11.0`, без внешних зависимостей) и 207 тестов готовы и проходят в Debug и Release. Sidecar-хост
 > `Compacty.Palletization.Host` (JSON-контракт, `--optimizer`, `--generator ep|ems`, `--layout`)
 > и web-first приложение `samples/WebDemo` — TypeScript + Vite + Three.js + C# WASM, PWA с
-> офлайн-режимом и `.br`/`.gz`-предсжатием, а также Electron 45-упаковка (ADR-051…ADR-085).
+> офлайн-режимом и `.br`/`.gz`-предсжатием, а также Electron 45-упаковка (ADR-051…ADR-086).
 > В итерации 53 JSON-контракт переведён на source-generated `System.Text.Json`, включён полный
 > trimming: WASM-бандл ~4,1 МБ (15 файлов) вместо ~24,3 МБ. В итерациях 54–55: одна база продуктов
 > `sample_request.json` (70 уникальных товаров, включая 20 малых; `docs/PACK_SIZES.md`, веса
@@ -59,7 +59,8 @@
 > двумя пальцами и поворот камеры одним пальцем вне коробки (ADR-083); в итерации 85 — фоновая
 > спокойная музыка с тумблером, WASD-перемещение камеры в ограниченной области вместо ПКМ и крыша
 > склада (ADR-084); в итерации 86 — Linux AppImage, две кнопки скачивания (Windows/Linux) и
-> Linux-джобы workflow (ADR-085).
+> Linux-джобы workflow (ADR-085); в итерации 87 — исправление Linux smoke (SwiftShader/WebGL2 в
+> headless-среде и явная ошибка недоступности WebGL2, ADR-086).
 > Бенчмарк-инфраструктура
 > (`benchmarks/`, baseline M-01…M-09, ≤ 10 с), явные стратегии Beam Search ширины 4
 > (ADR-016/ADR-047), Layer-Based и EMS-генератор по умолчанию (ADR-048…ADR-050) готовы;
@@ -627,7 +628,15 @@ Compacty/
   `electron-builder --linux --x64 --dir` (временный output) собрал `linux-unpacked` с исполняемым
   `compacty`, ASAR 7 073 424 байт и `resources/app-update.yml`; сам AppImage и его smoke выполняются
   в CI `ubuntu-latest` (jobs `desktop-linux`/`linux`), локально на Windows AppImage не собирается.
-  `npm run desktop:smoke`
+  Исправление Linux smoke (ADR-086): `desktop/main.cjs` на Linux включает
+  `--enable-unsafe-swiftshader`, а в `--smoke-test` — `--use-gl=angle --use-angle=swiftshader
+  --ignore-gpu-blocklist`; `PackingScene` создаёт WebGL2-контекст явно и при `null` показывает
+  «WebGL2 недоступен. Обновите драйверы видеокарты или включите аппаратное ускорение.». Локально
+  проверено: Electron preview с флагами SwiftShader даёт рендерер `ANGLE (Google, Vulkan 1.3.0
+  (SwiftShader Device (Subzero)), SwiftShader driver)`, меню из 9 уровней загружается без ошибок
+  консоли; без флагов — аппаратный `ANGLE (NVIDIA …)`; с подменой `getContext('webgl2') → null`
+  показывается понятная ошибка. `npm run build` после исправления: 21,16 кБ HTML / 25,90 кБ CSS /
+  673,58 кБ JS; `npm run desktop:smoke`
   (меню `menuVisible:true`, 9 уровней, 1 открыт / 8 закрыты, кнопка песочницы активна),
   `desktop:pack` (папка `Compacty-win32-x64`, NSIS-установщик `Compacty-Setup-0.1.0.exe` ~117 МБ,
   blockmap, `latest.yml`) и smoke-запуск упакованного `Compacty.exe --smoke-test` (код 0, `app://`,
@@ -721,7 +730,8 @@ Compacty/
   виден сразу, drag коробки/призрака, зум щипком и поворот камеры одним пальцем вне коробки (ADR-083),
   в итерации 85 — фоновая музыка, WASD-камера в ограниченной области вместо ПКМ и крыша склада
   (ADR-084), в итерации 86 — Linux AppImage, две ссылки скачивания Windows/Linux и Linux-джобы
-  workflow (ADR-085).
+  workflow (ADR-085), в итерации 87 — исправление Linux smoke: SwiftShader/WebGL2 и явная ошибка
+  недоступности WebGL2 (ADR-086).
 - Локальная эвристика оптимизатора: профиль по умолчанию `ContactFirst` — `z` меньше → площадь
   контакта с палетой/коробками больше → доля опоры больше → дисбаланс после установки (по всем палетам)
   меньше → индекс палеты → `y` → `x` → ориентация; в портфеле Beam-4 с EP также используются

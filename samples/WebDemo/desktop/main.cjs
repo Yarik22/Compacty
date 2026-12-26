@@ -12,6 +12,18 @@ const SMOKE_OUT = smokeOutArg
   ? smokeOutArg.slice('--smoke-out='.length)
   : process.env.COMPACTY_SMOKE_OUT || '';
 
+// Chromium disables software WebGL by default; allow the bundled SwiftShader fallback so the 3D
+// scene still starts on Linux without a usable GPU (VMs, remote desktops, headless CI).
+if (process.platform === 'linux') {
+  app.commandLine.appendSwitch('enable-unsafe-swiftshader');
+  if (SMOKE) {
+    // Xvfb smoke runs have no GPU, so force the software ANGLE backend deterministically.
+    app.commandLine.appendSwitch('use-gl', 'angle');
+    app.commandLine.appendSwitch('use-angle', 'swiftshader');
+    app.commandLine.appendSwitch('ignore-gpu-blocklist');
+  }
+}
+
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.js': 'text/javascript; charset=utf-8',
@@ -128,6 +140,13 @@ function registerAppProtocol() {
 }
 
 async function runSmoke(win) {
+  const consoleErrors = [];
+  win.webContents.on('console-message', (event) => {
+    const level = String(event.level ?? '').toLowerCase();
+    if (level.includes('error') || level === '3') {
+      consoleErrors.push(String(event.message ?? '').slice(0, 400));
+    }
+  });
   win.webContents.once('did-finish-load', async () => {
     try {
       for (let attempt = 0; attempt < 120; attempt++) {
@@ -157,9 +176,16 @@ async function runSmoke(win) {
       const loadingText = await win.webContents.executeJavaScript(
         `document.getElementById('loading-text')?.textContent ?? ''`,
       );
-      finishSmoke(false, { error: 'timeout waiting for application load', loadingText });
+      finishSmoke(false, {
+        error: 'timeout waiting for application load',
+        loadingText,
+        consoleErrors: consoleErrors.slice(-5),
+      });
     } catch (error) {
-      finishSmoke(false, { error: String(error && error.stack ? error.stack : error) });
+      finishSmoke(false, {
+        error: String(error && error.stack ? error.stack : error),
+        consoleErrors: consoleErrors.slice(-5),
+      });
     }
   });
 }
