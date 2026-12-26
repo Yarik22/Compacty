@@ -134,6 +134,23 @@
 У `szamamm` (600×400×400) совпадают стороны 400×400 — на нём проверяется циклический перебор
 ориентаций клавишей `R`.
 
+## Теги каталога (ADR-078)
+
+В `samples/WebDemo/public/data/sample_request.json` проставлены теги, соответствующие правилам
+`RuleSet.Default` (и плашке ограничений в HUD, ADR-077):
+
+| Тег | Правило ядра | Типы товаров |
+|---|---|---|
+| `food` | `NoStackOnTaggedRule("food")` — сверху ничего нельзя ставить | `tomcio-cezar`, `tomcio-bagietka`, `croissant-box`, `butter-pack`, `cottage-cheese`, `sour-cream` |
+| `water` | `NoStackOnSameTagRule("water")` — нельзя ставить `water` на `water` | `water-pack`, `sparkling-water`, `mineral-water-small` |
+| `fragile` | `UprightTaggedOrientationRule("fragile")` — только `WDH`/`DWH` | `beer-bottle-pack`, `chips-box`, `chips-small` |
+
+Остальные 58 типов без тегов. Разметка `food` ограничена мягкими/готовыми продуктами: тег `food`
+на крупных товарах ранних чанков (например, `zabka-tray`, `dobra-karma`, `szamamm`,
+`szamamm-pierogi`, `bread-rolls`) делает соответствующие уровни невыполнимыми по площади/объёму
+или ломает пороги V1 (подробнее — ADR-078 в `docs/DECISIONS.md`). Теги влияют только на правила
+размещения и отображение ограничений; метрики, JSON-контракт и веса не меняются.
+
 ## Проверка
 
 - База продуктов: 70 уникальных товаров (70 типов), 1 626,3 л; каталожный запрос с 3 палетами

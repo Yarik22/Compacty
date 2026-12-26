@@ -27,7 +27,10 @@
         "depth": 300,
         "height": 140
       },
-      "weightGrams": 2460
+      "weightGrams": 2460,
+      "tags": [
+        "food"
+      ]
     },
     {
       "id": "tomcio-bagietka",
@@ -36,7 +39,10 @@
         "depth": 400,
         "height": 180
       },
-      "weightGrams": 3840
+      "weightGrams": 3840,
+      "tags": [
+        "food"
+      ]
     },
     {
       "id": "bread-classic",
@@ -90,7 +96,10 @@
         "depth": 300,
         "height": 180
       },
-      "weightGrams": 2000
+      "weightGrams": 2000,
+      "tags": [
+        "food"
+      ]
     },
     {
       "id": "pita-pack",
@@ -144,7 +153,10 @@
         "depth": 300,
         "height": 100
       },
-      "weightGrams": 4200
+      "weightGrams": 4200,
+      "tags": [
+        "food"
+      ]
     },
     {
       "id": "cottage-cheese",
@@ -153,7 +165,10 @@
         "depth": 300,
         "height": 120
       },
-      "weightGrams": 5500
+      "weightGrams": 5500,
+      "tags": [
+        "food"
+      ]
     },
     {
       "id": "sour-cream",
@@ -162,7 +177,10 @@
         "depth": 300,
         "height": 120
       },
-      "weightGrams": 4400
+      "weightGrams": 4400,
+      "tags": [
+        "food"
+      ]
     },
     {
       "id": "milk-small",
@@ -216,7 +234,10 @@
         "depth": 200,
         "height": 330
       },
-      "weightGrams": 9200
+      "weightGrams": 9200,
+      "tags": [
+        "water"
+      ]
     },
     {
       "id": "juice-pack",
@@ -234,7 +255,10 @@
         "depth": 200,
         "height": 330
       },
-      "weightGrams": 9300
+      "weightGrams": 9300,
+      "tags": [
+        "water"
+      ]
     },
     {
       "id": "cola-pack",
@@ -261,7 +285,10 @@
         "depth": 200,
         "height": 220
       },
-      "weightGrams": 12800
+      "weightGrams": 12800,
+      "tags": [
+        "water"
+      ]
     },
     {
       "id": "juice-small",
@@ -288,7 +315,10 @@
         "depth": 300,
         "height": 280
       },
-      "weightGrams": 8400
+      "weightGrams": 8400,
+      "tags": [
+        "fragile"
+      ]
     },
     {
       "id": "beer-light-pack",
@@ -315,7 +345,10 @@
         "depth": 400,
         "height": 300
       },
-      "weightGrams": 3200
+      "weightGrams": 3200,
+      "tags": [
+        "fragile"
+      ]
     },
     {
       "id": "chips-small",
@@ -324,7 +357,10 @@
         "depth": 200,
         "height": 200
       },
-      "weightGrams": 1600
+      "weightGrams": 1600,
+      "tags": [
+        "fragile"
+      ]
     },
     {
       "id": "nuts-small",

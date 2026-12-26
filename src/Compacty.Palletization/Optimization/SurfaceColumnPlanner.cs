@@ -19,6 +19,7 @@ internal static class SurfaceColumnPlanner
     private const int QuickSeedCount = 2;
     private const int StartsPerPlan = 4;
     private const int PlansToRefine = 4;
+    private const int ConstrainedPlansToRefine = 16;
     private const int MaxPlansPerMode = 1200;
     private const int MaxProfilesPerPallet = 200;
     private const int MaxTilingNodes = 150_000;
@@ -57,11 +58,18 @@ internal static class SurfaceColumnPlanner
         PlacementSolution? bestSolution = null;
         SurfaceQualityReport? bestQuality = null;
         var chunkIndices = ChunkSplitter.GetItemChunkIndices(problem);
+        var stackRuleInfo = StackRuleInfo.From(rules);
         var seenModeSignatures = new HashSet<string>(StringComparer.Ordinal);
         foreach (var (cellWidth, cellDepth) in CellModes)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var bricks = BuildBricks(problem, cellWidth, cellDepth, chunkIndices, cancellationToken);
+            var bricks = BuildBricks(
+                problem,
+                cellWidth,
+                cellDepth,
+                chunkIndices,
+                stackRuleInfo,
+                cancellationToken);
             if (bricks.Count == 0)
             {
                 continue;
@@ -427,7 +435,8 @@ internal static class SurfaceColumnPlanner
         PlacementSolution? bestSolution = null;
         SurfaceQualityReport? bestQuality = null;
         var refineIndices = new List<int>();
-        var refineLimit = PlansToRefine;
+        var hasStackFlags = bricks.Any(brick => brick.BlocksAbove || brick.ConflictsWithPeers);
+        var refineLimit = hasStackFlags ? ConstrainedPlansToRefine : PlansToRefine;
         var refineCount = Math.Min(refineLimit, ranked.Count);
         for (var i = 0; i < refineCount; i++)
         {
@@ -793,6 +802,7 @@ internal static class SurfaceColumnPlanner
         int cellWidth,
         int cellDepth,
         int[] chunkIndices,
+        StackRuleInfo stackRuleInfo,
         CancellationToken cancellationToken)
     {
         var catalog = problem.Catalog;
@@ -880,13 +890,16 @@ internal static class SurfaceColumnPlanner
             }
 
             used[i] = true;
+            var flags = stackRuleInfo.Evaluate(problem, subs);
             bricks.Add(new ColumnBrick(
                 cellWidth,
                 cellDepth,
                 size.Height,
                 subs,
                 CanRotate: true,
-                ChunkIndex: chunkIndices[i]));
+                ChunkIndex: chunkIndices[i],
+                BlocksAbove: flags.BlocksAbove,
+                ConflictsWithPeers: flags.ConflictsWithPeers));
         }
 
         if (cellWidth % 2 == 0)
@@ -932,13 +945,16 @@ internal static class SurfaceColumnPlanner
                 new SubBox(item.Id, orientation, 0, 0, oriented.Width, oriented.Depth),
             };
             used[i] = true;
+            var flags = stackRuleInfo.Evaluate(problem, subs);
             bricks.Add(new ColumnBrick(
                 oriented.Width,
                 oriented.Depth,
                 oriented.Height,
                 subs,
                 CanRotateBrick(subs),
-                ChunkIndex: chunkIndices[i]));
+                ChunkIndex: chunkIndices[i],
+                BlocksAbove: flags.BlocksAbove,
+                ConflictsWithPeers: flags.ConflictsWithPeers));
         }
 
         return bricks;
@@ -1020,13 +1036,16 @@ internal static class SurfaceColumnPlanner
                         used[list[offset + k]] = true;
                     }
 
+                    var flags = stackRuleInfo.Evaluate(problem, subs);
                     bricks.Add(new ColumnBrick(
                         cellWidth,
                         cellDepth,
                         key.Height,
                         subs,
                         CanRotate: true,
-                        ChunkIndex: key.Chunk));
+                        ChunkIndex: key.Chunk,
+                        BlocksAbove: flags.BlocksAbove,
+                        ConflictsWithPeers: flags.ConflictsWithPeers));
                     offset += groupSize;
                 }
 
@@ -1257,6 +1276,315 @@ internal static class SurfaceColumnPlanner
     private static bool SamePalletSpec(PalletSpec a, PalletSpec b) =>
         a.Width == b.Width && a.Depth == b.Depth && a.MaxHeight == b.MaxHeight;
 
+    /// <summary>
+    /// Checks whether the bricks of a column can be ordered bottom-up without violating stacking
+    /// tag rules while keeping chunks in non-decreasing order: a brick with
+    /// <see cref="ColumnBrick.BlocksAbove"/> must be the column top and conflicting bricks must not
+    /// touch. Within one chunk bricks may be reordered freely.
+    /// </summary>
+    private static bool IsColumnOrderable(IReadOnlyList<int> column, List<ColumnBrick> bricks) =>
+        TryOrderColumn(column, bricks, out _, buildOrder: false);
+
+    internal static bool TryOrderColumn(
+        IReadOnlyList<int> column,
+        List<ColumnBrick> bricks,
+        out List<int> ordered,
+        bool buildOrder = true)
+    {
+        ordered = new List<int>();
+        if (column.Count == 0)
+        {
+            return true;
+        }
+
+        var hasFlags = false;
+        for (var i = 0; i < column.Count; i++)
+        {
+            var brick = bricks[column[i]];
+            if (brick.BlocksAbove || brick.ConflictsWithPeers)
+            {
+                hasFlags = true;
+                break;
+            }
+        }
+
+        if (!hasFlags)
+        {
+            if (buildOrder)
+            {
+                var list = new List<int>(column);
+                list.Sort((a, b) =>
+                {
+                    var chunkOrder = bricks[a].ChunkIndex.CompareTo(bricks[b].ChunkIndex);
+                    return chunkOrder != 0 ? chunkOrder : a.CompareTo(b);
+                });
+                ordered = list;
+            }
+
+            return true;
+        }
+
+        var chunkMap = new Dictionary<int, ColumnChunk>();
+        foreach (var brickIndex in column)
+        {
+            var brick = bricks[brickIndex];
+            if (!chunkMap.TryGetValue(brick.ChunkIndex, out var group))
+            {
+                group = new ColumnChunk(brick.ChunkIndex);
+                chunkMap[brick.ChunkIndex] = group;
+            }
+
+            if (brick.BlocksAbove)
+            {
+                if (group.Blocked >= 0)
+                {
+                    return false;
+                }
+
+                group.Blocked = brickIndex;
+            }
+            else if (brick.ConflictsWithPeers)
+            {
+                group.Special.Add(brickIndex);
+            }
+            else
+            {
+                group.Neutral.Add(brickIndex);
+            }
+        }
+
+        var chunks = chunkMap.Values.OrderBy(group => group.Chunk).ToList();
+        var blockedChunk = -1;
+        for (var i = 0; i < chunks.Count; i++)
+        {
+            chunks[i].Neutral.Sort();
+            chunks[i].Special.Sort();
+            if (chunks[i].Blocked >= 0)
+            {
+                if (blockedChunk >= 0)
+                {
+                    return false;
+                }
+
+                blockedChunk = i;
+            }
+        }
+
+        if (blockedChunk >= 0 && blockedChunk != chunks.Count - 1)
+        {
+            return false;
+        }
+
+        // want: 0 = any final state, 1 = arrangement ends neutral, 2 = arrangement ends special.
+        var feasibleMemo = new Dictionary<(int W, int N, bool Prev, int Want), bool>();
+        bool Feasible(int w, int n, bool prevSpecial, int want)
+        {
+            var key = (w, n, prevSpecial, want);
+            if (feasibleMemo.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+
+            bool result;
+            if (w == 0 && n == 0)
+            {
+                result = want == 0 || (want == 1 ? !prevSpecial : prevSpecial);
+            }
+            else
+            {
+                result = false;
+                if (w > 0 && !prevSpecial && Feasible(w - 1, n, true, want))
+                {
+                    result = true;
+                }
+                else if (n > 0 && Feasible(w, n - 1, false, want))
+                {
+                    result = true;
+                }
+            }
+
+            feasibleMemo[key] = result;
+            return result;
+        }
+
+        var chunkWant = new int[chunks.Count];
+        var solveMemo = new Dictionary<(int Position, bool PrevSpecial), bool>();
+        bool SolveChunks(int position, bool prevSpecial)
+        {
+            if (position == chunks.Count)
+            {
+                return true;
+            }
+
+            var key = (position, prevSpecial);
+            if (solveMemo.TryGetValue(key, out var cached))
+            {
+                return cached;
+            }
+
+            var group = chunks[position];
+            bool result;
+            if (group.Blocked >= 0)
+            {
+                var want = bricks[group.Blocked].ConflictsWithPeers ? 1 : 0;
+                result = Feasible(group.Special.Count, group.Neutral.Count, prevSpecial, want);
+                if (result)
+                {
+                    chunkWant[position] = want;
+                }
+            }
+            else if (Feasible(group.Special.Count, group.Neutral.Count, prevSpecial, 1) &&
+                     SolveChunks(position + 1, false))
+            {
+                chunkWant[position] = 1;
+                result = true;
+            }
+            else if (Feasible(group.Special.Count, group.Neutral.Count, prevSpecial, 2) &&
+                     SolveChunks(position + 1, true))
+            {
+                chunkWant[position] = 2;
+                result = true;
+            }
+            else
+            {
+                result = false;
+            }
+
+            solveMemo[key] = result;
+            return result;
+        }
+
+        if (!SolveChunks(0, false))
+        {
+            return false;
+        }
+
+        if (!buildOrder)
+        {
+            return true;
+        }
+
+        var resultOrder = new List<int>(column.Count);
+        var previousSpecial = false;
+        for (var position = 0; position < chunks.Count; position++)
+        {
+            var group = chunks[position];
+            var want = chunkWant[position];
+            var w = group.Special.Count;
+            var n = group.Neutral.Count;
+            var specialIndex = 0;
+            var neutralIndex = 0;
+            var localPrevSpecial = previousSpecial;
+            while (w > 0 || n > 0)
+            {
+                if (n > 0 && Feasible(w, n - 1, false, want))
+                {
+                    resultOrder.Add(group.Neutral[neutralIndex++]);
+                    n--;
+                    localPrevSpecial = false;
+                }
+                else if (w > 0 && !localPrevSpecial && Feasible(w - 1, n, true, want))
+                {
+                    resultOrder.Add(group.Special[specialIndex++]);
+                    w--;
+                    localPrevSpecial = true;
+                }
+                else
+                {
+                    return false;
+                }
+            }
+
+            if (group.Blocked >= 0)
+            {
+                resultOrder.Add(group.Blocked);
+                previousSpecial = bricks[group.Blocked].ConflictsWithPeers;
+            }
+            else
+            {
+                previousSpecial = want == 2;
+            }
+        }
+
+        ordered = resultOrder;
+        return true;
+    }
+
+    private static bool IsAssignmentOrderable(List<int>[] assignment, List<ColumnBrick> bricks)
+    {
+        for (var s = 0; s < assignment.Length; s++)
+        {
+            if (!IsColumnOrderable(assignment[s], bricks))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    private static bool IsColumnOrderableWith(
+        IReadOnlyList<int> column,
+        int brickIndex,
+        List<ColumnBrick> bricks)
+    {
+        var added = bricks[brickIndex];
+        if (!added.BlocksAbove && !added.ConflictsWithPeers)
+        {
+            return true;
+        }
+
+        var temp = new List<int>(column.Count + 1);
+        temp.AddRange(column);
+        temp.Add(brickIndex);
+        return IsColumnOrderable(temp, bricks);
+    }
+
+    private static bool IsColumnOrderableWithout(
+        IReadOnlyList<int> column,
+        int position,
+        List<ColumnBrick> bricks)
+    {
+        var temp = new List<int>(column.Count - 1);
+        for (var i = 0; i < column.Count; i++)
+        {
+            if (i != position)
+            {
+                temp.Add(column[i]);
+            }
+        }
+
+        return IsColumnOrderable(temp, bricks);
+    }
+
+    private static bool IsColumnOrderableReplaced(
+        IReadOnlyList<int> column,
+        int position,
+        int replacement,
+        List<ColumnBrick> bricks)
+    {
+        var temp = new List<int>(column.Count);
+        for (var i = 0; i < column.Count; i++)
+        {
+            temp.Add(i == position ? replacement : column[i]);
+        }
+
+        return IsColumnOrderable(temp, bricks);
+    }
+
+    private sealed class ColumnChunk
+    {
+        public ColumnChunk(int chunk)
+        {
+            Chunk = chunk;
+        }
+
+        public int Chunk { get; }
+        public List<int> Neutral { get; } = new();
+        public List<int> Special { get; } = new();
+        public int Blocked { get; set; } = -1;
+    }
+
     private static SurfaceQualityReport? QuickEvaluate(
         PalletizationProblem problem,
         PlanCandidate plan,
@@ -1267,6 +1595,11 @@ internal static class SurfaceColumnPlanner
         for (var seed = 0; seed < QuickSeedCount; seed++)
         {
             var assignment = GreedyAssign(plan, bricks, classes, 104_729 * (seed + 1) + plan.Slots.Length);
+            if (assignment is null || !IsAssignmentOrderable(assignment, bricks))
+            {
+                continue;
+            }
+
             var quality = EvaluateHeights(problem, plan, ComputeHeights(assignment, bricks, plan.Slots.Length));
             if (quality is null)
             {
@@ -1300,7 +1633,7 @@ internal static class SurfaceColumnPlanner
         return heights;
     }
 
-    private static List<int>[] GreedyAssign(
+    private static List<int>[]? GreedyAssign(
         PlanCandidate plan,
         List<ColumnBrick> bricks,
         List<BrickClass> classes,
@@ -1315,8 +1648,16 @@ internal static class SurfaceColumnPlanner
         }
 
         var heights = new int[plan.Slots.Length];
+        var hasStackFlags = bricks.Any(brick => brick.BlocksAbove || brick.ConflictsWithPeers);
         var order = Enumerable.Range(0, bricks.Count)
             .OrderByDescending(i => bricks[i].Height)
+            .ThenBy(i => !hasStackFlags
+                ? 0
+                : bricks[i].BlocksAbove
+                    ? 2
+                    : bricks[i].ConflictsWithPeers
+                        ? 1
+                        : 0)
             .ThenBy(i => i)
             .ToArray();
         foreach (var brickIndex in order)
@@ -1326,8 +1667,19 @@ internal static class SurfaceColumnPlanner
             var minHeight = int.MaxValue;
             for (var i = 0; i < candidates.Length; i++)
             {
-                var h = heights[candidates[i]];
+                var slotIndex = candidates[i];
+                if (!IsColumnOrderableWith(assignment[slotIndex], brickIndex, bricks))
+                {
+                    continue;
+                }
+
+                var h = heights[slotIndex];
                 if (h < minHeight) minHeight = h;
+            }
+
+            if (minHeight == int.MaxValue)
+            {
+                return null;
             }
 
             var pickCount = 0;
@@ -1335,7 +1687,8 @@ internal static class SurfaceColumnPlanner
             for (var i = 0; i < candidates.Length; i++)
             {
                 var slotIndex = candidates[i];
-                if (heights[slotIndex] != minHeight)
+                if (heights[slotIndex] != minHeight ||
+                    !IsColumnOrderableWith(assignment[slotIndex], brickIndex, bricks))
                 {
                     continue;
                 }
@@ -1375,6 +1728,11 @@ internal static class SurfaceColumnPlanner
         {
             cancellationToken.ThrowIfCancellationRequested();
             var assignment = GreedyAssign(plan, bricks, classes, 7919 * (start + 1) + slotCount * 37 + bricks.Count);
+            if (assignment is null || !IsAssignmentOrderable(assignment, bricks))
+            {
+                continue;
+            }
+
             var heights = ComputeHeights(assignment, bricks, slotCount);
             var currentQuality = EvaluateHeights(problem, plan, heights);
             if (currentQuality is null)
@@ -1417,6 +1775,12 @@ internal static class SurfaceColumnPlanner
                     var brickHeight = bricks[brickIndex].Height;
                     var limitB = problem.Pallets[plan.Slots[b].PalletIndex].MaxHeight;
                     if (heights[b] + brickHeight > limitB)
+                    {
+                        continue;
+                    }
+
+                    if (!IsColumnOrderableWithout(assignment[a], brickPosition, bricks) ||
+                        !IsColumnOrderableWith(assignment[b], brickIndex, bricks))
                     {
                         continue;
                     }
@@ -1478,6 +1842,12 @@ internal static class SurfaceColumnPlanner
                     var newA = heights[a] - heightA + heightB;
                     var newB = heights[b] - heightB + heightA;
                     if (newA > limitA || newB > limitB)
+                    {
+                        continue;
+                    }
+
+                    if (!IsColumnOrderableReplaced(assignment[a], ia, brickB, bricks) ||
+                        !IsColumnOrderableReplaced(assignment[b], ib, brickA, bricks))
                     {
                         continue;
                     }
@@ -1631,7 +2001,9 @@ internal static class SurfaceColumnPlanner
                                              areaA * ((double)newA * newA - hA * hA) +
                                              areaB * ((double)newB * newB - hB * hB);
                                 var spread = baseSpread + newAH2 - newAH * newAH / palletArea;
-                                if (spread < bestSpread)
+                                if (spread < bestSpread &&
+                                    IsColumnOrderableWithout(assignment[a], ia, bricks) &&
+                                    IsColumnOrderableWith(assignment[b], assignment[a][ia], bricks))
                                 {
                                     bestSpread = spread;
                                     bestMove = true;
@@ -1669,7 +2041,17 @@ internal static class SurfaceColumnPlanner
                                              areaA * ((double)newA * newA - hA * hA) +
                                              areaB * ((double)newB * newB - hB * hB);
                                 var spread = baseSpread + newAH2 - newAH * newAH / palletArea;
-                                if (spread < bestSpread)
+                                if (spread < bestSpread &&
+                                    IsColumnOrderableReplaced(
+                                        assignment[a],
+                                        ia,
+                                        assignment[b][ib],
+                                        bricks) &&
+                                    IsColumnOrderableReplaced(
+                                        assignment[b],
+                                        ib,
+                                        assignment[a][ia],
+                                        bricks))
                                 {
                                     bestSpread = spread;
                                     bestMove = false;
@@ -1981,11 +2363,12 @@ internal static class SurfaceColumnPlanner
             var pallet = problem.Pallets[slot.PalletIndex];
             var z = 0;
             // Chunks are assembled bottom-up: every column stacks its bricks in chunk order
-            // (items inside one chunk may be reordered freely).
-            var orderedBricks = assignment[s]
-                .OrderBy(brickIndex => bricks[brickIndex].ChunkIndex)
-                .ThenBy(brickIndex => brickIndex)
-                .ToList();
+            // (items inside one chunk may be reordered freely to honor stacking tags).
+            if (!TryOrderColumn(assignment[s], bricks, out var orderedBricks, buildOrder: true))
+            {
+                return null;
+            }
+
             foreach (var brickIndex in orderedBricks)
             {
                 cancellationToken.ThrowIfCancellationRequested();
@@ -2116,9 +2499,81 @@ internal static class SurfaceColumnPlanner
         SubBox[] Boxes,
         bool CanRotate,
         int ClassIndex = -1,
-        int ChunkIndex = 0)
+        int ChunkIndex = 0,
+        bool BlocksAbove = false,
+        bool ConflictsWithPeers = false)
     {
         public long Volume => (long)Width * Depth * Height;
+    }
+
+    /// <summary>
+    /// Stacking restrictions extracted from the active placement rules. A brick with
+    /// <see cref="BrickStackFlags.BlocksAbove"/> (for example a food brick) must be the topmost
+    /// brick of its column; bricks with <see cref="BrickStackFlags.ConflictsWithPeers"/> (for
+    /// example water bricks) cannot be adjacent to another conflicting brick. The conflict flag is
+    /// intentionally conservative when several same-tag rules exist, so accepted layouts stay valid.
+    /// </summary>
+    private readonly record struct BrickStackFlags(bool BlocksAbove, bool ConflictsWithPeers);
+
+    private readonly record struct StackRuleInfo(string[] BlocksAboveTags, string[] SameTagTags)
+    {
+        public static StackRuleInfo From(RuleSet rules)
+        {
+            var blocksAbove = rules.PlacementRules
+                .OfType<NoStackOnTaggedRule>()
+                .Select(rule => rule.RequiredTag)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            var sameTag = rules.PlacementRules
+                .OfType<NoStackOnSameTagRule>()
+                .Select(rule => rule.RequiredTag)
+                .Distinct(StringComparer.Ordinal)
+                .ToArray();
+            return new StackRuleInfo(blocksAbove, sameTag);
+        }
+
+        public BrickStackFlags Evaluate(PalletizationProblem problem, IReadOnlyList<SubBox> boxes)
+        {
+            if (BlocksAboveTags.Length == 0 && SameTagTags.Length == 0)
+            {
+                return default;
+            }
+
+            var blocksAbove = false;
+            var conflicts = false;
+            foreach (var box in boxes)
+            {
+                var item = problem.Catalog.GetItem(box.ItemId);
+                var type = problem.Catalog.GetType(item.TypeId);
+                foreach (var tag in BlocksAboveTags)
+                {
+                    if (type.HasTag(tag) || item.ExtraTags.Contains(tag))
+                    {
+                        blocksAbove = true;
+                        break;
+                    }
+                }
+
+                if (!conflicts)
+                {
+                    foreach (var tag in SameTagTags)
+                    {
+                        if (type.HasTag(tag) || item.ExtraTags.Contains(tag))
+                        {
+                            conflicts = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (blocksAbove && (conflicts || SameTagTags.Length == 0))
+                {
+                    break;
+                }
+            }
+
+            return new BrickStackFlags(blocksAbove, conflicts);
+        }
     }
 
     private sealed record SlotPlacement(
